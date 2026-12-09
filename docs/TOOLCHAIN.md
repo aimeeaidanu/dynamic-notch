@@ -60,7 +60,7 @@ warning from Theos's default flags: `ld: warning: -multiply_defined is obsolete`
 
 | Check | Result |
 |---|---|
-| Package | `com.aimeeaidanu.dynamicnotch.probe_0.0.1_iphoneos-arm64.deb`. The size and sha256 of the reviewed build are in the PR description, because the hash changes with every rebuild (timestamps) |
+| Package | `com.aimeeaidanu.dynamicnotch.probe_0.0.1_iphoneos-arm64.deb`. Its digest changes with every rebuild (tar mtimes), so the PR description records the **payload digests** instead (see Reproducibility below) |
 | `Architecture` | `iphoneos-arm64` (rootless); payload listing (via `tar -tf`) is non-empty and entirely under `/var/jb` |
 | `Depends` | `mobilesubstrate, firmware (>= 16.4), firmware (<< 16.5)` |
 | Payload | `/var/jb/Library/MobileSubstrate/DynamicLibraries/DynamicNotchProbe.{dylib,plist}` only. No maintainer scripts |
@@ -70,10 +70,21 @@ warning from Theos's default flags: `ld: warning: -multiply_defined is obsolete`
 | Install name / rpaths | `@rpath/DynamicNotchProbe.dylib`; rpaths `/var/jb/Library/Frameworks`, `/var/jb/usr/lib`, `@loader_path/.jbroot/{Library/Frameworks,usr/lib}` (stock Theos rootless module) |
 | Linked | libobjc, Foundation, CoreFoundation, UIKit, libMobileGestalt, libSystem. **CydiaSubstrate/ElleKit are not linked**: the probe calls no hook API |
 | Signature | ldid embedded CodeDirectory (sha1+sha256), no entitlements. This is the standard form for Dopamine tweaks: the jailbreak trusts ad-hoc-signed `/var/jb` binaries and no Apple certificate is needed |
+| Build paths | `strings` finds no `/Users/` path in the dylib (no build-machine paths shipped) |
 | Hook / mutation imports | none. Checked against `MSHook*`, `LHHook*`, `rebind_symbols`, `method_setImplementation`, `method_exchangeImplementations`, `class_replaceMethod`, `class_addMethod`, `class_addIvar`, `class_setSuperclass`, `method_setTypeEncoding`, `object_setIvar`, `object_setClass`, `objc_setAssociatedObject`, `objc_allocateClassPair`, `MGSetAnswer`, `(mach_)vm_protect`, `(mach_)vm_write`, `dlopen`. Tool output is captured to files first, so a failing `otool`/`nm` cannot produce a false pass |
 
 Negative tests: a copy of the package with an added `postinst` and an added `Executables` filter
-entry fails with `CHECKS FAILED`.
+entry fails with `CHECKS FAILED`, on exactly the maintainer-script and filter checks.
+
+## Reproducibility
+
+`mk/toolchain.mk` exports `ZERO_AR_DATE=1`. Without it, ld64 records object-file mtimes in the
+debug map, so `LC_UUID` and the dylib digest change on every clean build. With it, two clean builds
+of the same checkout, at the same path and with the same toolchain, give a byte-identical dylib and
+plist. `verify-package.sh` prints both as "payload digests (reproducible)". The `.deb` is still not
+reproducible (tar member mtimes), so its digest only identifies one file. To match a build to a
+reviewed commit, compare payload digests, not `.deb` digests. A different Theos, CLT or SDK version
+may change the payload; that is expected and is not a verification failure by itself.
 
 ## Offline disassembly
 

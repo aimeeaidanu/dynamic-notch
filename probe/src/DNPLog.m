@@ -3,10 +3,14 @@
 
 NSString *const DNPLogSubsystem = @"com.aimeeaidanu.dynamicnotch.probe";
 
-// Hard cap so a runaway enumeration can never fill the disk.
-static const NSUInteger kDNPMaxReportLength = 4 * 1024 * 1024;
+// Hard cap so a runaway enumeration can never fill the disk. Counted in encoded UTF-8 bytes,
+// the unit the report is written in.
+const NSUInteger DNPMaxReportBytes = 4 * 1024 * 1024;
+
+static NSString *const kDNPTruncationMarker = @"[DNP] report truncated at size cap\n";
 
 static NSMutableString *sReport;
+static NSUInteger sReportBytes;
 static BOOL sTruncated;
 
 static os_log_t DNPOSLog(void) {
@@ -24,6 +28,7 @@ NSString *DNPLogDirectory(void) {
 
 void DNPLogReset(void) {
     sReport = [NSMutableString stringWithCapacity:256 * 1024];
+    sReportBytes = 0;
     sTruncated = NO;
 }
 
@@ -34,34 +39,52 @@ static void DNPAppend(NSString *line) {
     if (sTruncated) {
         return;
     }
-    if (sReport.length + line.length + 1 > kDNPMaxReportLength) {
+    NSUInteger bytes = [line lengthOfBytesUsingEncoding:NSUTF8StringEncoding] + 1;  // + newline
+    NSUInteger markerBytes = [kDNPTruncationMarker lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    // Reserve room for the marker so the written file never exceeds the cap.
+    if (sReportBytes + bytes + markerBytes > DNPMaxReportBytes) {
         sTruncated = YES;
-        [sReport appendString:@"[DNP] report truncated at size cap\n"];
+        [sReport appendString:kDNPTruncationMarker];
+        sReportBytes += markerBytes;
         return;
     }
     [sReport appendString:line];
     [sReport appendString:@"\n"];
+    sReportBytes += bytes;
+}
+
+static NSString *DNPFormat(NSString *format, va_list args) NS_FORMAT_FUNCTION(1, 0);
+static NSString *DNPFormat(NSString *format, va_list args) {
+    return [[NSString alloc] initWithFormat:format arguments:args];
 }
 
 void DNPLogSection(NSString *title) {
-    NSString *line = [NSString stringWithFormat:@"\n==== %@ ====", title];
-    os_log(DNPOSLog(), "%{public}@", title);
+    os_log(DNPOSLog(), "%{public}@", title);  // section titles are fixed strings
+    DNPAppend([NSString stringWithFormat:@"\n==== %@ ====", title]);
+}
+
+void DNPLogStatus(NSString *format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString *line = DNPFormat(format, args);
+    va_end(args);
+    os_log(DNPOSLog(), "%{public}@", line);
     DNPAppend(line);
 }
 
 void DNPLog(NSString *format, ...) {
     va_list args;
     va_start(args, format);
-    NSString *line = [[NSString alloc] initWithFormat:format arguments:args];
+    NSString *line = DNPFormat(format, args);
     va_end(args);
-    os_log(DNPOSLog(), "%{public}@", line);
+    os_log(DNPOSLog(), "%{private}@", line);
     DNPAppend(line);
 }
 
 void DNPLogDetail(NSString *format, ...) {
     va_list args;
     va_start(args, format);
-    NSString *line = [[NSString alloc] initWithFormat:format arguments:args];
+    NSString *line = DNPFormat(format, args);
     va_end(args);
     DNPAppend(line);
 }
@@ -73,15 +96,14 @@ BOOL DNPLogWriteReport(void) {
                                    withIntermediateDirectories:YES
                                                     attributes:nil
                                                          error:&error]) {
-        os_log_error(DNPOSLog(), "cannot create %{public}@: %{public}@", dir, error);
+        os_log_error(DNPOSLog(), "cannot create report directory: %{public}@", error.localizedDescription);
         return NO;
     }
     NSString *path = [dir stringByAppendingPathComponent:@"probe-report.txt"];
     if (![sReport ?: @"" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&error]) {
-        os_log_error(DNPOSLog(), "cannot write %{public}@: %{public}@", path, error);
+        os_log_error(DNPOSLog(), "cannot write report: %{public}@", error.localizedDescription);
         return NO;
     }
-    os_log(DNPOSLog(), "report written to %{public}@ (%lu bytes)", path,
-           (unsigned long)sReport.length);
+    os_log(DNPOSLog(), "report written (%lu bytes)", (unsigned long)sReportBytes);
     return YES;
 }

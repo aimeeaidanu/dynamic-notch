@@ -17,6 +17,12 @@ ARCHS := arm64e
 # Dopamine is rootless: /var/jb prefix, iphoneos-arm64 package architecture.
 THEOS_PACKAGE_SCHEME := rootless
 
+# Reproducible payload: without this, ld64 records object-file mtimes in the debug map, which
+# changes LC_UUID (and so the dylib hash) on every clean rebuild. With it, rebuilding the same
+# checkout with the same toolchain gives a byte-identical dylib. The .deb itself is not
+# reproducible (tar mtimes); compare payload digests from scripts/verify-package.sh instead.
+export ZERO_AR_DATE := 1
+
 # --- Command Line Tools-only toolchain ------------------------------------------------------
 # With CLT (no Xcode.app), `xcrun -sdk iphoneos -f <tool>` fails because there is no iPhoneOS
 # platform, so Theos would resolve every TARGET_* tool to an empty string. The CLT clang/ld are

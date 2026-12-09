@@ -16,7 +16,9 @@ fail=0
 check() { if eval "$2"; then echo "  [ok]   $1"; else echo "  [FAIL] $1"; fail=1; fi; }
 
 echo "== $deb"
-shasum -a 256 "$deb"
+# The .deb digest changes on every rebuild (tar mtimes); it only identifies this exact file.
+echo "  .deb digest (this file only, not reproducible):"
+shasum -a 256 "$deb" | sed 's/^/  | /'
 dpkg-deb -I "$deb" control > "$work/control"
 dpkg-deb -I "$deb" > "$work/info"
 dpkg-deb --fsys-tarfile "$deb" | tar -tf - > "$work/paths"
@@ -51,6 +53,10 @@ for bin in $bins; do
         check "filter is exactly Bundles=[com.apple.springboard]" \
             "grep -qx '{\"Filter\":{\"Bundles\":\\[\"com.apple.springboard\"\\]}}' '$work/filter.json'"
     fi
+    # Stable across clean rebuilds of the same checkout with the same toolchain (ZERO_AR_DATE in
+    # mk/toolchain.mk). Compare these, not the .deb digest, to match a build to a commit.
+    echo "  payload digests (reproducible):"
+    (cd "$work/root" && shasum -a 256 ".$rel" ".${rel%.dylib}.plist") | sed 's/^/  | /'
     check "thin arm64e only" "lipo -archs '$bin' | grep -qx arm64e"
     # Tool output goes to files first so a failing otool/nm cannot turn a negative grep into a pass.
     otool -h "$bin" > "$work/hdr"
@@ -71,6 +77,7 @@ for bin in $bins; do
     tail -n +2 "$work/libs" | sed 's/^[[:space:]]*/  | /'
     check "no substrate/ElleKit linked (probe needs no hooking library)" \
         "! grep -qiE 'CydiaSubstrate|libsubstrate|libellekit|libhooker' '$work/libs'"
+    check "no build-machine paths embedded (/Users/)" "! strings -a '$bin' | grep -q '/Users/'"
     check "embedded code signature (CodeDirectory)" "ldid -h '$bin' 2>/dev/null | grep -q '^CDHash='"
     check "no hooking or state-mutating imports" \
         "! grep -qE '_(MSHook|LHHook|rebind_symbols|method_setImplementation|method_exchangeImplementations|class_replaceMethod|class_addMethod|class_addIvar|class_setSuperclass|method_setTypeEncoding|object_setIvar|object_setClass|objc_setAssociatedObject|objc_allocateClassPair|MGSetAnswer|vm_protect|mach_vm_protect|vm_write|mach_vm_write|dlopen)' '$work/imports'"

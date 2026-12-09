@@ -114,13 +114,18 @@ only once per install. It records:
 | Module | What it records |
 |---|---|
 | `DNPEnvironment` | `hw.machine`/`hw.model`/build, `/var/jb`, read-only `MGCopyAnswer` values (ProductType, BuildVersion, ArtworkDeviceSubType, ArtworkTraits, …), and every non-system image loaded in SpringBoard, with island/notch tweaks flagged |
-| `DNPSymbols` | For each candidate gate function and gate-consuming method: presence, then up to 160 instructions read with `vm_read_overwrite`. It decodes calls (with stub resolution), ADRP-based CFString/C-string/symbol references, `cmp`/`mov` of artwork subtypes, and follows `dispatch_once` global blocks one level deep. Nothing is called |
+| `DNPSymbols` | For each candidate gate function and gate-consuming method: presence, then up to 160 instructions read with `vm_read_overwrite`. It decodes calls (with stub resolution), ADRP-based CFString/C-string/symbol references, `cmp`/`mov` of artwork subtypes, and follows `dispatch_once` global blocks one level deep. It flags code that is not Apple's (`[FOREIGN]`, `[HOOKED?]`). Nothing is called |
 | `DNPRuntime` | Presence and type encodings of every selector M1 would hook (found without messaging the class), full dumps of the focus classes, and aperture-related class names per framework image |
-| `DNPLiveState` | Screen bounds/scale, `_displayCornerRadius`, `_peripheryInsets`, `_artworkSubtype`, `_exclusionArea.rect`; windows per scene; the aperture window's view tree (if any); aperture-related ivars on SpringBoard and its scenes, as declared type plus raw pointer, never dereferenced. Only whitelisted public getters and type-verified private getters are messaged (see `DNPLiveState.h`) |
+| `DNPLiveState` | Screen bounds/scale, `_displayCornerRadius`, `_peripheryInsets`, `_artworkSubtype`, `_exclusionArea.rect`; windows per scene; the aperture window's view tree (if any); aperture-related ivars on SpringBoard and its scenes, as declared type plus `set`/`nil` (the pointer is read, never dereferenced or logged). Only whitelisted public getters and type-verified private getters are messaged (see `DNPLiveState.h`) |
 
-Output goes to `/var/mobile/Library/Logs/DynamicNotch/probe-report.txt`, with summary lines mirrored to
-os_log subsystem `com.aimeeaidanu.dynamicnotch.probe`. Marker files live in the same directory:
+Output goes to `/var/mobile/Library/Logs/DynamicNotch/probe-report.txt` (capped at 4 MiB of UTF-8,
+written atomically once at the end). os_log subsystem `com.aimeeaidanu.dynamicnotch.probe` gets public
+status lines and `%{private}` summary lines (see `DNPLog.h` and DEVICE_TESTING.md §4.1). Each section's
+main-thread time is recorded as a `[time]` line. Marker files live in the same directory:
 
-- `probe.inprogress` is a crash sentinel. If a previous run did not finish, the probe skips itself.
-- `probe.done` is written after a completed run, which makes the probe one-shot. Delete it to re-run.
+- `probe.inprogress` is a crash sentinel, created before the run. It is removed only after a fully
+  successful run (all sections completed, no exception, report written, `probe.done` created). After
+  a crash, a caught exception or a failed write it stays, and later launches skip the probe until it is
+  deleted by hand.
+- `probe.done` is written after a successful run, which makes the probe one-shot. Delete it to re-run.
 - `probe.disabled` disables the probe entirely.

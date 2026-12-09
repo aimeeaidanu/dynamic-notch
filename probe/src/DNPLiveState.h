@@ -8,7 +8,7 @@
 //     -isKindOfClass:;
 //   - private zero-argument getters whose return type encoding is verified first
 //     (UIScreen _displayCornerRadius/_peripheryInsets/_artworkSubtype/_exclusionArea, -rect).
-// Ivars are read as raw pointers and never dereferenced. statusBarManager and safeAreaInsets are
+// Ivars are read as raw pointers and never dereferenced; only set/nil is logged, never the value. statusBarManager and safeAreaInsets are
 // deliberately avoided (lazy creation / layout recomputation).
 
 #import <Foundation/Foundation.h>

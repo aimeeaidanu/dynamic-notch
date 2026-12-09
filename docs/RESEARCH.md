@@ -101,9 +101,13 @@ No upstream code is reused in this repository.
   so this should hold.
 - CAVEAT for reading probe dumps: if DynamicPeninsula or another loaded tweak has already hooked a
   gate function or method, the probe reads the tweak's trampoline instead of Apple's code. Reading it is
-  safe. `DNPSymbolize` of the start address and of the first branch shows the owning image (a
-  `/var/jb/...` dylib instead of SpringBoard*.framework). Any such dump must be re-taken with
-  that tweak inactive before it is used as a hook fingerprint (owner decision, M1a).
+  safe. The probe flags this itself: `[FOREIGN]` when the function or IMP lies outside Apple images
+  (a swizzled method), `[HOOKED?]` when one of its first four instructions branches to non-Apple
+  code (B, or BR/BRAA through LDR-literal, ADRP+ADD or ADRP+LDR). This is a heuristic and can miss
+  other patch shapes. `DNPSymbolize` of the start address and of each branch also shows the owning
+  image. Every result from a run with DynamicPeninsula loaded is labeled "with DynamicPeninsula".
+  It is re-taken in a clean baseline (DEVICE_TESTING.md §7, separately approved) before it is used
+  as a hook fingerprint.
 
 ## 3. Content, animation, gestures, haptics
 

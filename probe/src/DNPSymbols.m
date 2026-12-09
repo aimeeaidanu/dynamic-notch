@@ -71,7 +71,7 @@ static uintptr_t DNPStrip(uintptr_t pointer) {
 static NSString *DNPSymbolize(uintptr_t address) {
     Dl_info info;
     if (address == 0 || !dladdr((const void *)address, &info)) {
-        return [NSString stringWithFormat:@"0x%lx (unknown)", (unsigned long)address];
+        return [NSString stringWithFormat:@"0x%lx (not in any image)", (unsigned long)address];
     }
     NSString *image = info.dli_fname ? @(info.dli_fname).lastPathComponent : @"?";
     if (info.dli_sname && info.dli_saddr) {
@@ -80,6 +80,27 @@ static NSString *DNPSymbolize(uintptr_t address) {
                      : [NSString stringWithFormat:@"%@`%s", image, info.dli_sname];
     }
     return [NSString stringWithFormat:@"%@+0x%lx", image, (unsigned long)(address - (uintptr_t)info.dli_fbase)];
+}
+
+// YES if the address lies in an Apple image (dyld shared cache or the SpringBoard binary). Tweaks
+// on this rootless target load from /var/jb (or its /private/preboot realpath); ElleKit
+// trampolines live in anonymous memory. Neither matches.
+static BOOL DNPIsSystemAddress(uintptr_t address) {
+    Dl_info info;
+    if (address == 0 || !dladdr((const void *)address, &info) || !info.dli_fname) return NO;
+    return strncmp(info.dli_fname, "/System/", 8) == 0 || strncmp(info.dli_fname, "/usr/lib/", 9) == 0;
+}
+
+// Whitespace-free token "<image>_<offset>" that is stable across boots (the slide applies to the
+// whole image) and safe for disasm-words.sh. Falls back to "anon_<address>".
+static NSString *DNPImageOffsetToken(uintptr_t address) {
+    Dl_info info;
+    if (address && dladdr((const void *)address, &info) && info.dli_fname && info.dli_fbase) {
+        NSString *image = [@(info.dli_fname).lastPathComponent stringByReplacingOccurrencesOfString:@" "
+                                                                                          withString:@"_"];
+        return [NSString stringWithFormat:@"%@_%lx", image, (unsigned long)(address - (uintptr_t)info.dli_fbase)];
+    }
+    return [NSString stringWithFormat:@"anon_%lx", (unsigned long)address];
 }
 
 static NSString *DNPReadPrintableCString(uintptr_t address, size_t maxLength) {
@@ -216,6 +237,54 @@ static unsigned DNPReadFunction(uintptr_t start, uint32_t *code) {
 
 static void DNPInspectFunction(NSString *label, uintptr_t start, unsigned depth);
 
+// Flags code another tweak may have replaced, so contaminated evidence is visible in the report:
+//   [FOREIGN] the function/IMP itself lies outside Apple images (e.g. a swizzled method);
+//   [HOOKED?] one of the first four instructions branches to non-Apple code: B imm26, or BR/BRAA*
+//             through a register loaded by LDR (literal), ADRP+ADD or ADRP+LDR (inline patch).
+// The status line names only the Apple symbol (public); the foreign target is logged privately.
+// Heuristic: it reads memory only and can miss other patch shapes.
+static void DNPCheckForeignCode(NSString *label, const uint32_t *code, unsigned count, uintptr_t start) {
+    if (!DNPIsSystemAddress(start)) {
+        DNPLogStatus(@"[FOREIGN] %@ is not in an Apple image", label);
+        DNPLog(@"   foreign implementation at %@", DNPSymbolize(start));
+        return;
+    }
+    uintptr_t regs[32] = {0};
+    for (unsigned i = 0; i < MIN(count, 4u); i++) {
+        uint32_t insn = code[i];
+        uintptr_t pc = start + i * 4;
+        uintptr_t target = 0;
+        if ((insn & 0xFC000000) == 0x14000000) {  // B imm26
+            target = DNPLocalBranchTarget(insn, pc);
+        } else if ((insn & 0xFF000000) == 0x58000000) {  // LDR Xt, literal
+            int64_t offset = (int64_t)((uint64_t)((insn >> 5) & 0x7FFFF) << 45) >> 43;
+            uint64_t value = 0;
+            regs[insn & 0x1F] = DNPRead(pc + offset, &value, sizeof(value)) ? DNPStrip((uintptr_t)value) : 0;
+        } else if (DNPIsAdrp(insn)) {
+            regs[insn & 0x1F] = (pc & ~(uintptr_t)0xFFF) + DNPAdrpPageOffset(insn);
+        } else if (DNPIsAddX(insn) && !(insn & 0x00400000)) {
+            uint32_t rn = (insn >> 5) & 0x1F, rd = insn & 0x1F;
+            uintptr_t value = regs[rn] ? regs[rn] + ((insn >> 10) & 0xFFF) : 0;
+            if (rd != 31) regs[rd] = value;
+        } else if (DNPIsLdrX(insn)) {
+            uint32_t rn = (insn >> 5) & 0x1F;
+            uint64_t value = 0;
+            BOOL ok = regs[rn] && DNPRead(regs[rn] + ((insn >> 10) & 0xFFF) * 8, &value, sizeof(value));
+            regs[insn & 0x1F] = ok ? DNPStrip((uintptr_t)value) : 0;
+        } else if (DNPIsIndirectBranch(insn)) {
+            target = regs[(insn >> 5) & 0x1F];
+        } else {
+            if ((insn & 0x1F) != 31) regs[insn & 0x1F] = 0;
+        }
+        if (target && !DNPIsSystemAddress(target)) {
+            DNPLogStatus(@"[HOOKED?] %@ branches to non-Apple code at +0x%x", label, i * 4);
+            DNPLog(@"   hook target %@", DNPSymbolize(target));
+            return;
+        }
+        if (target) return;  // control leaves the prologue into Apple code
+    }
+}
+
 static void DNPDecode(const uint32_t *code, unsigned count, uintptr_t start, unsigned depth) {
     uintptr_t adrp[32] = {0};  // index 31 (SP/XZR) is never set by ADRP but kept for bounds
     NSMutableArray<NSNumber *> *blocks = [NSMutableArray array];
@@ -288,14 +357,15 @@ static void DNPDecode(const uint32_t *code, unsigned count, uintptr_t start, uns
 static void DNPInspectFunction(NSString *label, uintptr_t start, unsigned depth) {
     uint32_t code[kDNPMaxInstructions];
     unsigned count = DNPReadFunction(start, code);
-    if (depth > 0) DNPLog(@"[found] block_%lx (%@) at %@", (unsigned long)start, label, DNPSymbolize(start));
-    DNPLogDetail(@"   %u instructions read from 0x%lx", count, (unsigned long)start);
+    if (depth > 0) DNPLog(@"[found] block_%@ (%@) at %@", DNPImageOffsetToken(start), label, DNPSymbolize(start));
+    DNPLogDetail(@"   %u instructions read from %@", count, DNPSymbolize(start));
     // Raw words, 8 per line, for offline disassembly with scripts/disasm-words.sh.
     for (unsigned i = 0; i < count; i += 8) {
         NSMutableString *line = [NSMutableString stringWithFormat:@"   words +0x%03x:", i * 4];
         for (unsigned j = i; j < MIN(count, i + 8); j++) [line appendFormat:@" %08x", code[j]];
         DNPLogDetail(@"%@", line);
     }
+    DNPCheckForeignCode(label, code, count, start);
     DNPDecode(code, count, start, depth);
 }
 

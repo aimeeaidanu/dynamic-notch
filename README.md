@@ -30,7 +30,11 @@ probe/                   read-only SpringBoard probe (Theos tweak, no hooks)
 scripts/verify-package.sh  static checks for a built .deb
 scripts/disasm-words.sh  offline disassembly of instruction words from a probe report
 docs/                    research, architecture, toolchain, device testing, roadmap
+.agents/skills/council/  vendored Council review skill (MIT, see UPSTREAM.md); .claude/skills/council links to it
 ```
+
+Rules for working on the repo, including the two-reviewer Council configuration, are in
+[AGENTS.md](AGENTS.md).
 
 ## Build (macOS, Command Line Tools + Theos)
 

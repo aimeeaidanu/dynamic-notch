@@ -1,6 +1,8 @@
 #import "DNPEnvironment.h"
 #import "DNPLog.h"
+#import <limits.h>
 #import <mach-o/dyld.h>
+#import <stdlib.h>
 #import <sys/sysctl.h>
 #import <unistd.h>
 
@@ -66,6 +68,29 @@ static NSString *DNPDescribe(CFTypeRef value) {
     return [description stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
 }
 
+// On Dopamine, /var/jb is a symlink into /private/preboot/<boot-manifest-hash>/<random>/procursus.
+// That hash is device-specific and adds nothing to the analysis, so it is rewritten to /var/jb.
+// Any other preboot path has its first two components masked.
+static NSString *DNPRedactPath(NSString *path) {
+    static NSString *jbRoot;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        char resolved[PATH_MAX];
+        if (realpath("/var/jb", resolved)) jbRoot = @(resolved);
+    });
+    if (jbRoot.length > 1 && ([path isEqualToString:jbRoot] || [path hasPrefix:[jbRoot stringByAppendingString:@"/"]])) {
+        return [@"/var/jb" stringByAppendingString:[path substringFromIndex:jbRoot.length]];
+    }
+    for (NSString *prefix in @[ @"/private/preboot/", @"/preboot/" ]) {
+        if (![path hasPrefix:prefix]) continue;
+        NSArray<NSString *> *parts = [[path substringFromIndex:prefix.length] pathComponents];
+        if (parts.count <= 2) return [prefix stringByAppendingString:@"<redacted>"];
+        NSArray<NSString *> *rest = [parts subarrayWithRange:NSMakeRange(2, parts.count - 2)];
+        return [[prefix stringByAppendingString:@"<redacted>/"] stringByAppendingString:[NSString pathWithComponents:rest]];
+    }
+    return path;
+}
+
 static void DNPLogGestalt(void) {
     DNPLogSection(@"MobileGestalt (read-only, as seen by SpringBoard)");
     // ArtworkDeviceSubType is the key DynamicCowTS-style tools rewrite (2556 = 14 Pro).
@@ -94,6 +119,7 @@ static void DNPLogLoadedImages(void) {
         if (!name) continue;  // non-UTF-8 path
         if ([name hasPrefix:@"/System/"] || [name hasPrefix:@"/usr/lib/"]) continue;
         nonSystem++;
+        name = DNPRedactPath(name);
         NSString *lower = name.lowercaseString;
         BOOL flagged = NO;
         for (NSString *needle in interesting) {
@@ -102,7 +128,7 @@ static void DNPLogLoadedImages(void) {
                 break;
             }
         }
-        DNPLog(@"%@ %@", flagged ? @"[RELEVANT]" : @"[image]   ", name);
+        DNPLogDetail(@"%@ %@", flagged ? @"[RELEVANT]" : @"[image]   ", name);
     }
     DNPLog(@"%u images total, %lu outside /System and /usr/lib", count, (unsigned long)nonSystem);
 }
@@ -115,7 +141,10 @@ void DNPLogEnvironment(void) {
            DNPSysctlString("kern.osversion"), (long)v.majorVersion, (long)v.minorVersion,
            (long)v.patchVersion);
     NSString *jbRoot = [[NSFileManager defaultManager] destinationOfSymbolicLinkAtPath:@"/var/jb" error:nil];
-    DNPLog(@"pid=%d uid=%d /var/jb -> %@", getpid(), getuid(), jbRoot ?: @"(not a symlink)");
+    // Only the last component of the symlink target is logged (e.g. "procursus"); the rest is the
+    // device-specific preboot prefix.
+    DNPLog(@"pid=%d uid=%d /var/jb -> %@", getpid(), getuid(),
+           jbRoot ? [@"<preboot>/.../" stringByAppendingString:jbRoot.lastPathComponent] : @"(not a symlink)");
     DNPLogGestalt();
     DNPLogLoadedImages();
 }

@@ -3,11 +3,14 @@
 // No hooks, no swizzling, no setters, no MobileGestalt writes. The probe:
 //   1. does nothing unless running in SpringBoard on iPhone14,7 / iOS 16.4.1 / rootless;
 //   2. waits until SpringBoard finished launching (+5 s) and runs once on the main thread;
-//   3. guards against crash loops with a sentinel file: if a previous run never completed, it
-//      skips itself until the sentinel is deleted by hand;
-//   4. is one-shot: after a completed run it writes probe.done and stays inert on later launches
+//   3. guards against crash loops with a sentinel file (probe.inprogress). It is created before the
+//      run and removed only after a fully successful run: every section completed, no exception,
+//      report written, probe.done created. After a crash, a caught exception or a failed report
+//      write it stays behind, and every later launch skips the probe until it is deleted by hand;
+//   4. is one-shot: after a successful run it writes probe.done and stays inert on later launches
 //      until that marker is deleted;
-//   5. writes ~/Library/Logs/DynamicNotch/probe-report.txt and mirrors summaries to os_log.
+//   5. writes ~/Library/Logs/DynamicNotch/probe-report.txt. Only status lines are public in os_log
+//      (see DNPLog.h).
 
 #import "DNPEnvironment.h"
 #import "DNPLiveState.h"
@@ -23,6 +26,13 @@ static const int64_t kDNPDelaySeconds = 5;
 
 static id sLaunchObserver;
 
+// Runs one section and records its wall time, so main-thread cost is visible in the report.
+static void DNPTimed(NSString *name, void (^section)(void)) {
+    CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
+    section();
+    DNPLogDetail(@"[time] %@: %.0f ms", name, (CFAbsoluteTimeGetCurrent() - start) * 1000.0);
+}
+
 static void DNPRunProbe(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *dir = DNPLogDirectory();
@@ -30,50 +40,63 @@ static void DNPRunProbe(void) {
     NSString *disabled = [dir stringByAppendingPathComponent:kDNPDisableName];
     NSString *done = [dir stringByAppendingPathComponent:kDNPDoneName];
 
-    // Status lines here go to os_log only: DNPLogWriteReport is not called, so a previous report
-    // is never overwritten by a skip.
+    // Skip paths log to os_log only. DNPLogWriteReport is not called, so a previous report is
+    // never overwritten by a skip. The marker file names are fixed, so they are safe in public logs.
     DNPLogReset();
     if ([fm fileExistsAtPath:disabled]) {
-        DNPLog(@"DynamicNotchProbe disabled by %@", disabled);
+        DNPLogStatus(@"DynamicNotchProbe disabled (%@ present)", kDNPDisableName);
         return;
     }
     if ([fm fileExistsAtPath:done]) {
-        DNPLog(@"DynamicNotchProbe already ran (%@). Delete it to run again.", done);
+        DNPLogStatus(@"DynamicNotchProbe already ran (%@ present). Delete it to run again.", kDNPDoneName);
         return;
     }
     if ([fm fileExistsAtPath:sentinel]) {
-        DNPLog(@"DynamicNotchProbe skipped: previous run did not finish (%@). "
-               @"Inspect crash logs, then delete the sentinel to re-arm.", sentinel);
+        DNPLogStatus(@"DynamicNotchProbe skipped: previous run did not finish successfully (%@ present). "
+                     @"Inspect the report and crash logs, then delete it to re-arm.", kDNPSentinelName);
         return;
     }
     if (![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil] ||
         ![fm createFileAtPath:sentinel contents:nil attributes:nil]) {
-        DNPLog(@"DynamicNotchProbe skipped: cannot create sentinel in %@", dir);
+        DNPLogStatus(@"DynamicNotchProbe skipped: cannot create %@", kDNPSentinelName);
         return;
     }
 
-    BOOL apertureWindow = NO;
+    __block BOOL apertureWindow = NO;
     BOOL completed = NO;
-    DNPLog(@"DynamicNotchProbe 0.0.1 read-only run at %@", NSDate.date);
+    DNPLogStatus(@"DynamicNotchProbe 0.0.1 read-only run at %@", NSDate.date);
     @try {
-        DNPLogEnvironment();
-        DNPLogGateSymbols();
-        DNPLogRuntimeManifest();
-        DNPLogFocusClassDumps();
-        DNPLogApertureClassNames();
-        apertureWindow = DNPLogLiveState();
+        DNPTimed(@"environment", ^{ DNPLogEnvironment(); });
+        DNPTimed(@"gate symbols", ^{ DNPLogGateSymbols(); });
+        DNPTimed(@"runtime manifest", ^{ DNPLogRuntimeManifest(); });
+        DNPTimed(@"focus class dumps", ^{ DNPLogFocusClassDumps(); });
+        DNPTimed(@"aperture class names", ^{ DNPLogApertureClassNames(); });
+        DNPTimed(@"live state", ^{ apertureWindow = DNPLogLiveState(); });
         completed = YES;
     } @catch (NSException *exception) {
-        DNPLog(@"[EXCEPTION] %@: %@", exception.name, exception.reason);
+        // Remaining sections are skipped. The sentinel stays, so the probe will not run again.
+        DNPLogStatus(@"[EXCEPTION] %@", exception.name);
+        DNPLog(@"[EXCEPTION] reason: %@", exception.reason);
     }
 
     DNPLogSection(@"Summary");
-    DNPLog(@"completed=%d systemApertureWindowPresent=%d", completed, apertureWindow);
+    DNPLogStatus(@"completed=%d systemApertureWindowPresent=%d", completed, apertureWindow);
     DNPLog(@"No state was modified. Collect %@/probe-report.txt for analysis.", dir);
-    DNPLogWriteReport();
-    // Remove the sentinel only after everything (including the report write) returned normally.
+    BOOL written = DNPLogWriteReport();
+
+    // Clear the sentinel only after a fully successful run with probe.done in place. Every other
+    // outcome keeps it, so an unsuccessful run is never repeated automatically.
+    if (!completed || !written) {
+        DNPLogStatus(@"DynamicNotchProbe unsuccessful (completed=%d reportWritten=%d); %@ kept",
+                     completed, written, kDNPSentinelName);
+        return;
+    }
+    if (![fm createFileAtPath:done contents:nil attributes:nil]) {
+        DNPLogStatus(@"DynamicNotchProbe: cannot create %@; %@ kept", kDNPDoneName, kDNPSentinelName);
+        return;
+    }
     [fm removeItemAtPath:sentinel error:nil];
-    if (completed) [fm createFileAtPath:done contents:nil attributes:nil];
+    DNPLogStatus(@"DynamicNotchProbe finished");
 }
 
 static void DNPScheduleProbe(void) {

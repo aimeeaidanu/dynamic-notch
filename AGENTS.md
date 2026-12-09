@@ -69,6 +69,8 @@ probe/                 M0 read-only SpringBoard diagnostic (no hooks)
 scripts/               local package verification and offline disassembly helpers
 docs/                  architecture, research, toolchain, device testing, roadmap
 diagnostics/           (gitignored) device reports pulled with owner approval
+.agents/skills/council vendored upstream council skill (see its UPSTREAM.md)
+.claude/skills/council symlink to the above, for Claude Code
 ```
 
 ## Workflow
@@ -76,3 +78,63 @@ diagnostics/           (gitignored) device reports pulled with owner approval
 Development happens on branches with PRs into `main`. Each milestone stops at a review gate.
 The coordinating reviewer issues the next assignment. Do not begin behavior-changing hooks or
 device installs before that gate is passed.
+
+## Council review
+
+The skill is vendored at `.agents/skills/council/` (upstream `t3dotgg/tstack` at
+`1a1d7b076a633d31a33b2f3b984b7f9a9351246d`; see `UPSTREAM.md`). The settings below override the
+upstream defaults for this repository.
+
+**Members.** Exactly two independent reviewers, started through T3 Code cross-provider delegation
+(`orchestrator_capabilities`, then one `delegate_task` per reviewer, in parallel):
+
+| Reviewer | providerInstanceId | model | options |
+| --- | --- | --- | --- |
+| Claude Opus 5.5 High | `claudeAgent` | `claude-opus-5-5` | `effort: high` |
+| Gemini 4 Neon XHigh | `antigravity` | `gemini-4-neon` | `thought_level: xhigh` |
+
+- No third member and no fallback. Do not invoke Sol, Codex or any other paid model unless the owner
+  explicitly changes this table.
+- If a member's provider or model is unavailable, stop and report it. Do not substitute.
+- Check the model each child thread actually ran on, using the T3 task or thread metadata rather than
+  the reviewer's own claim. Record it with the results.
+
+**Reviewer rules.**
+
+- Reviewers work independently, in parallel, and read-only. They never modify files, commit,
+  push, comment on the PR, or touch a device.
+- Each review targets an exact commit SHA. Reviewers inspect the actual code and docs at that
+  commit and run local read-only checks where useful. The implementation agent's summary is not a
+  substitute.
+- Every finding names the file (and line), a severity (P0 crash, data loss or safety; P1 wrong
+  behavior or broken gate; P2 real defect with limited impact; P3 nit), a concrete failure
+  scenario, and a proposed correction.
+- Each reviewer scores every applicable category from 0 to 10, or marks it N/A with a reason:
+  1. runtime correctness
+  2. SpringBoard stability and safety
+  3. error handling and recovery
+  4. architecture and maintainability
+  5. package and build integrity
+  6. documentation accuracy
+  7. scope discipline
+- Do not deduct points for missing permanent tests on narrow fixes when verification proof is
+  given. Flag low-value tests.
+
+**Implementation agent rules.**
+
+- Fix known issues before a round starts. Do not edit the reviewed checkout while a round runs.
+- Evaluate each finding against the code yourself. Resolve disagreements with evidence (code,
+  disassembly, docs, test output), never by majority vote. Record rejected findings with the reason.
+- After each correction round, commit and start a fresh round on the new SHA. One full pass by both
+  reviewers counts as one round.
+- Never inflate or invent scores. A missing score is written as `no score`.
+- Resist scope creep. Optional nits do not justify new features, tests or abstractions.
+- After five rounds, or once returns are clearly diminishing, escalate unresolved disagreements to the
+  owner instead of looping.
+
+**Acceptance.** Both reviewers score at least 9/10 in every applicable category, and no P0, P1
+or P2 finding remains unresolved. Scores do not replace objective tests or supervised device
+validation.
+
+**Reporting.** Put the per-round scores, findings and their resolutions, local test results and the
+final head SHA in the PR description (edit it; do not post a comment).

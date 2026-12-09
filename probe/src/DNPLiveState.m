@@ -70,9 +70,10 @@ static NSRegularExpression *DNPInterestingIvarFilter(void) {
     return filter;
 }
 
-// Logs object-typed ivars whose name matches the filter: the declared type and the raw pointer.
-// The slot is read directly (never dereferenced, never retained) because assign /
-// __unsafe_unretained ivars may hold dangling pointers.
+// Logs object-typed ivars whose name matches the filter: the declared type and whether the slot is
+// set. The slot is read as a raw word (never dereferenced, never retained) because assign /
+// __unsafe_unretained ivars may hold dangling pointers. The pointer value itself is not logged:
+// heap addresses add nothing to the analysis.
 static void DNPLogInterestingIvars(id obj, NSString *label) {
     if (!obj) return;
     NSRegularExpression *filter = DNPInterestingIvarFilter();
@@ -89,7 +90,7 @@ static void DNPLogInterestingIvars(id obj, NSString *label) {
             matched++;
             if (type[0] == '@') {
                 void *raw = *(void *const *)((const char *)(__bridge const void *)obj + ivar_getOffset(ivars[i]));
-                DNPLog(@"   %@.%@ (%s) = %p", label, name, type, raw);
+                DNPLog(@"   %@.%@ (%s) = %@", label, name, type, raw ? @"set" : @"nil");
             } else {
                 DNPLog(@"   %@.%@ (%s) [non-object, not read]", label, name, type);
             }

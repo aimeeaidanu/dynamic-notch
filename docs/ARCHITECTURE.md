@@ -109,7 +109,7 @@ docs/             this file, RESEARCH, TOOLCHAIN, DEVICE_TESTING, ROADMAP
 `probe/` is a separate package (`com.aimeeaidanu.dynamicnotch.probe`) and contains **zero hooks**.
 It is injected into SpringBoard only and does nothing unless the exact target matches
 (iPhone14,7, iOS 16.4.1 build 20E252, `/var/jb`). It runs 5 s after launch on the main thread, and
-only once per install. It records:
+only once, until `probe.done` is deleted (uninstalling does not delete it). It records:
 
 | Module | What it records |
 |---|---|

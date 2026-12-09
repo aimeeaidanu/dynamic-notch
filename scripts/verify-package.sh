@@ -53,8 +53,8 @@ for bin in $bins; do
         check "filter is exactly Bundles=[com.apple.springboard]" \
             "grep -qx '{\"Filter\":{\"Bundles\":\\[\"com.apple.springboard\"\\]}}' '$work/filter.json'"
     fi
-    # Stable across clean rebuilds of the same checkout with the same toolchain (ZERO_AR_DATE in
-    # mk/toolchain.mk). Compare these, not the .deb digest, to match a build to a commit.
+    # Stable across clean rebuilds of the same commit from any checkout path with the same toolchain
+    # (see the "Reproducible payload" note in mk/toolchain.mk). Compare these, not the .deb digest.
     echo "  payload digests (reproducible):"
     (cd "$work/root" && shasum -a 256 ".$rel" ".${rel%.dylib}.plist") | sed 's/^/  | /'
     check "thin arm64e only" "lipo -archs '$bin' | grep -qx arm64e"

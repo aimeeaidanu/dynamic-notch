@@ -107,15 +107,16 @@ Stop at the first step that works.
 
 | # | Symptom | Action |
 | --- | --- | --- |
-| 1 | One SpringBoard crash or respring, or os_log says `unsuccessful` | No emergency action needed. The `probe.inprogress` sentinel stays behind and every later launch skips the probe. Any `probe-report.txt` on disk is from an **earlier** run (compare its `run at` line with the sentinel's date). Remove the package (§5) and send the crash log (`Settings → Privacy → Analytics Data → SpringBoard-*.ips`) together with the sentinel's timestamp. |
+| 1a | One SpringBoard crash or respring during the probe | No emergency action needed. The `probe.inprogress` sentinel stays behind and every later launch skips the probe. Any `probe-report.txt` on disk is from an **earlier** run (its `run at` line predates the sentinel's date). Remove the package (§5) and send the crash log (`Settings → Privacy → Analytics Data → SpringBoard-*.ips`) together with the sentinel's timestamp. |
+| 1b | No crash, but os_log says `unsuccessful` or `cannot create probe.done` | No emergency action needed. The sentinel stays, as in 1a. The report on disk is from **this** run if `reportWritten=1`: check its `completed=` line and any `[EXCEPTION]` lines. No crash log is expected. Send the report and the os_log lines. |
 | 2 | You want the probe to stay off without uninstalling | `touch /var/mobile/Library/Logs/DynamicNotch/probe.disabled`, then respring. |
 | 3 | SpringBoard keeps crashing (it should not, because of the sentinel) | Dopamine app → disable **Tweak Injection** (writes `/var/jb/basebin/.safe_mode`) → userspace reboot → remove the package → re-enable Tweak Injection → userspace reboot. |
 | 4 | Device drops into a "safe mode" respring loop | Dopamine's watchdog turns userspace panics into a userspace reboot in safe mode with tweaks off. Remove the package from Sileo/terminal there, then exit safe mode. |
 | 5 | Device unusable or the UI is frozen | Hard reboot (Vol+, Vol−, hold Side). The phone boots **stock, not jailbroken**. Open Dopamine and jailbreak again. If injection crashes again, use step 3 before anything else loads. |
 
 The sentinel is removed only when every section completed, no exception was caught, the
-report was written and `probe.done` was created. After a crash, a caught exception or a
-failed report write it stays. To re-arm the probe after you have looked at the cause, delete
+report was written and `probe.done` was created. After a crash, a caught exception, a
+failed report write or a failed `probe.done` creation it stays. To re-arm the probe after you have looked at the cause, delete
 it by hand: `rm /var/mobile/Library/Logs/DynamicNotch/probe.inprogress`.
 To run it again after a successful run (e.g. after a tweak change), delete
 `/var/mobile/Library/Logs/DynamicNotch/probe.done` and respring. Without that, later resprings only log

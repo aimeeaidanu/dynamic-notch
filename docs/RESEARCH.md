@@ -407,7 +407,11 @@ compare its result with 2556/2796. None of them carries `[FOREIGN]` or `[HOOKED?
 | Notch rect and corner radius | `{{114.333, 0}, {161.333, 33.667}}`, 47.33 pt | Confirmed (L4) |
 | Clean hook fingerprints | Not available from a run with DynamicPeninsula | Open, needs run 2 |
 
-### 6.7 Run 2 proposal (needs owner approval; not implemented)
+### 6.7 Run 2: probe 0.0.3 (implemented; device run pending owner supervision)
+
+The owner approved preparing probe 0.0.3 after reviewing run 1. The specification below is kept as
+approved. What 0.0.3 actually does, item by item, is in §6.7.1. Installing it and running it still need
+the owner's approval for that action (DEVICE_TESTING.md §7.1).
 
 Run 2 is needed. The reasons:
 
@@ -418,16 +422,17 @@ Run 2 is needed. The reasons:
 - The aperture creator and the pill-provider path, a possible crash path, are unknown.
 - The layout constants are missing.
 
-Proposed probe 0.0.3. It stays read-only, with no new calls into gate code. Items 1–3 and 5–8 are
-mandatory, because M1b depends on each of them. Item 4 is optional corroboration.
+Probe 0.0.3 stays read-only, with no new calls into gate code. Items 1–3 and 5–8 are mandatory,
+because M1b depends on each of them. Item 4 is optional corroboration.
 
-**Budget.** The whole report must stay inside the 250 ms `sectionsMs` policy
-(DEVICE_TESTING.md §8.2). Run 1 used 96 ms. Every new section checks the clock. Item 7 runs last and
-stops at a total of 200 ms, printing `truncated`. Its captured sites are already logged by then.
+**Budget.** The aim is to keep the report inside the 250 ms `sectionsMs` policy
+(DEVICE_TESTING.md §8.2). Run 1 used 96 ms. Every new optional section checks a monotonic clock and
+stops itself before 200 ms of total run time. Item 7 runs last. The budget is cooperative, not a hard
+cap: work between two clock checks still finishes. The values are in §6.7.1.
 
 **Output policy.** As in DEVICE_TESTING.md §4.1, nothing prints absolute addresses of code inside
 an image.
-- Stub matches print the matched symbol name, such as `-> SpringBoardFoundation`SBFEffectiveArtworkSubtype`.
+- Stub matches print the matched symbol name, such as ``-> SpringBoardFoundation`SBFEffectiveArtworkSubtype``.
 - Sites print `image`+offset.
 - Raw words of out-of-image stubs are allowed, because the policy already exempts code outside
   every image.
@@ -472,9 +477,14 @@ an image.
    - Annotate ADRP-based `LDRB`/`STRB` and 64-bit `LDR`/`STR` with the current value.
    - This prints the SBS `sub` static at block +0x6c/+0x7c (§6.2) and the cached result byte. As a
      fallback, compute the static's address explicitly from the `adrp x21` at +0x3c.
-   - The predicate is done, so a `sub` of **2532** means the Jindo flag call returned true inside
-     SpringBoard. **0** means it returned false; the MG lookup path is excluded because
-     ArtworkTraits reads 2532. This is the primary flag evidence.
+   - These readings hold only if the once-predicate reads `-1 (once: done)` in the same report. Any
+     other predicate value means the block has not run, and `sub` says nothing.
+   - With the predicate done, a `sub` of **2532** means the Jindo flag call returned true inside
+     SpringBoard. **0** means the flag call returned false, or the MobileGestalt lookup inside the
+     block produced nothing. The second case is ruled out only by SpringBoard's own cached subtype:
+     `SBFEffectiveArtworkSubtype`'s once-cached value (its load annotation in the same report, 2532
+     expected) shows that the MobileGestalt answer was available in SpringBoard. The probe's own,
+     later `MGCopyAnswer` read does not show that. This is the primary flag evidence.
    - Print −1 as `#-1 (once: done)` instead of symbolizing it.
 4. **Feature-flag files (optional, secondary).** Read `/System/Library/FeatureFlags/Domain/SpringBoard.plist`.
    List `/var/preferences/FeatureFlags/` (and its `Domain/`, if present) and print any
@@ -542,7 +552,8 @@ an image.
    in the private report, so the probe does not tag it. The run-2 analysis checks it by hand in the
    private image list (§6.5).
 
-Run 2 itself follows DEVICE_TESTING.md §7 option B, with one correction found in run 1:
+Run 2 itself follows DEVICE_TESTING.md §7 option B (step-by-step procedure in §7.1), with one
+correction found in run 1:
 DynamicPeninsula loads **two** images into SpringBoard (`DynamicPeninsula.dylib`,
 `DynamicPenUIKit.dylib`). Both must be excluded for one respring. Choicy is already installed
 (`ChoicySB.dylib` is loaded), so no new install is needed. Offline IPSW analysis stays deferred.
@@ -555,6 +566,50 @@ functions' fingerprints still count if they carry no flag, provided the target l
 `_dyld_get_shared_cache_range()`. `SBEnableJindo` itself stays unresolved, and M1b stays blocked on
 its chain (§6.8). Any other `[FOREIGN]`/`[HOOKED?]` line keeps the run from counting as clean.
 
+#### 6.7.1 What probe 0.0.3 implements
+
+Status: built and verified on the Mac (`scripts/verify-package.sh`, `scripts/test-decode-rules.sh`).
+**Nothing in this subsection has run on the device yet.** Each item names the report lines run 2 is
+expected to produce. Whether they settle the question is decided only from the run-2 report.
+
+| Item | Implementation | Report lines |
+| --- | --- | --- |
+| 1 Stubs | `DNPDecodeStub` (DNPDecodeRules.h) decodes ADRP+LDR+BR\*, ADRP+ADD+LDR+BR\*, ADRP+ADD+BR\* (no LDR), LDR (literal)+BR\* and one `b` hop. Every unique out-of-image branch target in a dump is logged once with its four raw words and `inSharedCache=` from `_dyld_get_shared_cache_range` (declared by hand: exported by libdyld, prototype from dyld's `dyld_priv.h`). Resolved targets are compared with `dlsym` pointers for `SBEnableJindo`, `SBSEnableJindo`, `SBSIsSystemApertureAvailable`, `SBUIIsSystemApertureEnabled`, `SBFEffectiveArtworkSubtype` and `_os_feature_enabled_impl` (lookups only, none is called). `__objc_stubs` targets of any image are decoded to `objc_msgSend$<sel>` (`DNPDecodeObjcStub`). `[HOOKED?]` accepts a prologue branch only into an Apple image, or through a shared-cache stub that resolves into one. | `[stub] 0x… inSharedCache= shape= words: … -> … [= name]`, `-> objc_msgSend$…`, `known <name>:` |
+| 2 FP constants | `ldr s`/`ldr d` after ADRP(+ADD) print the loaded float or double. | `+0x… ldr s [...] = …` |
+| 3 Cached gate values | The tracker keeps x19–x28 across calls and annotates ADRP-based 64-bit and byte loads and stores with the current value (`#-1 (once: done)` for a done predicate). A separate fallback reads the SBS predicate, cached result and `sub` statics at addresses computed from the instruction words, **only** if ten checks against run 1's words pass (six exact words, plus the destination register of four ADRPs; outer +0x0c…+0x20, block +0x3c…+0x94), and only if both copies of the result-byte address agree. `[reach]` checks that `SBEnableJindo`'s whole ±128 MiB `b` window lies inside the shared cache (C5-3). | `[gate-state] … predicate= cachedResult= sub= flagInference=`, `[reach] …` |
+| 4 Flag files | Reads `/System/Library/FeatureFlags/Domain/SpringBoard.plist` (regular file, at most 1 MiB) and prints keys that mention Jindo, aperture or island. Lists `/var/preferences/FeatureFlags` and its `Domain/` (at most 64 entries) and reads entries whose name contains `springboard`. File reads only. | `[flags] …` |
+| 5 Creator and pill path | 12 more method dumps, for the creator, configure, curtain, scene-creator and layout methods of items 5 and 6. The instruction cap is 512, and a dump that reaches it prints `truncated`. | `[found] -SpringBoard.systemApertureControllerForMainDisplay …` etc. |
+| 6 Layout | Dumps of `minimumScreenEdgeInsets`, `_inertSize`, `+sharedInstanceForEmbeddedDisplay` and `-[UIScreen _artworkSubtype]`. | as item 5 |
+| 7 Call-site scan | `DNPScan.m`: SpringBoard `__TEXT,__text` in 64 KiB chunks. A sorted table of image `__text` ranges replaces `dladdr` in the loop, and a memo (16384 slots) resolves each unique out-of-text target once. The image's own `__text` and `__objc_stubs` are skipped. Categories: one per known function, `subtype-compare` (a `bl` followed within three instructions by `cmp w0` or `movz` with 2532/2556/2622/2796/2868, which catches stub S whatever its address) and `classref` (slots of the three classes in `__DATA_CONST`/`__DATA`/`__AUTH_CONST`/`__AUTH`/`__DATA_DIRTY`, `__objc_classrefs`). `_os_feature_enabled_impl` sites are kept only if the feature name in x1 mentions Jindo, aperture or island. At most 48 sites per category and 256 in total; drops are counted. SpringBoardUIServices is scanned only if SpringBoard's scan completed before 120 ms. The IMP table uses the item-7 class set (Swift-mangled names skipped, at most 600 classes). Attribution: exact `dli_saddr` match, else a non-redacted `dli_sname`, else `(unattributed)`. | `[found] site_<image>_<offset> (<category>) in <attribution>`, `words -0x010:` (9 words, site in the middle), `[scan] … scanComplete= elapsedMs=` |
+| 8 Image list | `DynamicPenUIKit.dylib` is tagged `[RELEVANT]`. The other image named in §6.5 is still not tagged. | `[RELEVANT] …` |
+
+Additions beyond the specification:
+- **Load order** (`DNPLoadOrder.m`, guard evidence for §6.9). The constructor records the image
+  count and whether a DynamicPeninsula image is loaded. At `didFinishLaunching` the probe records the
+  same, plus `connectedScenes.count` and the number of `SBSystemApertureWindow`s in those scenes (public
+  getters and `-isKindOfClass:` only). The report then checks every TweakInject image against ElleKit's
+  expected order (§6.9).
+  Lines: `[load] constructor:`, `[load] didFinishLaunching: … connectedScenes= apertureWindows=`,
+  `[load] summary: … consistentWithByteOrder= inconsistent= adjacentInversions=`.
+- **Summary.** `scanComplete=`, `truncatedDumps=` and `reportTruncated=` (4 MiB cap) next to
+  `completed=` and `sectionsMs=`.
+
+**Budget (cooperative).** `CLOCK_UPTIME_RAW` from the start of the run. The call-site scan checks the
+clock every 4096 words and stops at 160 ms. The flag files are skipped, and the IMP table stops (per class,
+`impTableComplete=0`), once 180 ms have passed. Attribution has no clock check. It is bounded by the
+256-site cap instead (one `dladdr` per site). The SBUI scan starts only below 120 ms. These stops are
+checked between work items, so `sectionsMs` can exceed 180 ms by the length of one item. The run-2
+`[time]` lines are the measurement. Nothing was measured on the device before run 2. Every
+stop prints its reason and `scanComplete=0`, and run 2 counts as incomplete for item 7 in that case.
+
+**Safety, as in 0.0.2.** No hooks, no setters, no `dlopen`, no calls into gate code or
+`_os_feature_enabled_impl`. All code reads use `vm_read_overwrite`, which returns an error instead of
+faulting on unmapped memory. `verify-package.sh` checks the imports.
+
+**Deferred P3 findings from the analysis council (round 5):** C5-3 and G2 are fixed in code (whole-window
+`[reach]`, predicate check before `flagInference`). C5-4 and G2 are fixed in item 3's text, G3 in the
+output policy above. C5-1, C5-2 and G1 are handled in §6.8.
+
 ### 6.8 M1b architecture (draft; depends on run 2)
 
 Run 1 is enough to choose the shape of M1b. It is not enough to start writing hooks, because the
@@ -564,28 +619,25 @@ hook targets need L3 identities and clean fingerprints, and the pill-provider pa
 - **Hook timing.** A call-site-scoped entry hook intercepts calls, not the cached value, so it only
   has to be in place before the first aperture-creator call. Only a global subtype override (the
   fallback below) has to precede SpringBoard's first gate call, because of the `dispatch_once` cache
-  (§6.2). No hook point is yet proven to come after injection finishes but before the main
-  display's scene connects. So the draft installs hooks in `%ctor`, and M1b first evaluates a
-  deferred installation point that would let the guard run before any hook exists.
-- **Guard layer.** As in ROADMAP M1b:
+  (§6.2). Hooks are installed in `%ctor`, and only after the whole guard has passed. No later
+  installation point is verified (§6.9, option 1).
+- **Guard layer.** As in ROADMAP M1b, it runs completely in `%ctor` **before any hook is installed**.
+  If any check fails, nothing is installed and the reason is logged once.
   - Exact target, kill switch, crash counter.
-  - Never activate alongside DynamicPeninsula.
-    - A `%ctor` image check alone cannot do this. Injection loads tweaks in name order, so
-      `DynamicNotch…` loads before `DynamicPen…`. Run 1's image list shows this order:
-      `DynamicNotchProbe.dylib` comes directly before both DynamicPeninsula images.
-    - With `%ctor` installation, every replacement first reads an `inert` flag and, if it is set,
-      passes straight through to the original.
-    - A `_dyld_register_func_for_add_image` callback sets the flag if either DynamicPeninsula image
-      loads. That happens before SpringBoard's first gate call.
-    - **Deviation, to be accepted by the owner.** In this variant our hooks are installed, though
-      pass-through, in a SpringBoard that also runs DynamicPeninsula. A relocation or chaining bug in
-      the pass-through path would then affect DynamicPeninsula users. This differs from "the guard
-      runs before any hook is installed" in ROADMAP M1b and from ARCHITECTURE.md; both now point
-      here. A proven deferred installation point removes the deviation.
+  - Never coexist with DynamicPeninsula. No hook may be installed in a SpringBoard where
+    DynamicPeninsula is, or may become, active.
+    - The earlier draft installed pass-through hooks alongside DynamicPeninsula, as a deviation for
+      the owner to accept. **The owner has not approved it, and it is withdrawn.**
+    - The replacement is §6.9's load-order guard. The tweak's dylib sorts after both
+      DynamicPeninsula images, so by the time its `%ctor` runs they are already loaded if they are
+      injected at all. The `%ctor` refuses if either is loaded, or if its load-order self-check fails.
     - DynamicPeninsula's files staying in the injection directory is **not** a refusal reason. A
-      Choicy exclusion leaves them on disk, and AGENTS.md rule 2 forbids removing them. At most it
-      is logged.
-    - Both behaviors are to be verified in M1b.
+      Choicy exclusion leaves them on disk, and AGENTS.md rule 2 forbids removing them. They are
+      only logged.
+    - A DynamicPeninsula image loaded later, after `%ctor`, is §6.9's residual risk. A
+      `_dyld_register_func_for_add_image` callback, registered only after the guard passes, then
+      forces the latch to no if it has not been decided yet (see **Pill provider**). After the latch
+      it can only log.
   - Run-2 prologue fingerprints for every hooked function, plus the instruction words around each
     scoped call site (the `bl` followed by `cmp #2796`/`#2556`).
   - On any mismatch, install nothing and log once.
@@ -621,28 +673,38 @@ hook targets need L3 identities and clean fingerprints, and the pill-provider pa
     `SBSEnableJindo` side, once the aperture window flow has started, sends the pill init to
     `NSAssertionHandler`: SpringBoard crashes on every respring. So the flag side may never rely on
     `x30` matching.
-  - **Decide once, then commit (latch).** All checks run once, at the first scoped stub S call
-    (whichever verified site comes first), before any 2556 is returned: the `inert` flag, the kill
-    switch, hook integrity and the flag-side condition below. The result is latched.
+  - **Decide once, then commit (latch).** All checks run once, before any 2556 is returned: the
+    kill switch, a DynamicPeninsula image loaded since `%ctor` (§6.9 residual), hook integrity and
+    the flag-side condition below. The result is latched. The latch is decided at whichever comes
+    first: the first scoped stub S call, or entry to the pill `init` hook (C5-1). The pill's
+    `SBSEnableJindo` call (+0x20) comes before its stub S call (+0x2c), so the pill path can reach
+    the flag side before any stub S site has run.
     - If the latch says no, every site returns 2532 for this SpringBoard lifetime (stock, no
-      island).
+      island), and the `SBSEnableJindo` hook passes through.
     - If it says yes, every scoped site, the pill's included, returns 2556 from then on and never
       falls back on its own. At the pill site 2532 would itself trigger the assertion, so a later
       fallback is never safe.
     - After the commit point, a failure on the flag side (a hook installed later that
       short-circuits `SBSEnableJindo`, or a DynamicPeninsula image loaded later) cannot be made
       safe. Detection therefore belongs before the commit point, and the crash counter is the
-      backstop. `inert` set after the latch is only logged.
+      backstop. A late DynamicPeninsula load after the latch is only logged.
+  - **Pill stub S site without `x30` (C5-2).** On entry, the pill `init` hook also arms a second
+    thread-local one-shot token. The first stub S call on that thread inside the init consumes it
+    and returns 2556 if the latch says yes, whatever `x30` is. The `x30` match at +0x2c is kept
+    only as a cross-check that is logged. So after the commit, a chained hook that changes `x30`
+    cannot send the pill to the assertion. Run 2's pill dump must show that stub S is not called
+    between the init's entry and +0x2c by anything other than the pill itself. Otherwise this
+    design changes.
   - **Flag on natively (preferred).** If run 2's item 3 shows the flag call returning true, M1b
-    hooks nothing on the flag side and scopes the pill's stub S call site in. At the latch, M1b
-    calls `SBEnableJindo()` once and stays stock if it returns false. That is allowed only after
-    run 2 resolves `SBEnableJindo → SBSEnableJindo → _os_feature_enabled_impl`; only then is
-    `SBEnableJindo()` known to be a side-effect-free feature-flag read.
+    hooks nothing on the flag side, and the pill's stub S call is scoped in by the token above. At
+    the latch, M1b calls `SBEnableJindo()` once and stays stock if it returns false. That is
+    allowed only after run 2 resolves `SBEnableJindo → SBSEnableJindo → _os_feature_enabled_impl`;
+    only then is `SBEnableJindo()` known to be a side-effect-free feature-flag read.
   - **Flag off.** Scope the flag through ObjC, not `x30`:
     - `MSHookMessageEx` on `-[SBSystemApertureStatusBarPillElementProvider init]` sets a
       thread-local one-shot token on entry and clears it on exit.
-    - A hook on `SBSEnableJindo` (20 bytes) returns true only by consuming that token on the calling
-      thread. Run 1 shows that `bl SBEnableJindo` at +0x20 is the init's first call (no `bl` in
+    - A hook on `SBSEnableJindo` (20 bytes) returns true only if the latch says yes **and** it
+      consumes that token on the calling thread (C5-1). Run 1 shows that `bl SBEnableJindo` at +0x20 is the init's first call (no `bl` in
       +0x0…+0x1c), so the first `SBSEnableJindo` call inside the init is the pill's own. Callees
       of the init, such as status-bar code, keep the real flag, and so does every other caller.
     - The token does not depend on `x30`, so a well-behaved chained hook that calls through still
@@ -684,6 +746,87 @@ hook targets need L3 identities and clean fingerprints, and the pill-provider pa
       stays on 2532.
     - The supervised M1b test must check the dots with an expanded island. If they are covered,
       the indicator handling needs its own evidence-backed fix before M1b passes.
+
+### 6.9 DynamicPeninsula guard investigation (M1b; no hooks approved)
+
+**Requirement (owner, run-2 approval).** Hooks are not approved while DynamicPeninsula may be active,
+not even pass-through ones. The guard must decide before any hook exists. The investigation covers a
+deferred installation point, a mutually exclusive injection configuration and other ways to guard
+before any hook. Nothing here is implemented. M1b starts only after its own review gate.
+
+**Findings.**
+- **F1 (L2, source reading).** ElleKit's injector (`injector/injector.c` on `main`, lines 236–305,
+  [evelyneee/ellekit](https://github.com/evelyneee/ellekit)) lists the TweakInject directory with
+  `scandir`, sorted by reverse `strcoll`. It then walks the list with `while (n--)`, so it `dlopen`s
+  tweaks in ascending order, one at a time. Each image's constructors run inside its `dlopen`,
+  before the next tweak is opened. Caveats:
+  - The installed ElleKit version was not identified, and `main` may differ from it.
+  - `strcoll` equals byte order only in the C locale. That is expected before `main` but is
+    unverified.
+  - Images that a tweak loads itself (dependencies, later `dlopen`s) do not follow this order.
+- **F2 (L4 order observed, L2 interpretation; run 1).** Run 1 lists 31 TweakInject images.
+  - 30 of them follow ascending byte order.
+  - The exception is one tweak's main image. It appears right after a sibling image of the same
+    tweak and before four siblings that sort ahead of it. This fits a dependency load: dyld lists a
+    dependency right after the image that needs it, and the loop's later `dlopen` of it does nothing.
+  - `DynamicNotchProbe.dylib` comes directly before `DynamicPenUIKit.dylib` and
+    `DynamicPeninsula.dylib`, at their sorted positions, and more TweakInject images follow them. So
+    both DynamicPeninsula images were loaded inside the injector loop, not by a later `dlopen`.
+- **F3 (pending, run 2).** 0.0.3's load-order section (§6.7.1) tests F1 on the installed ElleKit. It
+  checks that TweakInject images sorting before the probe were loaded before the probe's constructor
+  and those sorting after it were not. It also lists adjacent inversions, which are expected to be
+  explained by dependencies as in F2.
+- **F4 (pending, run 2).** `connectedScenes`/`apertureWindows` at `didFinishLaunching` show whether the
+  main scene, and with it the aperture, already exists at that point.
+
+**Option 1: a deferred installation point before aperture init. Not verified, and not proposed.**
+- `UIApplicationDidFinishLaunchingNotification`: if F4 shows a connected scene or an aperture window,
+  this is after the creator call sites and too late. That outcome is expected, but there is no evidence
+  yet.
+- A main-queue block queued in `%ctor`, or any later notification: their order relative to the main
+  scene's connection is unverified.
+- Option 3 makes such a point unnecessary. Its `%ctor` already runs after DynamicPeninsula's injection
+  and still before `main`.
+
+**Option 2: a mutually exclusive injection configuration.**
+- **Choicy exclusion** of both DynamicPeninsula images from SpringBoard. The owner controls this
+  setting. It is the configuration run 2 uses, and the configuration in which M1b may activate. We
+  cannot enforce it, but option 3's image check makes it mandatory: with the exclusion not in effect,
+  the tweak refuses. Choicy's mechanism was not studied. Run 2 shows whether the exclusion takes effect
+  (`peninsulaImages=0` at the constructor and at launch).
+- **dpkg `Conflicts:`/`Breaks:`** on DynamicPeninsula's package. It is enforced at install time, but:
+  - the package identifier is unknown and is not guessed (the owner can read it in Sileo);
+  - it forbids the installed-but-excluded state the owner uses, so it would force removing
+    DynamicPeninsula, which is the owner's decision (AGENTS.md rule 2);
+  - it says nothing about what is loaded at runtime.
+
+  It is not recommended as the guard. The owner may add it later.
+- **ElleKit filter plists** cannot express "not together with another tweak". Not available.
+
+**Option 3: guard before any hook, through load order (recommended for M1b).**
+- Name the M1b dylib so that it sorts after both DynamicPeninsula images in byte order
+  (`strcmp(name, "DynamicPeninsula.dylib") > 0`). The exact name is an M1b decision. With F1, its
+  `%ctor` runs after both DynamicPeninsula images have been opened, if they are injected at all.
+- In `%ctor`, before any hook and after the exact-target, kill-switch and crash-counter checks,
+  refuse in any of these cases:
+  1. An image whose file name starts with `DynamicPen` is loaded.
+  2. No TweakInject image that sorts before ours is loaded. This rules out a reverse-order loader that
+     opened us first.
+  3. A TweakInject image that sorts after ours is loaded, unless the image list shows it was loaded
+     as the dependency of an earlier image. If that cannot be decided, refuse. Refusing is always the
+     safe direction (stock behavior, logged once).
+- DynamicPeninsula's files on disk without its images loaded (Choicy) are logged, not refused.
+- **Residual risk.** A DynamicPeninsula image could be opened after our `%ctor`, for example by a
+  later `dlopen`. F2 shows that this did not happen in run 1's configuration. No in-process check can
+  rule it out beforehand. The add-image callback (§6.8) forces the latch to no before the commit and
+  can only log after it. Our hooks would then exist alongside DynamicPeninsula. That residual is for
+  the owner to accept or reject at the M1b gate.
+- **Open.** Whether the guard must also consider the other non-Apple image noted in §6.5 (it is named
+  only in the private report). Run 2 shows whether that image still loads when both DynamicPeninsula
+  images are excluded (DEVICE_TESTING.md §7.1).
+- **Evidence still needed:** F3 on the device (`[load] summary`, with every inconsistency and inversion
+  explained), and the M1b supervised test of the refusal with DynamicPeninsula enabled (ROADMAP M1b
+  acceptance).
 
 ## 7. Sources
 

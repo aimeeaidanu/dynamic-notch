@@ -1,4 +1,5 @@
 #import "DNPEnvironment.h"
+#import "DNPBudget.h"
 #import "DNPLog.h"
 #import <limits.h>
 #import <mach-o/dyld.h>
@@ -115,7 +116,7 @@ static void DNPLogGestalt(void) {
 
 static void DNPLogLoadedImages(void) {
     DNPLogSection(@"Non-system images loaded in SpringBoard");
-    NSArray<NSString *> *interesting = @[ @"peninsula", @"island", @"notch", @"aperture", @"gestalt", @"jindo" ];
+    NSArray<NSString *> *interesting = @[ @"peninsula", @"island", @"notch", @"aperture", @"gestalt", @"jindo", @"dynamicpen" ];
     uint32_t count = _dyld_image_count();
     NSUInteger nonSystem = 0;
     for (uint32_t i = 0; i < count; i++) {
@@ -152,4 +153,84 @@ void DNPLogEnvironment(void) {
            jbRoot ? [@"<preboot>/.../" stringByAppendingString:jbRoot.lastPathComponent] : @"(not a symlink)");
     DNPLogGestalt();
     DNPLogLoadedImages();
+}
+
+#pragma mark - Feature flag files
+
+static const unsigned long long kDNPMaxFlagFileBytes = 1024 * 1024;
+static const NSUInteger kDNPMaxFlagDirEntries = 64;
+static const NSUInteger kDNPMaxFlagValueChars = 300;
+
+static BOOL DNPIsApertureFlagKey(NSString *key) {
+    NSString *lower = key.lowercaseString;
+    return [lower containsString:@"jindo"] || [lower containsString:@"aperture"] || [lower containsString:@"island"];
+}
+
+// Reads one feature-flag plist (size-checked first) and logs its Jindo/aperture keys. Read-only;
+// errors are logged and never fatal.
+static void DNPLogFlagFile(NSString *path) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSError *error = nil;
+    NSDictionary *attributes = [fm attributesOfItemAtPath:path error:&error];
+    if (!attributes) {
+        DNPLog(@"[flags] %@: unreadable (%@ %ld)", path, error.domain, (long)error.code);
+        return;
+    }
+    if (![attributes.fileType isEqualToString:NSFileTypeRegular] || attributes.fileSize > kDNPMaxFlagFileBytes) {
+        DNPLog(@"[flags] %@: skipped (type %@, %llu bytes)", path, attributes.fileType, attributes.fileSize);
+        return;
+    }
+    NSData *data = [NSData dataWithContentsOfFile:path options:0 error:&error];
+    id plist = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable
+                                                                 format:NULL error:&error] : nil;
+    if (![plist isKindOfClass:NSDictionary.class]) {
+        DNPLog(@"[flags] %@: not a dictionary plist (%@ %ld)", path, error.domain, (long)error.code);
+        return;
+    }
+    NSDictionary *dict = plist;
+    NSMutableArray<NSString *> *keys = [NSMutableArray array];
+    for (id key in dict) {
+        if ([key isKindOfClass:NSString.class] && DNPIsApertureFlagKey(key)) [keys addObject:key];
+    }
+    NSUInteger matched = keys.count;
+    for (NSString *key in [keys sortedArrayUsingSelector:@selector(compare:)]) {
+        NSString *value = [[dict[key] description] stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+        if (value.length > kDNPMaxFlagValueChars) {
+            value = [[value substringToIndex:kDNPMaxFlagValueChars] stringByAppendingString:@"...(truncated)"];
+        }
+        DNPLog(@"[flags] %@: %@ = %@", path.lastPathComponent, key, value);
+    }
+    DNPLog(@"[flags] %@: %lu keys, %lu Jindo/aperture/island keys", path, (unsigned long)dict.count,
+           (unsigned long)matched);
+}
+
+void DNPLogFeatureFlagFiles(void) {
+    DNPLogSection(@"Feature flag files (read-only)");
+    if (DNPBudgetPast(DNPOptionalStopMs)) {
+        DNPLog(@"[flags] skipped: time budget (%.0f ms elapsed)", DNPBudgetElapsedMs());
+        return;
+    }
+    DNPLogFlagFile(@"/System/Library/FeatureFlags/Domain/SpringBoard.plist");
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *dir in @[ @"/var/preferences/FeatureFlags", @"/var/preferences/FeatureFlags/Domain" ]) {
+        NSError *error = nil;
+        NSArray<NSString *> *entries = [fm contentsOfDirectoryAtPath:dir error:&error];
+        if (!entries) {
+            DNPLog(@"[flags] %@: not listed (%@ %ld)", dir, error.domain, (long)error.code);
+            continue;
+        }
+        entries = [entries sortedArrayUsingSelector:@selector(compare:)];
+        DNPLog(@"[flags] %@: %lu entries", dir, (unsigned long)entries.count);
+        NSUInteger shown = 0;
+        for (NSString *entry in entries) {
+            if (shown++ >= kDNPMaxFlagDirEntries) {
+                DNPLog(@"[flags] %@: listing truncated at %lu entries", dir, (unsigned long)kDNPMaxFlagDirEntries);
+                break;
+            }
+            DNPLogDetail(@"[flags]    %@", entry);
+            if ([entry.lowercaseString containsString:@"springboard"]) {
+                DNPLogFlagFile([dir stringByAppendingPathComponent:entry]);
+            }
+        }
+    }
 }

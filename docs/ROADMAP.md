@@ -29,20 +29,25 @@ gate before it is passed.
 4. Decide the minimal gate set. Review gate.
 
 Status: run 1 (with DynamicPeninsula) is analysed in RESEARCH.md §6. It answers the gate and
-caching questions at the code-shape level and confirms the notch rect. A clean run 2 with probe 0.0.3
-is proposed (RESEARCH.md §6.7) and waits for owner approval.
+caching questions at the code-shape level and confirms the notch rect. Probe 0.0.3 for a clean run 2
+is implemented and verified on the Mac (RESEARCH.md §6.7.1). The supervised run follows
+DEVICE_TESTING.md §7.1 and needs the owner's approval for each device action.
 
 ## M1b: minimal native island in the notch
 
 New `tweak/` package (`com.aimeeaidanu.dynamicnotch`), SpringBoard only.
 
-- **Guard layer**, which runs before any hook is installed, or, if no deferred installation point is
-  proven, makes every hook pass straight through (RESEARCH.md §6.8 documents this deviation):
+- **Guard layer**, which runs completely in `%ctor` **before any hook is installed**. If any check
+  fails, nothing is installed. Hooks that are installed but pass through while DynamicPeninsula runs
+  are **not approved** (RESEARCH.md §6.8, §6.9).
   - exact target (iPhone14,7 / 16.4.1 / rootless);
   - kill-switch file;
   - crash counter, which disables the tweak after 2 consecutive unfinished launches;
   - fingerprint check of each hook target's prologue against the M1a values; on any mismatch, install nothing;
-  - never activate while DynamicPeninsula is loaded, and log a clear reason.
+  - never coexist with DynamicPeninsula, and log a clear reason. The tweak's dylib name sorts after
+    DynamicPeninsula's images, so its `%ctor` runs after they are loaded. It refuses if either is
+    loaded or if its load-order self-check fails (RESEARCH.md §6.9, option 3; the residual risk of a
+    later load is for the owner to decide at this gate).
 - **Enable layer**: the smallest confirmed gate hook, using ElleKit `MSHookFunction` / `%hookf` inside
   `%ctor`. The hook covers SpringBoard-side gates only. No MobileGestalt writes, and apps keep their
   current status bar.

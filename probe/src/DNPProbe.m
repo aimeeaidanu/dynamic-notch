@@ -10,12 +10,20 @@
 //   4. is one-shot: after a successful run it writes probe.done and stays inert on later launches
 //      until that marker is deleted;
 //   5. writes ~/Library/Logs/DynamicNotch/probe-report.txt. Only status lines are public in os_log
-//      (see DNPLog.h).
+//      (see DNPLog.h);
+//   6. keeps optional work inside a cooperative time budget (DNPBudget.h): the feature-flag files and
+//      the call-site scan run last and stop at the first clock check past their threshold, saying so.
+//
+// The constructor and the launch observer also record dyld image counts and the connected-scene
+// count (DNPLoadOrder.h), as evidence for the DynamicPeninsula guard design. Nothing else runs there.
 
+#import "DNPBudget.h"
 #import "DNPEnvironment.h"
 #import "DNPLiveState.h"
+#import "DNPLoadOrder.h"
 #import "DNPLog.h"
 #import "DNPRuntime.h"
+#import "DNPScan.h"
 #import "DNPSymbols.h"
 #import <UIKit/UIKit.h>
 
@@ -26,11 +34,11 @@ static const int64_t kDNPDelaySeconds = 5;
 
 static id sLaunchObserver;
 
-// Runs one section and records its wall time, so main-thread cost is visible in the report.
+// Runs one section and records its monotonic duration, so main-thread cost is visible in the report.
 static void DNPTimed(NSString *name, void (^section)(void)) {
-    CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
+    uint64_t start = DNPNowNs();
     section();
-    DNPLogDetail(@"[time] %@: %.0f ms", name, (CFAbsoluteTimeGetCurrent() - start) * 1000.0);
+    DNPLogDetail(@"[time] %@: %.1f ms (at %.0f ms)", name, (double)(DNPNowNs() - start) / 1e6, DNPBudgetElapsedMs());
 }
 
 static void DNPRunProbeOnce(void) {
@@ -65,17 +73,21 @@ static void DNPRunProbeOnce(void) {
         return;
     }
 
-    __block BOOL apertureWindow = NO;
+    __block BOOL apertureWindow = NO, scanComplete = NO;
+    __block unsigned truncatedDumps = 0;
     BOOL completed = NO;
-    DNPLogStatus(@"DynamicNotchProbe 0.0.2 read-only run at %@", NSDate.date);
-    CFAbsoluteTime runStart = CFAbsoluteTimeGetCurrent();
+    DNPLogStatus(@"DynamicNotchProbe 0.0.3 read-only run at %@", NSDate.date);
+    DNPBudgetStart();
     @try {
         DNPTimed(@"environment", ^{ DNPLogEnvironment(); });
-        DNPTimed(@"gate symbols", ^{ DNPLogGateSymbols(); });
+        DNPTimed(@"gate symbols", ^{ truncatedDumps = DNPLogGateSymbols(); });
         DNPTimed(@"runtime manifest", ^{ DNPLogRuntimeManifest(); });
         DNPTimed(@"focus class dumps", ^{ DNPLogFocusClassDumps(); });
         DNPTimed(@"aperture class names", ^{ DNPLogApertureClassNames(); });
         DNPTimed(@"live state", ^{ apertureWindow = DNPLogLiveState(); });
+        DNPTimed(@"load order", ^{ DNPLogLoadOrder(); });
+        DNPTimed(@"feature flag files", ^{ DNPLogFeatureFlagFiles(); });
+        DNPTimed(@"call-site scan", ^{ scanComplete = DNPLogCallSiteScan(); });
         completed = YES;
     } @catch (NSException *exception) {
         // Remaining sections are skipped. The sentinel stays, so the probe will not run again.
@@ -84,9 +96,11 @@ static void DNPRunProbeOnce(void) {
     }
 
     DNPLogSection(@"Summary");
-    // Total main-thread time of all sections (excluding the report write that follows).
-    DNPLogStatus(@"completed=%d systemApertureWindowPresent=%d sectionsMs=%.0f", completed, apertureWindow,
-                 (CFAbsoluteTimeGetCurrent() - runStart) * 1000.0);
+    // Total main-thread time of all sections (monotonic; excluding the report write that follows).
+    // scanComplete=0 or truncatedDumps>0 mean incomplete evidence, not a failed run.
+    DNPLogStatus(@"completed=%d systemApertureWindowPresent=%d sectionsMs=%.0f scanComplete=%d truncatedDumps=%u "
+                 @"reportTruncated=%d",
+                 completed, apertureWindow, DNPBudgetElapsedMs(), scanComplete, truncatedDumps, DNPLogWasTruncated());
     DNPLog(@"No state was modified. Collect %@/probe-report.txt for analysis.", dir);
     BOOL written = DNPLogWriteReport();
 
@@ -124,6 +138,7 @@ __attribute__((constructor)) static void DNPProbeInit(void) {
             NSLog(@"[DynamicNotchProbe] inactive: %@", reason);
             return;
         }
+        DNPRecordConstructorState();
         sLaunchObserver = [NSNotificationCenter.defaultCenter
             addObserverForName:UIApplicationDidFinishLaunchingNotification
                         object:nil
@@ -131,6 +146,7 @@ __attribute__((constructor)) static void DNPProbeInit(void) {
                     usingBlock:^(__unused NSNotification *note) {
                         [NSNotificationCenter.defaultCenter removeObserver:sLaunchObserver];
                         sLaunchObserver = nil;
+                        DNPRecordLaunchState();
                         DNPScheduleProbe();
                     }];
     }

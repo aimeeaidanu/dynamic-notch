@@ -8,6 +8,8 @@
 //     -isKindOfClass:;
 //   - private zero-argument getters whose return type encoding is verified first
 //     (UIScreen _displayCornerRadius/_peripheryInsets/_artworkSubtype/_exclusionArea, -rect).
+// DNPLoadOrder separately reads connectedScenes, UIWindowScene windows and -isKindOfClass: once, in the
+// launch observer.
 // Ivars are read as raw pointers and never dereferenced; only set/nil is logged, never the value. statusBarManager and safeAreaInsets are
 // deliberately avoided (lazy creation / layout recomputation).
 

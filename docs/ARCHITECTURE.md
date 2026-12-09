@@ -51,8 +51,9 @@ A single SpringBoard-only tweak package, `com.aimeeaidanu.dynamicnotch`, arrives
      and the tweak disables itself after 2 unclean launches.
    - **Code fingerprint check**: every hooked C function and IMP must match the instruction words
      recorded by the probe on this firmware. On any mismatch, install nothing and log once.
-   - Conflict check: stay inert if DynamicPeninsula or another island tweak is loaded. DynamicNotch loads first,
-     so an image scan in `%ctor` is not enough (RESEARCH.md §6.8).
+   - Conflict check: stay inert if DynamicPeninsula or another island tweak is loaded. The check runs before
+     any hook is installed. The dylib name sorts after DynamicPeninsula's images so that `%ctor` sees them
+     (RESEARCH.md §6.9). Pass-through hooks alongside DynamicPeninsula are not approved.
 2. **Enable layer**: the *narrowest* gate hook that makes `SBSystemApertureController` come up.
    **Superseded by RESEARCH.md §6.8** after run 1: a call-site-scoped `SBFEffectiveArtworkSubtype` hook,
    with `SBSIsSystemApertureAvailable`/`SBUIIsSystemApertureEnabled` not hooked. The original order was:
@@ -95,7 +96,7 @@ A single SpringBoard-only tweak package, `com.aimeeaidanu.dynamicnotch`, arrives
 | Island top corners and notch "ears" do not match | Anchor the island so its top edge sits at or above y = 0. Tune corner radius and curtain in M2 |
 | Face ID glyph, privacy dots or recording indicator are mispositioned or lost | These are explicit M1 acceptance checks. Fall back to stock behaviour for any consumer that misbehaves |
 | Banner and CoverSheet positions | Acceptance checks. VisibleIsland's `SBBannerWindow` adjustment is a known reference point |
-| Conflict with DynamicPeninsula | The tweak never activates while it is present (RESEARCH.md §6.8: DynamicNotch loads first, so hooks may be installed but pass through). The owner decides whether and when to disable it |
+| Conflict with DynamicPeninsula | The tweak never installs a hook while it is loaded. The load-order guard runs in `%ctor` before any hook (RESEARCH.md §6.9). A later load of DynamicPeninsula is a residual risk for the owner to decide at the M1b gate. The owner decides whether and when to exclude it (Choicy) |
 | Respring loop | Crash counter, kill switch, Dopamine tweak-injection toggle, hard reboot (see DEVICE_TESTING.md) |
 
 ## Repository layout
@@ -118,9 +119,11 @@ only once, until `probe.done` is deleted (uninstalling does not delete it). It r
 | Module | What it records |
 |---|---|
 | `DNPEnvironment` | `hw.machine`/`hw.model`/build, `/var/jb`, read-only `MGCopyAnswer` values (ProductType, BuildVersion, ArtworkDeviceSubType, ArtworkTraits, …), and every non-system image loaded in SpringBoard, with island/notch tweaks flagged |
-| `DNPSymbols` | For each candidate gate function and gate-consuming method: presence, then up to 160 instructions read with `vm_read_overwrite`. It decodes calls (with stub resolution), ADRP-based CFString/C-string/symbol references, `cmp`/`mov` of artwork subtypes, and follows `dispatch_once` global blocks one level deep. It flags code that is not Apple's (`[FOREIGN]`, `[HOOKED?]`). Nothing is called |
+| `DNPSymbols` | For each candidate gate function and gate-consuming method: presence, then up to 512 instructions read with `vm_read_overwrite`. It decodes calls (with import, shared-cache and `objc_msgSend$` stub resolution), ADRP-based references, loads and stores with their current values, `cmp`/`mov` of artwork subtypes, and follows `dispatch_once` global blocks one level deep. It reads the cached SBS gate state (fingerprint-checked) and flags code that is not Apple's (`[FOREIGN]`, `[HOOKED?]`). Nothing is called |
 | `DNPRuntime` | Presence and type encodings of every selector M1 would hook (found without messaging the class), full dumps of the focus classes, and aperture-related class names per framework image |
 | `DNPLiveState` | Screen bounds/scale, `_displayCornerRadius`, `_peripheryInsets`, `_artworkSubtype`, `_exclusionArea.rect`; windows per scene; the aperture window's view tree (if any); aperture-related ivars on SpringBoard and its scenes, as declared type plus `set`/`nil` (the pointer is read, never dereferenced or logged). Only whitelisted public getters and type-verified private getters are messaged (see `DNPLiveState.h`) |
+| `DNPLoadOrder` (0.0.3) | Image counts at the constructor and at launch, scene and aperture-window counts at launch, and the TweakInject load order compared with ElleKit's expected order (DynamicPeninsula guard evidence) |
+| `DNPScan` (0.0.3) | Bounded call-site scan of SpringBoard (and, if time allows, SpringBoardUIServices) for calls to the known gate functions, artwork-subtype compares and classrefs, with exact attribution and surrounding words. Stops at a cooperative time budget (RESEARCH.md §6.7.1) |
 
 Output goes to `/var/mobile/Library/Logs/DynamicNotch/probe-report.txt` (capped at 4 MiB of UTF-8,
 written atomically once at the end). os_log subsystem `com.aimeeaidanu.dynamicnotch.probe` gets public

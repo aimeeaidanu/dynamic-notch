@@ -1,7 +1,7 @@
 # Supervised device testing and recovery
 
-This procedure covers the **read-only diagnostic probe** (`com.aimeeaidanu.dynamicnotch.probe`,
-version 0.0.2 for M1a run 1). Agents never run any step that touches the iPhone. The owner runs
+This procedure covers the **read-only diagnostic probe** (`com.aimeeaidanu.dynamicnotch.probe`):
+version 0.0.2 for M1a run 1 (done) and version **0.0.3** for run 2 (§7.1). Agents never run any step that touches the iPhone. The owner runs
 every device step, or approves each one explicitly. No SSH is needed: the package goes over by
 AirDrop, Filza installs it, and the report comes back by AirDrop.
 
@@ -12,7 +12,7 @@ AirDrop, Filza installs it, and the report comes back by AirDrop.
 | Loads into SpringBoard only (filter `com.apple.springboard`). | Install hooks, swizzle, or call setters. |
 | Activates only on iPhone14,7 + iOS 16.4.1 (build 20E252) + `/var/jb`. Elsewhere it logs one line and stays inert. | Write MobileGestalt, preferences, or system files. |
 | Waits until SpringBoard finishes launching, then 5 s more, then runs once on the main thread. It is one-shot: `probe.done` keeps later launches inert. | Run again after a crash, a caught exception or a failed report write. The `probe.inprogress` sentinel stays behind in each of those cases. |
-| Reads class/selector metadata, gate symbols (decoding instruction bytes without calling them), screen/scene/window geometry, and the dyld image list. | Talk to the network or any daemon. |
+| Reads class/selector metadata, gate symbols (decoding instruction bytes without calling them), cached gate values from memory, SpringBoard's code for call sites (bounded, 0.0.3), feature-flag files, screen/scene/window geometry, and the dyld image list. | Talk to the network or any daemon. |
 | Writes `/var/mobile/Library/Logs/DynamicNotch/probe-report.txt` (capped at 4 MiB of UTF-8) and logs status lines publicly and summaries privately to os_log (§4.1). | Interfere with DynamicPeninsula. It only notes whether it is loaded, and flags code another tweak has patched (`[FOREIGN]` / `[HOOKED?]`). |
 
 The package has no maintainer scripts and no `INSTALL_TARGET_PROCESSES`, so installing
@@ -30,8 +30,9 @@ it does not respring by itself.
 - [ ] Know the hard reboot: press Volume Up, press Volume Down, then hold Side until the Apple logo appears.
 - [ ] Know where Dopamine's **Tweak Injection** toggle is (Dopamine app → Settings).
 - [ ] Recent backup of anything important on the device.
-- [ ] Leave DynamicPeninsula installed and enabled. The probe records whether it is
-      loaded. Do **not** disable or reconfigure it for this test.
+- [ ] Run 1 only: leave DynamicPeninsula installed and enabled. The probe records whether it is
+      loaded. Do **not** disable or reconfigure it for run 1. Run 2 changes only its Choicy setting,
+      as §7.1 describes.
 - [ ] Make sure `/var/mobile/Library/Logs/DynamicNotch/` does not exist yet, or is empty (Filza).
       If it holds anything from an earlier test, move `probe-report.txt` out of the folder (keeping a
       copy on the Mac is not enough) and delete `probe.done` / `probe.inprogress`; with a marker
@@ -43,11 +44,12 @@ it does not respring by itself.
 The agent builds the package from the reviewed commit, verifies it and copies it to
 `diagnostics/release/` (gitignored). The PR description records that file's `.deb` sha256 and its
 payload digests. The `.deb` digest is **not** reproducible (tar mtimes differ on every build), so
-it identifies that one file only. Do not rebuild before installing; just check the file:
+it identifies that one file only. Do not rebuild before installing; just check the file (`0.0.3` for
+run 2):
 
 ```sh
-shasum -a 256 diagnostics/release/com.aimeeaidanu.dynamicnotch.probe_0.0.2_iphoneos-arm64.deb
-scripts/verify-package.sh diagnostics/release/com.aimeeaidanu.dynamicnotch.probe_0.0.2_iphoneos-arm64.deb
+shasum -a 256 diagnostics/release/com.aimeeaidanu.dynamicnotch.probe_0.0.3_iphoneos-arm64.deb
+scripts/verify-package.sh diagnostics/release/com.aimeeaidanu.dynamicnotch.probe_0.0.3_iphoneos-arm64.deb
 ```
 
 The first command must print the `.deb` digest from the PR. The second must print
@@ -66,8 +68,9 @@ Optional, if you want to build it yourself instead: on the reviewed commit, run
 2. On the iPhone, accept it. When iOS asks which app to open it with, choose **Filza**. (If iOS
    saves it to Files instead, open **Files → Downloads**, long-press the `.deb` → **Share** → **Filza**.)
 3. In Filza, tap the `.deb`. Check that the package screen shows
-   `com.aimeeaidanu.dynamicnotch.probe`, version `0.0.2`, then tap **Install**. The log should end
-   with `Setting up com.aimeeaidanu.dynamicnotch.probe (0.0.2)` and no error. Installing does not
+   `com.aimeeaidanu.dynamicnotch.probe` with the version from the PR (`0.0.3` for run 2), then tap
+   **Install**. The log should end with `Setting up com.aimeeaidanu.dynamicnotch.probe (<version>)`
+   and no error. If an older probe version is still installed, this replaces it. Installing does not
    respring and does not run the probe yet.
 4. Respring: if Filza's install screen offers **Respring**, tap it. Otherwise tap **Done**, open the
    Dopamine app and use its respring action (labeled **Respring** or **Restart SpringBoard**, depending on the
@@ -109,6 +112,8 @@ Quick look in the report:
 - the `Candidate gate functions` / `Gate-consuming methods` sections and their `[found]` lines
 - `systemApertureWindowPresent=` (expected to be `0` on stock behavior)
 - the `Screen` section (geometry, §8.3)
+- 0.0.3 only: `scanComplete=`, `truncatedDumps=` and `reportTruncated=` in the Summary, the `[load]`
+  lines, `[gate-state]`, and the `Call-site scan` section
 
 Never commit reports to git. `.gitignore` excludes `diagnostics/` and `probe-report*.txt`.
 
@@ -159,8 +164,9 @@ The sentinel is removed only when every section completed, no exception was caug
 report was written and `probe.done` was created. After a crash, a caught exception, a
 failed report write or a failed `probe.done` creation it stays. To re-arm the probe after you have looked at the cause, delete
 it by hand (Filza, or `rm /var/mobile/Library/Logs/DynamicNotch/probe.inprogress`).
-To run it again after a successful run (e.g. after a tweak change), delete
-`/var/mobile/Library/Logs/DynamicNotch/probe.done` and respring. Without that, later resprings only log
+To run it again after a successful run (e.g. after a tweak change), move `probe-report.txt` out of
+the folder (§1), delete `/var/mobile/Library/Logs/DynamicNotch/probe.done` and respring. For run 2, use
+§7.1. Without deleting `probe.done`, later resprings only log
 "already ran" to os_log and leave the existing report alone.
 
 ## 7. If run 1 is contaminated or inconclusive
@@ -180,13 +186,72 @@ No agent does any of it.
 
 | Order | Option | What | Device change | Revert |
 | --- | --- | --- | --- | --- |
-| 1st (proposed run 2) | B. Per-process injection exclusion | Use an injection manager (for example Choicy) to stop **only DynamicPeninsula** (both of its images, `DynamicPeninsula.dylib` and `DynamicPenUIKit.dylib`; run 1 showed both load into SpringBoard) from loading into SpringBoard for one respring, confirm run 1's report is saved in `diagnostics/` on the Mac and move `probe-report.txt` out of the folder (§1), delete `probe.done` (§6), respring, collect the new report, then restore the setting. | Temporary config change in another tweak's settings. If no injection manager is installed, installing one is itself a device change that needs separate approval. | Restore the setting, respring, confirm DynamicPeninsula works. |
+| 1st (run 2, preparation approved) | B. Per-process injection exclusion | Use Choicy to stop **only DynamicPeninsula** (both of its images, `DynamicPeninsula.dylib` and `DynamicPenUIKit.dylib`; run 1 showed both load into SpringBoard) from loading into SpringBoard for one respring, with probe 0.0.3. Step by step in §7.1. | Temporary config change in another tweak's settings (Choicy is already installed). | Restore the setting from the §7.1 screenshots, respring, confirm DynamicPeninsula works. |
 | Deferred | A. Offline firmware analysis | Static analysis of the iOS 16.4.1 iPhone14,7 IPSW's dyld shared cache on the Mac. | None on the phone. | n/a. Needs approval to download about 6 GB and to install an analysis tool. Only proposed if B's results show it is needed (A cannot show live state anyway). The cache is never committed. |
 | Last resort | C. Temporary removal | Remove DynamicPeninsula, run the probe, reinstall the same version. Only if B is impossible. | Package removal. | Reinstall from the saved `.deb` / repo, compare the package list with the §1 screenshots. |
 
-Clean-run evidence counts when the report shows no DynamicPeninsula image, no
-`[FOREIGN]`/`[HOOKED?]` lines and `completed=1`. If `SBEnableJindo`'s branch stays unresolved, RESEARCH.md §6.7 says what the run still counts for;
+Clean-run evidence counts when the report shows no DynamicPeninsula image (0.0.3: `peninsulaImages=0`
+in both `[load]` lines), no `[FOREIGN]`/`[HOOKED?]` lines and `completed=1`. For 0.0.3 the call-site
+scan counts only with `scanComplete=1`; otherwise its sites are a partial list. A dump with `truncated`
+covers only the part that was read. If `SBEnableJindo`'s branch stays unresolved, RESEARCH.md §6.7 says what the run still counts for;
 `SBEnableJindo` itself then stays unresolved.
+
+### 7.1 Run 2 procedure (probe 0.0.3, DynamicPeninsula excluded by Choicy)
+
+The owner runs every step. Each device step needs the owner's approval in the current session. Do
+**not** respring between steps 3 and 6, so that the first respring runs 0.0.3 with the exclusion
+already in effect. Only Choicy's SpringBoard setting changes. DynamicPeninsula stays installed, and
+no other tweak is touched. Offline IPSW analysis stays deferred.
+
+1. **Mac: check the inputs.**
+   - `shasum -a 256 diagnostics/run1/probe-report.txt` must print the run-1 hash recorded in
+     RESEARCH.md §6 (`922b737d…ee20be`). This proves run 1's report is safe on the Mac before anything
+     on the phone changes.
+   - Check the 0.0.3 `.deb` as in §2 (`.deb` digest and payload digests from the PR).
+2. **Record Choicy's current configuration.** Open Choicy's settings (its Settings pane, or its app if
+   one is installed), go to its process list and open **SpringBoard**. Screenshot every screen of that
+   page: the tweak-injection switch, any allow/deny mode, and the full per-tweak list, scrolled to the
+   end. Also screenshot any global Choicy option that affects SpringBoard. Change nothing yet.
+3. **Preserve run 1's report and reset the folder** (Filza, `/var/mobile/Library/Logs/DynamicNotch/`).
+   - Move `probe-report.txt` out of the folder. In Filza: select it, **Cut**, go to
+     `/var/mobile/Documents/`, **Paste**, then rename it `probe-report-run1.txt`. Keep it until run 2
+     has been analysed.
+   - Delete `probe.done` and `probe.inprogress`, whichever exist.
+   - If `probe.disabled` exists, delete it (otherwise the probe stays off).
+   - The folder must now be empty. §4 relies on this: any report in it afterwards is from run 2.
+4. **Install 0.0.3** as in §3 steps 1–3 (AirDrop to Filza, check the package screen shows version
+   `0.0.3`, tap **Install**). If Filza offers **Respring**, tap **Done** instead.
+5. **Exclude DynamicPeninsula from SpringBoard in Choicy.** On the SpringBoard page from step 2, turn
+   off (deny) exactly `DynamicPeninsula.dylib` and `DynamicPenUIKit.dylib`. Leave SpringBoard's
+   tweak injection itself on, and leave every other entry as it was, including the probe
+   (`DynamicNotchProbe`). If Choicy lists another entry that looks like it belongs to
+   DynamicPeninsula but is neither of these two, **leave it as it is** and note in the PR or chat that
+   it was listed (RESEARCH.md §6.9, open question). Run 2's report shows whether that image still
+   loads and whether it patches anything. If it does, that is grounds for a follow-up decision, not
+   for changing more settings now.
+6. **Respring** (Choicy's prompt, or the Dopamine app as in §3 step 4). Unlock and wait **at least
+   30 seconds** on the Home Screen. Expected: no visible change, and no Dynamic Island from
+   DynamicPeninsula for this one session. If SpringBoard crashes, go to §6, then do steps 8–9.
+7. **Collect the report** as in §4, then on the Mac move it to `diagnostics/run2/probe-report.txt`
+   (gitignored; create the folder). Quick look before restoring anything:
+   - `completed=1`, `scanComplete=1`, `truncatedDumps=0` (or note the number) and `reportTruncated=0`
+     in the Summary;
+   - `peninsulaImages=0` in both `[load] constructor:` and `[load] didFinishLaunching:`;
+   - no `[FOREIGN]` and no `[HOOKED?]` status lines.
+
+   If a DynamicPeninsula image is still loaded (for example as a dependency of another image), the
+   run is not clean. Continue with step 8 and report it; do not change more settings.
+8. **Restore Choicy** to exactly the step-2 screenshots: re-enable both DynamicPeninsula entries, and
+   undo anything else that differs.
+9. **Remove the probe** (§5 step 1, Sileo). Then respring once and confirm that DynamicPeninsula works
+   again (for example, start a timer and check its island). Compare Sileo's Installed tab with the §1
+   screenshots (§5 step 4). `probe-report-run1.txt` in `/var/mobile/Documents/` can be deleted once both
+   reports are on the Mac.
+
+**Run it again** (only with new approval, for example after a probe fix): repeat steps 1 and 3–9 in
+order, without a respring before step 6. Step 2's screenshots still apply if Choicy was not changed in
+between. Step 3 (move the old `probe-report.txt` out, delete the markers, folder empty) matters as
+much as the markers themselves: §4's triage assumes every report in the folder is from the current run.
 
 ## 8. Analyzing the report (agent, on the Mac)
 
@@ -210,7 +275,9 @@ never from a report in which DynamicPeninsula is loaded and could have patched i
 
 The report has one `[time]` line per section and the Summary line has `sectionsMs=`, the total
 main-thread time of the sections. It excludes the report write that follows (up to 4 MiB, also on
-the main thread), so the real stall is somewhat longer. The thresholds below are a project policy choice, not an Apple
+the main thread), so the real stall is somewhat longer. Probe 0.0.3's optional sections stop
+themselves on a cooperative budget (RESEARCH.md §6.7.1). That aims to keep `sectionsMs` under 250 ms
+but is not a hard cap. The thresholds below are a project policy choice, not an Apple
 limit:
 
 | `sectionsMs` | Action |
@@ -243,8 +310,9 @@ Fill the "Observed" column from the `Screen` section and record the result in RE
 ## 10. Do not
 
 - Edit MobileGestalt (`com.apple.MobileGestalt.plist`) or any cache, even temporarily.
-- Disable, uninstall or reconfigure DynamicPeninsula or other tweaks for run 1. Run 2 (§7) is a
-  separate test that needs its own approval.
+- Disable, uninstall or reconfigure DynamicPeninsula or other tweaks for run 1. Run 2 changes only
+  Choicy's SpringBoard setting for DynamicPeninsula's two images, as §7.1 describes, and needs its
+  own approval.
 - Run `gmake do` / `gmake install`. The repo blocks this unless `DN_ALLOW_DEVICE_INSTALL=1` is set,
   and agents must never set it.
 - Share the raw report publicly without reviewing it.

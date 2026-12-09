@@ -1,49 +1,77 @@
 #!/bin/sh
-# Focused check of the probe's AArch64 register-tracking rules (probe/src/DNPDecodeRules.h).
-# Each case is assembled with the CLT clang for arm64e, then fed through the exact header the probe
-# compiles, on the Mac. It checks which instructions produce `ref`/`load` annotations. Nothing is
-# installed and no device is touched. Usage: scripts/test-decode-rules.sh
+# Focused check of the probe's AArch64 decoding rules (probe/src/DNPDecodeRules.h): the register
+# tracker behind the ref/load/store annotations, the import/branch stub decoder and the
+# objc_msgSend$<sel> stub decoder. Each case is assembled with the CLT clang for arm64e, then fed
+# through the exact header the probe compiles, on the Mac. Nothing is installed and no device is
+# touched. Usage: scripts/test-decode-rules.sh
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/dn-decode.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-cat > "$work/harness.c" <<'EOF'
+cat > "$work/harness.c" <<'HARNESS'
 #include <stdio.h>
 #include <stdlib.h>
 #include "DNPDecodeRules.h"
-// argv: instruction words in hex. Prints the annotations as "ref@i load@i ..." or "-".
+// argv: mode, then instruction words in hex; the first word is at pc 0x100000000.
+//   track: annotations as "ref@i load@i ..." (indexed from 0), or "-".
+//   stub:  DNPDecodeStub result as "slot:+0xN", "direct:+0xN" or "hop:+0xN" (N relative to pc), or "-".
+//   objc:  DNPDecodeObjcStub result as "selref:+0xN" or "selstr:+0xN", or "-".
+static const char *const kNotes[] = { "-", "ref", "load", "store", "loadb", "storeb", "loads", "loadd" };
 int main(int argc, char **argv) {
-    uintptr_t regs[32] = {0};
-    int printed = 0;
-    for (int i = 1; i < argc; i++) {
-        uintptr_t address = 0;
-        uint32_t insn = (uint32_t)strtoul(argv[i], NULL, 16);
-        DNPNote note = DNPTrackInstruction(insn, 0x100000000 + (uintptr_t)(i - 1) * 4, regs, &address);
-        if (note != DNPNoteNone) printf("%s%s@%d", printed++ ? " " : "", note == DNPNoteRef ? "ref" : "load", i - 1);
+    const uintptr_t pc = 0x100000000;
+    if (argc < 2) return 2;
+    if (strcmp(argv[1], "track") == 0) {
+        uintptr_t regs[32] = {0};
+        int printed = 0;
+        for (int i = 2; i < argc; i++) {
+            uintptr_t address = 0;
+            uint32_t insn = (uint32_t)strtoul(argv[i], NULL, 16);
+            DNPNote note = DNPTrackInstruction(insn, pc + (uintptr_t)(i - 2) * 4, regs, &address);
+            if (note != DNPNoteNone) printf("%s%s@%d", printed++ ? " " : "", kNotes[note], i - 2);
+        }
+        printf("%s\n", printed ? "" : "-");
+        return 0;
     }
-    printf("%s\n", printed ? "" : "-");
+    uint32_t w[8] = {0};
+    for (int i = 2; i < argc && i < 10; i++) w[i - 2] = (uint32_t)strtoul(argv[i], NULL, 16);
+    uintptr_t value = 0;
+    const char *kind = "-";
+    if (strcmp(argv[1], "stub") == 0) {
+        DNPStubKind k = DNPDecodeStub(w, pc, &value);
+        kind = k == DNPStubSlot ? "slot" : k == DNPStubDirect ? "direct" : k == DNPStubHop ? "hop" : "-";
+    } else if (strcmp(argv[1], "objc") == 0) {
+        DNPSelectorKind k = DNPDecodeObjcStub(w, pc, &value);
+        kind = k == DNPSelectorRef ? "selref" : k == DNPSelectorString ? "selstr" : "-";
+    } else {
+        return 2;
+    }
+    if (strcmp(kind, "-") == 0) printf("-\n");
+    else printf("%s:+0x%lx\n", kind, (unsigned long)(value - pc));
     return 0;
 }
-EOF
+HARNESS
 clang -std=c11 -Wall -Wextra -Werror -I"$root/probe/src" "$work/harness.c" -o "$work/harness"
 
 pass=0 fail=0
-# check NAME EXPECTED ASM...   (one instruction per argument; annotations are indexed from 0)
-check() {
-    name=$1 expected=$2; shift 2
+# run MODE NAME EXPECTED ASM...   (one instruction per argument)
+run() {
+    mode=$1 name=$2 expected=$3; shift 3
     printf '%s\n' "$@" > "$work/case.s"
     if ! clang -c -target arm64e-apple-ios16.4 "$work/case.s" -o "$work/case.o" 2>"$work/err"; then
         echo "[FAIL] $name: does not assemble"; sed 's/^/  | /' "$work/err"; fail=$((fail + 1)); return
     fi
     words=$(otool -t "$work/case.o" | awk '/^0/ { $1 = ""; print }' | tr -s ' \t' '\n' | grep . | tr '\n' ' ')
-    got=$("$work/harness" $words)
+    got=$("$work/harness" "$mode" $words)
     if [ "$got" = "$expected" ]; then
         echo "[ok]   $name: $got"; pass=$((pass + 1))
     else
         echo "[FAIL] $name: expected '$expected', got '$got' (words: $words)"; fail=$((fail + 1))
     fi
 }
+check() { run track "$@"; }
+check_stub() { run stub "$@"; }
+check_objc() { run objc "$@"; }
 
 P='adrp x0, 0x3000'  # page 3 pages after the first instruction
 # Baseline: the tracker still annotates ADRP+ADD and ADRP+ADD+LDR, and keeps unrelated registers.
@@ -83,6 +111,36 @@ check "casp second register"    "-"            'adrp x5, 0x3000' 'casp x4, x5, x
 check "autia1716 writes x17"    "-"            'adrp x17, 0x3000' 'autia1716' 'add x0, x17, #8'
 check "paciasp writes x30"      "-"            'adrp x30, 0x3000' 'paciasp' 'add x0, x30, #8'
 check "nop and bti keep x17"    "ref@3"        'adrp x17, 0x3000' 'nop' 'bti c' 'add x0, x17, #8'
+
+# 0.0.3: callee-saved registers (x19-x28) survive calls; x0-x18 and x30 do not.
+check "x21 survives bl"         "load@2"       'adrp x21, 0x3000' 'bl 8' 'ldr x8, [x21, #0x58]'
+check "bl clears x18"           "-"            'adrp x18, 0x3000' 'bl 8' 'ldr x8, [x18, #8]'
+check "blr keeps x19"           "load@2"       'adrp x19, 0x3000' 'blr x8' 'ldr x8, [x19, #8]'
+check "blraa keeps x28"         "load@2"       'adrp x28, 0x3000' 'blraa x8, x17' 'ldr x8, [x28, #8]'
+# 0.0.3: store, byte and FP annotations.
+check "str keeps Rt"            "store@2 ref@3" 'adrp x8, 0x3000' 'adrp x9, 0x4000' 'str x9, [x8, #8]' 'add x0, x9, #4'
+check "strb"                    "storeb@1"     'adrp x8, 0x3000' 'strb w9, [x8, #0xfd8]'
+check "ldrb clears destination" "loadb@1"      'adrp x8, 0x3000' 'ldrb w8, [x8, #0xfd8]' 'add x0, x8, #4'
+check "ldr x clears destination" "load@1"      'adrp x8, 0x3000' 'ldr x8, [x8, #8]' 'add x0, x8, #4'
+check "ldr s keeps x0"          "loads@1 ref@2" "$P" 'ldr s0, [x0, #0xac0]' 'add x1, x0, #4'
+check "ldr d"                   "loadd@1"      'adrp x8, 0x3000' 'ldr d0, [x8, #8]'
+
+# Import/branch stub shapes (DNPDecodeStub).
+check_stub "adrp+ldr+br"        "slot:+0x3010"   'adrp x16, 0x3000' 'ldr x16, [x16, #16]' 'br x16'
+check_stub "adrp+add+ldr+braa"  "slot:+0x3020"   'adrp x17, 0x3000' 'add x17, x17, #0x20' 'ldr x16, [x17]' 'braa x16, x17'
+check_stub "adrp+add+br"        "direct:+0x3040" 'adrp x16, 0x3000' 'add x16, x16, #0x40' 'br x16'
+check_stub "adrp+add+braaz"     "direct:+0x3040" 'adrp x16, 0x3000' 'add x16, x16, #0x40' 'braaz x16'
+check_stub "ldr literal+br"     "slot:+0x8"      'ldr x16, #8' 'br x16'
+check_stub "b hop"              "hop:+0x100"     'b #0x100'
+check_stub "register mismatch"  "-"              'adrp x16, 0x3000' 'ldr x16, [x16, #16]' 'br x17'
+check_stub "not a stub"         "-"              'mov x0, x1' 'ret'
+
+# objc_msgSend$<sel> stubs in __objc_stubs (DNPDecodeObjcStub).
+check_objc "selref form"        "selref:+0x3018" 'adrp x1, 0x3000' 'ldr x1, [x1, #0x18]' 'adrp x16, 0x5000' 'ldr x16, [x16, #8]' 'br x16'
+check_objc "selref braa form"   "selref:+0x3018" 'adrp x1, 0x3000' 'ldr x1, [x1, #0x18]' 'adrp x17, 0x5000' 'add x17, x17, #8' 'ldr x16, [x17]' 'braa x16, x17'
+check_objc "selstr form"        "selstr:+0x3040" 'adrp x1, 0x3000' 'add x1, x1, #0x40' 'b #0x100'
+check_objc "not x1"             "-"              'adrp x2, 0x3000' 'ldr x1, [x2, #8]' 'br x16'
+check_objc "no branch"          "-"              'adrp x1, 0x3000' 'ldr x1, [x1, #8]' 'nop' 'nop' 'nop' 'nop' 'nop' 'nop'
 
 echo "== $pass ok, $fail bad"
 [ "$fail" -eq 0 ]

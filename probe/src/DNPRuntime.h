@@ -22,4 +22,7 @@ void DNPLogApertureClassNames(void);
 /// selects the metaclass. Exposed for the live-state module.
 NSString *_Nullable DNPMethodTypeEncoding(Class cls, SEL sel, BOOL isClassMethod);
 
+/// Class names in the runtime manifest (used to attribute call sites in DNPScan).
+NSArray<NSString *> *DNPManifestClassNames(void);
+
 NS_ASSUME_NONNULL_END

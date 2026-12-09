@@ -51,7 +51,8 @@ A single SpringBoard-only tweak package, `com.aimeeaidanu.dynamicnotch`, arrives
      and the tweak disables itself after 2 unclean launches.
    - **Code fingerprint check**: every hooked C function and IMP must match the instruction words
      recorded by the probe on this firmware. On any mismatch, install nothing and log once.
-   - Conflict check: stay inert if DynamicPeninsula or another island tweak is loaded (same image scan as the probe).
+   - Conflict check: stay inert if DynamicPeninsula or another island tweak is loaded. DynamicNotch loads first,
+     so an image scan in `%ctor` is not enough (RESEARCH.md §6.8).
 2. **Enable layer**: the *narrowest* gate hook that makes `SBSystemApertureController` come up.
    The preferred order is to keep the side effects small:
    1. hook only the gate(s) that controller and window creation consult (`SBSIsSystemApertureAvailable` /
@@ -91,7 +92,7 @@ A single SpringBoard-only tweak package, `com.aimeeaidanu.dynamicnotch`, arrives
 | Island top corners and notch "ears" do not match | Anchor the island so its top edge sits at or above y = 0. Tune corner radius and curtain in M2 |
 | Face ID glyph, privacy dots or recording indicator are mispositioned or lost | These are explicit M1 acceptance checks. Fall back to stock behaviour for any consumer that misbehaves |
 | Banner and CoverSheet positions | Acceptance checks. VisibleIsland's `SBBannerWindow` adjustment is a known reference point |
-| Conflict with DynamicPeninsula | The tweak refuses to load while it is present. The owner decides whether and when to disable it |
+| Conflict with DynamicPeninsula | The tweak never activates while it is present (RESEARCH.md §6.8: DynamicNotch loads first, so hooks may be installed but pass through). The owner decides whether and when to disable it |
 | Respring loop | Crash counter, kill switch, Dopamine tweak-injection toggle, hard reboot (see DEVICE_TESTING.md) |
 
 ## Repository layout

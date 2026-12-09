@@ -36,12 +36,13 @@ is proposed (RESEARCH.md §6.7) and waits for owner approval.
 
 New `tweak/` package (`com.aimeeaidanu.dynamicnotch`), SpringBoard only.
 
-- **Guard layer**, which runs before any hook is installed:
+- **Guard layer**, which runs before any hook is installed, or, if no deferred installation point is
+  proven, makes every hook pass straight through (RESEARCH.md §6.8 documents this deviation):
   - exact target (iPhone14,7 / 16.4.1 / rootless);
   - kill-switch file;
   - crash counter, which disables the tweak after 2 consecutive unfinished launches;
   - fingerprint check of each hook target's prologue against the M1a values; on any mismatch, install nothing;
-  - refuse to activate while DynamicPeninsula is loaded, and log a clear reason.
+  - never activate while DynamicPeninsula is loaded, and log a clear reason.
 - **Enable layer**: the smallest confirmed gate hook, using ElleKit `MSHookFunction` / `%hookf` inside
   `%ctor`. The hook covers SpringBoard-side gates only. No MobileGestalt writes, and apps keep their
   current status bar.

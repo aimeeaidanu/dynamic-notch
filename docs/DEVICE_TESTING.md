@@ -185,7 +185,8 @@ No agent does any of it.
 | Last resort | C. Temporary removal | Remove DynamicPeninsula, run the probe, reinstall the same version. Only if B is impossible. | Package removal. | Reinstall from the saved `.deb` / repo, compare the package list with the §1 screenshots. |
 
 Clean-run evidence counts when the report shows no DynamicPeninsula image, no
-`[FOREIGN]`/`[HOOKED?]` lines and `completed=1`.
+`[FOREIGN]`/`[HOOKED?]` lines and `completed=1`. The one accepted exception is an unresolved `SBEnableJindo` branch
+that RESEARCH.md §6.7 shows to be a shared-cache stub into an Apple symbol.
 
 ## 8. Analyzing the report (agent, on the Mac)
 

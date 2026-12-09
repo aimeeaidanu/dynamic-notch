@@ -22,9 +22,55 @@ uintptr_t DNPStrip(uintptr_t pointer) {
     return (uintptr_t)ptrauth_strip((void *)pointer, ptrauth_key_asia);
 }
 
+// dladdr walks the loaded images and is the most expensive call the probe makes (worst for an
+// address in no image). The same addresses recur across dumps, stub lines and scan sites, so results
+// (misses included) are memoized per address. Images never unload from SpringBoard during the run,
+// so the cached name pointers stay valid. Only the main-thread probe run uses this table; it is
+// allocated on first use and freed by DNPDladdrCacheFree. When it is full or cannot be allocated,
+// lookups fall through to dladdr uncached.
+typedef struct {
+    uintptr_t address;
+    Dl_info info;
+    BOOL found;
+} DNPDlEntry;
+
+static const size_t kDNPDlSlots = 2048;      // power of two
+static const size_t kDNPDlMaxInserts = 1536;  // 75% load
+static DNPDlEntry *sDlTable;
+static size_t sDlUsed;
+
+void DNPDladdrCacheFree(void) {
+    free(sDlTable);
+    sDlTable = NULL;
+    sDlUsed = 0;
+}
+
+BOOL DNPDladdr(uintptr_t address, Dl_info *info) {
+    memset(info, 0, sizeof(*info));
+    if (!address) return NO;
+    if (!sDlTable) sDlTable = calloc(kDNPDlSlots, sizeof(DNPDlEntry));
+    if (!sDlTable) return dladdr((const void *)address, info) != 0;
+    size_t mask = kDNPDlSlots - 1;
+    size_t i = (size_t)(((uint64_t)address >> 2) * 0x9E3779B97F4A7C15ull >> 53) & mask;
+    while (sDlTable[i].address) {
+        if (sDlTable[i].address == address) {
+            *info = sDlTable[i].info;
+            return sDlTable[i].found;
+        }
+        i = (i + 1) & mask;
+    }
+    BOOL found = dladdr((const void *)address, info) != 0;
+    if (!found) memset(info, 0, sizeof(*info));
+    if (sDlUsed < kDNPDlMaxInserts) {
+        sDlTable[i] = (DNPDlEntry){ address, *info, found };
+        sDlUsed++;
+    }
+    return found;
+}
+
 NSString *DNPSymbolize(uintptr_t address) {
     Dl_info info;
-    if (address == 0 || !dladdr((const void *)address, &info)) {
+    if (address == 0 || !DNPDladdr(address, &info)) {
         return [NSString stringWithFormat:@"0x%lx (not in any image)", (unsigned long)address];
     }
     NSString *image = info.dli_fname ? @(info.dli_fname).lastPathComponent : @"?";
@@ -40,13 +86,13 @@ NSString *DNPSymbolize(uintptr_t address) {
 // trampolines live in anonymous memory. Neither matches DNPIsAppleImage.
 BOOL DNPIsSystemAddress(uintptr_t address) {
     Dl_info info;
-    if (address == 0 || !dladdr((const void *)address, &info)) return NO;
+    if (address == 0 || !DNPDladdr(address, &info)) return NO;
     return DNPIsAppleImage(info.dli_fname, (const struct mach_header *)info.dli_fbase);
 }
 
 NSString *DNPImageOffsetToken(uintptr_t address) {
     Dl_info info;
-    if (address && dladdr((const void *)address, &info) && info.dli_fname && info.dli_fbase) {
+    if (address && DNPDladdr(address, &info) && info.dli_fname && info.dli_fbase) {
         NSString *image = [@(info.dli_fname).lastPathComponent stringByReplacingOccurrencesOfString:@" "
                                                                                           withString:@"_"];
         return [NSString stringWithFormat:@"%@_%lx", image, (unsigned long)(address - (uintptr_t)info.dli_fbase)];
@@ -211,14 +257,23 @@ typedef struct {
 } DNPImageSections;
 
 // Section bounds of the image containing `address`. Images never unload from SpringBoard during the
-// run, so a small cache avoids repeating getsectiondata for every branch; images past the cache
-// size are looked up uncached. NO if the address is in no image.
+// run, so a small cache avoids repeating getsectiondata for every branch, and an address inside a
+// cached image's __text or __objc_stubs needs no dladdr at all. Images past the cache size are
+// looked up uncached. NO if the address is in no image.
 static BOOL DNPImageSectionsForAddress(uintptr_t address, DNPImageSections *out) {
     static DNPImageSections cache[16];
     static unsigned used;
     memset(out, 0, sizeof(*out));
+    if (!address) return NO;
+    for (unsigned i = 0; i < used; i++) {
+        if ((address >= cache[i].textStart && address < cache[i].textEnd) ||
+            (address >= cache[i].objcStart && address < cache[i].objcEnd)) {
+            *out = cache[i];
+            return YES;
+        }
+    }
     Dl_info info;
-    if (!address || !dladdr((const void *)address, &info) || !info.dli_fbase) return NO;
+    if (!DNPDladdr(address, &info) || !info.dli_fbase) return NO;
     uintptr_t base = (uintptr_t)info.dli_fbase;
     for (unsigned i = 0; i < used; i++) {
         if (cache[i].base == base) {

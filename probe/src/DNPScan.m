@@ -19,7 +19,6 @@ static const unsigned kDNPMaxSites = 256;
 static const unsigned kDNPMaxClassRefSlots = 16;
 static const unsigned kDNPMaxImageRanges = 4096;
 static const unsigned kDNPMaxImpClasses = 600;
-static const double kDNPSecondaryScanStartMs = 120;  // SpringBoardUIServices is scanned only before this
 static const uint32_t kDNPSubtypes[] = { 2532, 2556, 2622, 2796, 2868 };
 
 static const char *const kDNPClassRefClasses[] = {
@@ -29,7 +28,8 @@ static const char *const kDNPClassRefClasses[] = {
 };
 static const unsigned kDNPClassRefClassCount = sizeof(kDNPClassRefClasses) / sizeof(kDNPClassRefClasses[0]);
 
-// Name filter for SpringBoard classes indexed for attribution (§6.7 item 7, "Names").
+// Name filter for SpringBoard and SpringBoardUIServices classes indexed for attribution (§6.7 item
+// 7, "Names").
 static const char *const kDNPImpClassNeedles[] = {
     "SystemAperture", "Jindo", "StatusBarPill", "RecordingIndicator", "Activity", "Curtain",
 };
@@ -57,6 +57,12 @@ typedef struct {
     BOOL classRefs;
 } DNPScanImage;
 
+// An image the scan covered: its load address, __text bounds and path (owned by dyld).
+typedef struct {
+    uintptr_t base, start, end;
+    const char *path;
+} DNPScannedImage;
+
 typedef struct {
     DNPRange *textRanges;  // __TEXT,__text of every loaded image, sorted
     unsigned textRangeCount;
@@ -69,7 +75,6 @@ typedef struct {
     unsigned siteCount, perCategory[DNPCategoryCount], dropped[DNPCategoryCount];
     unsigned long long bytesScanned, bytesPlanned;
     unsigned failedChunks, osFeatureCalls, osFeatureUnnamed;
-    BOOL stopped;
 } DNPScanState;
 
 #pragma mark - Helpers
@@ -324,7 +329,10 @@ static void DNPAddMethods(DNPImpTable *table, Class cls, const char *name, BOOL 
         if (table->count == table->capacity) {
             size_t capacity = table->capacity ? table->capacity * 2 : 1024;
             DNPImpEntry *grown = realloc(table->entries, capacity * sizeof(DNPImpEntry));
-            if (!grown) break;
+            if (!grown) {
+                table->complete = NO;
+                break;
+            }
             table->entries = grown;
             table->capacity = capacity;
         }
@@ -333,27 +341,32 @@ static void DNPAddMethods(DNPImpTable *table, Class cls, const char *name, BOOL 
     free(methods);
 }
 
-// IMP table from a bounded class set (no objc_copyClassList). objc_getClass does not run
-// +initialize. Stops at the first per-class clock check past DNPOptionalStopMs.
-static void DNPBuildImpTable(DNPImpTable *table, const char *imagePath, const DNPRange *ranges, unsigned rangeCount) {
+// IMP table from a bounded class set (no objc_copyClassList): name-filtered classes of every scanned
+// image, plus the manifest. objc_getClass does not run +initialize. Stops at the first per-class
+// clock check past DNPOptionalStopMs.
+static void DNPBuildImpTable(DNPImpTable *table, const DNPScannedImage *images, unsigned imageCount,
+                             const DNPRange *ranges, unsigned rangeCount) {
     memset(table, 0, sizeof(*table));
     table->complete = YES;
     NSMutableOrderedSet<NSString *> *names = [NSMutableOrderedSet orderedSet];
-    unsigned int count = 0;
-    const char **imageClasses = objc_copyClassNamesForImage(imagePath, &count);
-    for (unsigned int i = 0; i < count; i++) {
-        // Swift classes (mangled "_Tt..." or "Module.Class" names) are skipped: looking them up can
-        // initialize Swift metadata, and their methods are not named by the ObjC selector anyway.
-        if (strncmp(imageClasses[i], "_Tt", 3) == 0 || strchr(imageClasses[i], '.')) continue;
-        for (size_t n = 0; n < sizeof(kDNPImpClassNeedles) / sizeof(kDNPImpClassNeedles[0]); n++) {
-            if (strstr(imageClasses[i], kDNPImpClassNeedles[n])) {
-                NSString *name = @(imageClasses[i]);
-                if (name) [names addObject:name];
-                break;
+    for (unsigned m = 0; m < imageCount; m++) {
+        if (!images[m].path) continue;
+        unsigned int count = 0;
+        const char **imageClasses = objc_copyClassNamesForImage(images[m].path, &count);
+        for (unsigned int i = 0; i < count; i++) {
+            // Swift classes (mangled "_Tt..." or "Module.Class" names) are skipped: looking them up can
+            // initialize Swift metadata, and their methods are not named by the ObjC selector anyway.
+            if (strncmp(imageClasses[i], "_Tt", 3) == 0 || strchr(imageClasses[i], '.')) continue;
+            for (size_t n = 0; n < sizeof(kDNPImpClassNeedles) / sizeof(kDNPImpClassNeedles[0]); n++) {
+                if (strstr(imageClasses[i], kDNPImpClassNeedles[n])) {
+                    NSString *name = @(imageClasses[i]);
+                    if (name) [names addObject:name];
+                    break;
+                }
             }
         }
+        free(imageClasses);
     }
-    free(imageClasses);
     [names addObject:@"UISDisplayContext"];
     [names addObject:@"UISDisplaySingleRectShape"];
     [names addObjectsFromArray:[DNPManifestClassNames() sortedArrayUsingSelector:@selector(compare:)]];
@@ -375,7 +388,7 @@ static void DNPBuildImpTable(DNPImpTable *table, const char *imagePath, const DN
 // Exact dli_saddr match only; no nearest-preceding-IMP guess (RESEARCH.md §6.7 item 7).
 static NSString *DNPAttribute(const DNPImpTable *table, uintptr_t pc) {
     Dl_info info;
-    if (!dladdr((const void *)pc, &info)) return @"(no image)";
+    if (!DNPDladdr(pc, &info)) return @"(no image)";
     uintptr_t function = DNPStrip((uintptr_t)info.dli_saddr);
     if (function && table->count) {
         DNPImpEntry key = { .imp = function };
@@ -406,23 +419,40 @@ static NSString *DNPCategoryName(unsigned category) {
     return category == DNPCategorySubtype ? @"subtype-compare" : @"classref";
 }
 
-static void DNPPrintSite(const DNPSite *site, const DNPImpTable *table) {
+// "<image>_<offset>" of a site, from the scanned image's load address (no dladdr). Same format as
+// DNPImageOffsetToken.
+static NSString *DNPSiteToken(const DNPScannedImage *images, unsigned imageCount, uintptr_t pc) {
+    for (unsigned m = 0; m < imageCount; m++) {
+        if (!images[m].path || pc < images[m].start || pc >= images[m].end) continue;
+        const char *slash = strrchr(images[m].path, '/');
+        return [NSString stringWithFormat:@"%s_%lx", slash ? slash + 1 : images[m].path,
+                (unsigned long)(pc - images[m].base)];
+    }
+    return DNPImageOffsetToken(pc);
+}
+
+// Prints one site. With `describe` NO (attribution time budget spent) only the token, category,
+// constant facts and words are printed: no dladdr, no stub resolution.
+static void DNPPrintSite(const DNPSite *site, const DNPImpTable *table, NSString *token, BOOL describe) {
     // "[found] <token>" first, so scripts/disasm-words.sh picks up the words below.
-    DNPLogDetail(@"[found] site_%@ (%@) in %@", DNPImageOffsetToken(site->pc), DNPCategoryName(site->category),
-                 DNPAttribute(table, site->pc));
+    DNPLogDetail(@"[found] site_%@ (%@) in %@", token, DNPCategoryName(site->category),
+                 describe ? DNPAttribute(table, site->pc) : @"(not attributed: time budget)");
     if (site->category < DNPKnownCount) {
-        NSString *how = site->viaStub ? [NSString stringWithFormat:@"via stub %@", DNPSymbolize(site->target)] : @"direct";
+        NSString *how = !site->viaStub ? @"direct"
+                        : describe     ? [NSString stringWithFormat:@"via stub %@", DNPSymbolize(site->target)]
+                                       : @"via stub";
         NSString *args = @"";
         if (site->category == DNPKnownOSFeatureEnabled) {
             args = [NSString stringWithFormat:@" domain=\"%@\" feature=\"%@\"",
                     (site->arg0 ? DNPReadCString(site->arg0, 64) : nil) ?: @"?", DNPReadCString(site->arg1, 64) ?: @"?"];
         }
-        DNPLogDetail(@"   %@ %@ (%@)%@", site->isCall ? @"bl" : @"b ", DNPSymbolize(site->resolved), how, args);
+        DNPLogDetail(@"   %@ %s (%@)%@", site->isCall ? @"bl" : @"b ", DNPKnownName((DNPKnown)site->category), how, args);
     } else if (site->category == DNPCategorySubtype) {
-        DNPLogDetail(@"   bl %@, then #%u", DNPDescribeCallTarget(site->target), site->value);
+        DNPLogDetail(@"   bl %@, then #%u", describe ? DNPDescribeCallTarget(site->target) : @"(target not described)",
+                     site->value);
     } else {
-        DNPLogDetail(@"   ldr classref %s [%@]", kDNPClassRefClasses[site->value % kDNPClassRefClassCount],
-                     DNPSymbolize(site->target));
+        DNPLogDetail(@"   ldr classref %s%@", kDNPClassRefClasses[site->value % kDNPClassRefClassCount],
+                     describe ? [NSString stringWithFormat:@" [%@]", DNPSymbolize(site->target)] : @"");
     }
     // Nine words from site-0x10 to site+0x10; the site instruction is the fifth.
     uint32_t w[9];
@@ -436,11 +466,11 @@ static void DNPPrintSite(const DNPSite *site, const DNPImpTable *table) {
 
 #pragma mark - Entry point
 
-static BOOL DNPScanImageForKnown(DNPScanState *s, DNPKnown gate, BOOL classRefs, uint32_t *buffer, DNPRange *range,
-                                 const char **path) {
+static BOOL DNPScanImageForKnown(DNPScanState *s, DNPKnown gate, BOOL classRefs, uint32_t *buffer,
+                                 DNPScannedImage *scanned) {
     uintptr_t gateAddress = DNPKnownAddress(gate);
     Dl_info info;
-    if (!gateAddress || !dladdr((const void *)gateAddress, &info) || !info.dli_fbase) {
+    if (!gateAddress || !DNPDladdr(gateAddress, &info) || !info.dli_fbase) {
         DNPLog(@"[scan] %s not found; its image is not scanned", DNPKnownName(gate));
         return NO;
     }
@@ -452,9 +482,7 @@ static BOOL DNPScanImageForKnown(DNPScanState *s, DNPKnown gate, BOOL classRefs,
     }
     DNPSectionRange(header, "__TEXT", "__objc_stubs", &image.objcStart, &image.objcEnd);
     if (classRefs) DNPFindClassRefSlots(s, header);
-    range->start = image.textStart;
-    range->end = image.textEnd;
-    if (path) *path = info.dli_fname;
+    *scanned = (DNPScannedImage){ (uintptr_t)info.dli_fbase, image.textStart, image.textEnd, info.dli_fname };
     double before = DNPBudgetElapsedMs();
     BOOL complete = DNPScanRange(s, &image, buffer);
     DNPLog(@"[scan] %@: %s in %.0f ms (%lu KiB __text)", @(info.dli_fname ?: "?").lastPathComponent,
@@ -464,18 +492,13 @@ static BOOL DNPScanImageForKnown(DNPScanState *s, DNPKnown gate, BOOL classRefs,
 }
 
 // Scans SpringBoard, then SpringBoardUIServices if time remains, and prints the sites.
-static BOOL DNPRunScan(DNPScanState *s, uint32_t *buffer) {
+static BOOL DNPRunScan(DNPScanState *s, uint32_t *buffer, unsigned *sitesDropped) {
     DNPBuildTextRanges(s);
-    DNPRange ranges[2] = { { 0, 0 }, { 0, 0 } };
-    unsigned rangeCount = 0;
-    const char *springBoardPath = NULL;
+    DNPScannedImage images[2] = { { 0, 0, 0, NULL }, { 0, 0, 0, NULL } };
     // SBEnableJindo locates SpringBoard; SBUIIsSystemApertureEnabled locates SpringBoardUIServices.
-    BOOL complete = DNPScanImageForKnown(s, DNPKnownSBEnableJindo, YES, buffer, &ranges[0], &springBoardPath);
-    if (ranges[0].start) rangeCount = 1;
-    if (complete && DNPBudgetElapsedMs() < kDNPSecondaryScanStartMs) {
-        BOOL secondary = DNPScanImageForKnown(s, DNPKnownSBUIIsSystemApertureEnabled, NO, buffer, &ranges[1], NULL);
-        if (ranges[1].start) rangeCount = 2;
-        if (!secondary) complete = NO;
+    BOOL complete = DNPScanImageForKnown(s, DNPKnownSBEnableJindo, YES, buffer, &images[0]);
+    if (complete && !DNPBudgetPast(DNPScanStopMs)) {
+        if (!DNPScanImageForKnown(s, DNPKnownSBUIIsSystemApertureEnabled, NO, buffer, &images[1])) complete = NO;
     } else {
         DNPLog(@"[scan] SpringBoardUIServices not scanned (%s, %.0f ms elapsed)",
                complete ? "time budget" : "SpringBoard scan incomplete", DNPBudgetElapsedMs());
@@ -483,20 +506,37 @@ static BOOL DNPRunScan(DNPScanState *s, uint32_t *buffer) {
     }
     complete = complete && s->failedChunks == 0 && s->memoSkipped == 0;
 
+    DNPRange ranges[2];
+    unsigned rangeCount = 0;
+    for (unsigned m = 0; m < 2; m++) {
+        if (images[m].start) ranges[rangeCount++] = (DNPRange){ images[m].start, images[m].end };
+    }
     DNPImpTable table = { 0 };
-    if (s->siteCount && springBoardPath) DNPBuildImpTable(&table, springBoardPath, ranges, rangeCount);
-    for (unsigned i = 0; i < s->siteCount; i++) DNPPrintSite(&s->sites[i], &table);
+    if (s->siteCount && rangeCount) DNPBuildImpTable(&table, images, 2, ranges, rangeCount);
+    // Attribution (dladdr, stub resolution) is optional work: once past DNPOptionalStopMs the remaining
+    // sites are printed with token, category and words only.
+    unsigned notAttributed = 0;
+    BOOL describe = YES;
+    for (unsigned i = 0; i < s->siteCount; i++) {
+        if (describe && DNPBudgetPast(DNPOptionalStopMs)) describe = NO;
+        if (!describe) notAttributed++;
+        DNPPrintSite(&s->sites[i], &table, DNPSiteToken(images, 2, s->sites[i].pc), describe);
+    }
     free(table.entries);
 
+    unsigned dropped = 0;
     NSMutableString *perCategory = [NSMutableString string];
     for (unsigned c = 0; c < DNPCategoryCount; c++) {
         [perCategory appendFormat:@" [%@]=%u", DNPCategoryName(c), s->perCategory[c]];
         if (s->dropped[c]) [perCategory appendFormat:@"(+%u dropped)", s->dropped[c]];
+        dropped += s->dropped[c];
     }
+    *sitesDropped = dropped;
     DNPLog(@"[scan] sites:%@", perCategory);
-    DNPLog(@"[scan] osFeatureCalls=%u withoutTrackedName=%u impClasses=%u impMethods=%lu impTableComplete=%d",
+    DNPLog(@"[scan] osFeatureCalls=%u withoutTrackedName=%u impClasses=%u impMethods=%lu impTableComplete=%d "
+           @"sitesDropped=%u sitesNotAttributed=%u",
            s->osFeatureCalls, s->osFeatureUnnamed, table.classes, (unsigned long)table.count,
-           s->siteCount ? table.complete : YES);
+           s->siteCount ? table.complete : YES, dropped, notAttributed);
     DNPLog(@"[scan] bytesScanned=%llu/%llu failedChunks=%u uniqueStubTargets=%lu memoSkipped=%lu scanComplete=%d "
            @"elapsedMs=%.0f",
            s->bytesScanned, s->bytesPlanned, s->failedChunks, (unsigned long)s->memoCount,
@@ -504,12 +544,15 @@ static BOOL DNPRunScan(DNPScanState *s, uint32_t *buffer) {
     return complete;
 }
 
-BOOL DNPLogCallSiteScan(void) {
+BOOL DNPLogCallSiteScan(unsigned *sitesDropped) {
+    *sitesDropped = 0;
     DNPLogSection(@"Call-site scan (static, bounded; nothing is called)");
     if (DNPBudgetPast(DNPScanStopMs)) {
         DNPLog(@"[scan] skipped: time budget (%.0f ms elapsed); scanComplete=0", DNPBudgetElapsedMs());
         return NO;
     }
+    DNPLog(@"[scan] starting at %.0f ms elapsed (stops at the first check past %.0f ms)", DNPBudgetElapsedMs(),
+           DNPScanStopMs);
     DNPScanState s = { 0 };
     uint32_t *buffer = malloc(kDNPChunkBytes + kDNPOverlapWords * 4);
     s.memoKeys = calloc(kDNPMemoSlots, sizeof(uintptr_t));
@@ -517,7 +560,7 @@ BOOL DNPLogCallSiteScan(void) {
     s.sites = calloc(kDNPMaxSites, sizeof(DNPSite));
     BOOL complete = NO;
     if (buffer && s.memoKeys && s.memoValues && s.sites) {
-        complete = DNPRunScan(&s, buffer);
+        complete = DNPRunScan(&s, buffer, sitesDropped);
     } else {
         DNPLog(@"[scan] skipped: out of memory; scanComplete=0");
     }

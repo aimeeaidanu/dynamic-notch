@@ -11,7 +11,7 @@ AirDrop, Filza installs it, and the report comes back by AirDrop.
 | --- | --- |
 | Loads into SpringBoard only (filter `com.apple.springboard`). | Install hooks, swizzle, or call setters. |
 | Activates only on iPhone14,7 + iOS 16.4.1 (build 20E252) + `/var/jb`. Elsewhere it logs one line and stays inert. | Write MobileGestalt, preferences, or system files. |
-| Waits until SpringBoard finishes launching, then 5 s more, then runs once on the main thread. It is one-shot: `probe.done` keeps later launches inert. | Run again after a crash, a caught exception or a failed report write. The `probe.inprogress` sentinel stays behind in each of those cases. |
+| Waits until SpringBoard finishes launching, then 5 s more, then runs once on the main thread. It is one-shot: `probe.done` keeps later launches inert. 0.0.3 also counts loaded images in its constructor and at launch, in memory only, and only when no marker file (`probe.disabled`, `probe.done`, `probe.inprogress`) exists. | Run again after a crash, a caught exception or a failed report write. The `probe.inprogress` sentinel stays behind in each of those cases. |
 | Reads class/selector metadata, gate symbols (decoding instruction bytes without calling them), cached gate values from memory, SpringBoard's code for call sites (bounded, 0.0.3), feature-flag files, screen/scene/window geometry, and the dyld image list. | Talk to the network or any daemon. |
 | Writes `/var/mobile/Library/Logs/DynamicNotch/probe-report.txt` (capped at 4 MiB of UTF-8) and logs status lines publicly and summaries privately to os_log (§4.1). | Interfere with DynamicPeninsula. It only notes whether it is loaded, and flags code another tweak has patched (`[FOREIGN]` / `[HOOKED?]`). |
 
@@ -112,8 +112,9 @@ Quick look in the report:
 - the `Candidate gate functions` / `Gate-consuming methods` sections and their `[found]` lines
 - `systemApertureWindowPresent=` (expected to be `0` on stock behavior)
 - the `Screen` section (geometry, §8.3)
-- 0.0.3 only: `scanComplete=`, `truncatedDumps=` and `reportTruncated=` in the Summary, the `[load]`
-  lines, `[gate-state]`, and the `Call-site scan` section
+- 0.0.3 only: `scanComplete=`, `sitesDropped=`, `truncatedDumps=` and `reportTruncated=` in the
+  Summary, the `[load]` lines, `[gate-state]`, and the `Call-site scan` section (`[scan] starting at`,
+  `sitesNotAttributed=`)
 
 Never commit reports to git. `.gitignore` excludes `diagnostics/` and `probe-report*.txt`.
 
@@ -155,7 +156,7 @@ Stop at the first step that works.
 | --- | --- | --- |
 | 1a | One SpringBoard crash or respring during the probe (`probe.inprogress` present, new `SpringBoard-*.ips`) | No emergency action needed. The `probe.inprogress` sentinel stays behind and every later launch skips the probe. Remove the package (§5) and send the crash log (`Settings → Privacy & Security → Analytics & Improvements → Analytics Data → SpringBoard-*.ips`), the sentinel's date (Filza shows it), and the report if one exists. |
 | 1b | `probe.inprogress` present, no new crash log | No emergency action needed. The sentinel stays, as in 1a. If `probe-report.txt` exists it is from this run (§1 empty-folder precondition): its `Summary` section shows `completed=` and any `[EXCEPTION]` lines. Confirm its `run at` line (UTC) is just after the respring. If no report exists, the run stopped before or during the report write (for example killed without a SpringBoard crash log). Send the report, or a Filza screenshot of the folder. Console.app shows the status lines (`unsuccessful`, `cannot create probe.done`) only if it was already streaming from the connected phone before the respring. |
-| 2 | You want the probe to stay off without uninstalling | In Filza, create an empty file `/var/mobile/Library/Logs/DynamicNotch/probe.disabled` (Filza **+** → **Create File**), then respring. |
+| 2 | You want the probe to stay off without uninstalling | In Filza, create an empty file `/var/mobile/Library/Logs/DynamicNotch/probe.disabled` (Filza **+** → **Create File**), then respring. With any marker file present, 0.0.3 also skips its constructor and launch image counts. |
 | 3 | SpringBoard keeps crashing (it should not, because of the sentinel) | Dopamine app → disable **Tweak Injection** (writes `/var/jb/basebin/.safe_mode`) → userspace reboot → remove the package → re-enable Tweak Injection → userspace reboot. |
 | 4 | Device drops into a "safe mode" respring loop | Dopamine's watchdog turns userspace panics into a userspace reboot in safe mode with tweaks off. Remove the package from Sileo/terminal there, then exit safe mode. |
 | 5 | Device unusable or the UI is frozen | Hard reboot (Vol+, Vol−, hold Side). The phone boots **stock, not jailbroken**. Open Dopamine and jailbreak again. If injection crashes again, use step 3 before anything else loads. |
@@ -191,8 +192,10 @@ No agent does any of it.
 | Last resort | C. Temporary removal | Remove DynamicPeninsula, run the probe, reinstall the same version. Only if B is impossible. | Package removal. | Reinstall from the saved `.deb` / repo, compare the package list with the §1 screenshots. |
 
 Clean-run evidence counts when the report shows no DynamicPeninsula image (0.0.3: `peninsulaImages=0`
-in both `[load]` lines), no `[FOREIGN]`/`[HOOKED?]` lines and `completed=1`. For 0.0.3 the call-site
-scan counts only with `scanComplete=1`; otherwise its sites are a partial list. A dump with `truncated`
+in both `[load]` lines), no `[FOREIGN]`/`[HOOKED?]` lines and `completed=1`. For 0.0.3,
+`scanComplete=1` means the planned code was covered. The site list is exhaustive only if also
+`sitesDropped=0`; otherwise it is a partial list. Sites counted in `sitesNotAttributed=` print without
+attribution. A dump with `truncated`
 covers only the part that was read. If `SBEnableJindo`'s branch stays unresolved, RESEARCH.md §6.7 says what the run still counts for;
 `SBEnableJindo` itself then stays unresolved.
 
@@ -200,8 +203,10 @@ covers only the part that was read. If `SBEnableJindo`'s branch stays unresolved
 
 The owner runs every step. Each device step needs the owner's approval in the current session. Do
 **not** respring between steps 3 and 6, so that the first respring runs 0.0.3 with the exclusion
-already in effect. Only Choicy's SpringBoard setting changes. DynamicPeninsula stays installed, and
-no other tweak is touched. Offline IPSW analysis stays deferred.
+already in effect. The folder is reset last (step 5): until then run 1's `probe.done` keeps 0.0.3
+inert, so an accidental respring during steps 3–4 runs nothing. Only Choicy's SpringBoard setting
+changes. DynamicPeninsula stays installed, and no other tweak is touched. Offline IPSW analysis stays
+deferred.
 
 1. **Mac: check the inputs.**
    - `shasum -a 256 diagnostics/run1/probe-report.txt` must print the run-1 hash recorded in
@@ -210,39 +215,48 @@ no other tweak is touched. Offline IPSW analysis stays deferred.
    - Check the 0.0.3 `.deb` as in §2 (`.deb` digest and payload digests from the PR).
 2. **Record Choicy's current configuration.** Open Choicy's settings (its Settings pane, or its app if
    one is installed), go to its process list and open **SpringBoard**. Screenshot every screen of that
-   page: the tweak-injection switch, any allow/deny mode, and the full per-tweak list, scrolled to the
-   end. Also screenshot any global Choicy option that affects SpringBoard. Change nothing yet.
-3. **Preserve run 1's report and reset the folder** (Filza, `/var/mobile/Library/Logs/DynamicNotch/`).
+   page: the tweak-injection switch, whether a custom tweak configuration is on and in which mode
+   (deny-list/"Blacklist" or allow-list/"Whitelist"), and the full per-tweak list, scrolled to the end.
+   Also screenshot any global Choicy option that affects SpringBoard. Change nothing yet.
+3. **Install 0.0.3** as in §3 steps 1–3 (AirDrop to Filza, check the package screen shows version
+   `0.0.3`, tap **Install**). If Filza offers **Respring**, tap **Done** instead.
+4. **Exclude DynamicPeninsula from SpringBoard in Choicy.** On the SpringBoard page from step 2, leave
+   SpringBoard's tweak injection itself on and change exactly `DynamicPeninsula.dylib` and
+   `DynamicPenUIKit.dylib` so that they are not injected. The switch direction depends on the mode
+   (Choicy's labels may differ slightly between versions):
+   - deny-list ("Blacklist") mode: switch **on** only those two entries;
+   - allow-list ("Whitelist") mode: switch those two **off**, and check that `DynamicNotchProbe` is
+     **on** (otherwise the probe does not load);
+   - no custom configuration yet: turn it on in deny-list mode, then switch on only those two entries.
+
+   Leave every other entry as it was. If Choicy lists another entry that looks like it belongs to
+   DynamicPeninsula but is neither of these two, **leave it as it is** and note in the PR or chat that
+   it was listed (RESEARCH.md §6.9, open question). Run 2's report shows whether that image still
+   loads and whether it patches anything. If it does, that is grounds for a follow-up decision, not
+   for changing more settings now. If Choicy offers a respring, decline it for now.
+5. **Preserve run 1's report and reset the folder** (Filza, `/var/mobile/Library/Logs/DynamicNotch/`).
    - Move `probe-report.txt` out of the folder. In Filza: select it, **Cut**, go to
      `/var/mobile/Documents/`, **Paste**, then rename it `probe-report-run1.txt`. Keep it until run 2
      has been analysed.
    - Delete `probe.done` and `probe.inprogress`, whichever exist.
    - If `probe.disabled` exists, delete it (otherwise the probe stays off).
    - The folder must now be empty. §4 relies on this: any report in it afterwards is from run 2.
-4. **Install 0.0.3** as in §3 steps 1–3 (AirDrop to Filza, check the package screen shows version
-   `0.0.3`, tap **Install**). If Filza offers **Respring**, tap **Done** instead.
-5. **Exclude DynamicPeninsula from SpringBoard in Choicy.** On the SpringBoard page from step 2, turn
-   off (deny) exactly `DynamicPeninsula.dylib` and `DynamicPenUIKit.dylib`. Leave SpringBoard's
-   tweak injection itself on, and leave every other entry as it was, including the probe
-   (`DynamicNotchProbe`). If Choicy lists another entry that looks like it belongs to
-   DynamicPeninsula but is neither of these two, **leave it as it is** and note in the PR or chat that
-   it was listed (RESEARCH.md §6.9, open question). Run 2's report shows whether that image still
-   loads and whether it patches anything. If it does, that is grounds for a follow-up decision, not
-   for changing more settings now.
-6. **Respring** (Choicy's prompt, or the Dopamine app as in §3 step 4). Unlock and wait **at least
-   30 seconds** on the Home Screen. Expected: no visible change, and no Dynamic Island from
+6. **Respring** (Choicy's respring action, or the Dopamine app as in §3 step 4). Unlock and wait **at
+   least 30 seconds** on the Home Screen. Expected: no visible change, and no Dynamic Island from
    DynamicPeninsula for this one session. If SpringBoard crashes, go to §6, then do steps 8–9.
 7. **Collect the report** as in §4, then on the Mac move it to `diagnostics/run2/probe-report.txt`
    (gitignored; create the folder). Quick look before restoring anything:
-   - `completed=1`, `scanComplete=1`, `truncatedDumps=0` (or note the number) and `reportTruncated=0`
-     in the Summary;
+   - `completed=1`, `scanComplete=1`, `sitesDropped=0` (or note the number), `truncatedDumps=0` (or
+     note the number) and `reportTruncated=0` in the Summary;
+   - the `[scan] starting at … ms` line and `sitesNotAttributed=` (note both);
    - `peninsulaImages=0` in both `[load] constructor:` and `[load] didFinishLaunching:`;
    - no `[FOREIGN]` and no `[HOOKED?]` status lines.
 
    If a DynamicPeninsula image is still loaded (for example as a dependency of another image), the
    run is not clean. Continue with step 8 and report it; do not change more settings.
-8. **Restore Choicy** to exactly the step-2 screenshots: re-enable both DynamicPeninsula entries, and
-   undo anything else that differs.
+8. **Restore Choicy** to exactly the step-2 screenshots: set both DynamicPeninsula entries (and, if
+   step 4 turned it on, the custom configuration) back to how the screenshots show them, and undo
+   anything else that differs.
 9. **Remove the probe** (§5 step 1, Sileo). Then respring once and confirm that DynamicPeninsula works
    again (for example, start a timer and check its island). Compare Sileo's Installed tab with the §1
    screenshots (§5 step 4). `probe-report-run1.txt` in `/var/mobile/Documents/` can be deleted once both
@@ -250,8 +264,9 @@ no other tweak is touched. Offline IPSW analysis stays deferred.
 
 **Run it again** (only with new approval, for example after a probe fix): repeat steps 1 and 3–9 in
 order, without a respring before step 6. Step 2's screenshots still apply if Choicy was not changed in
-between. Step 3 (move the old `probe-report.txt` out, delete the markers, folder empty) matters as
-much as the markers themselves: §4's triage assumes every report in the folder is from the current run.
+between. In step 5, move the previous run's `probe-report.txt` out of the folder before deleting the
+markers. The empty folder matters as much as the markers themselves: §4's triage assumes every report
+in the folder is from the current run.
 
 ## 8. Analyzing the report (agent, on the Mac)
 
@@ -276,7 +291,9 @@ never from a report in which DynamicPeninsula is loaded and could have patched i
 The report has one `[time]` line per section and the Summary line has `sectionsMs=`, the total
 main-thread time of the sections. It excludes the report write that follows (up to 4 MiB, also on
 the main thread), so the real stall is somewhat longer. Probe 0.0.3's optional sections stop
-themselves on a cooperative budget (RESEARCH.md §6.7.1). That aims to keep `sectionsMs` under 250 ms
+themselves on a cooperative budget (RESEARCH.md §6.7.1): the SpringBoard and SpringBoardUIServices
+call-site scans stop at the first clock check past 160 ms, and the IMP table, call-site attribution and
+feature-flag files at the first check past 180 ms. That aims to keep `sectionsMs` under 250 ms
 but is not a hard cap. The thresholds below are a project policy choice, not an Apple
 limit:
 

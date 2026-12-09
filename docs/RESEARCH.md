@@ -574,33 +574,41 @@ expected to produce. Whether they settle the question is decided only from the r
 
 | Item | Implementation | Report lines |
 | --- | --- | --- |
-| 1 Stubs | `DNPDecodeStub` (DNPDecodeRules.h) decodes ADRP+LDR+BR\*, ADRP+ADD+LDR+BR\*, ADRP+ADD+BR\* (no LDR), LDR (literal)+BR\* and one `b` hop. Every unique out-of-image branch target in a dump is logged once with its four raw words and `inSharedCache=` from `_dyld_get_shared_cache_range` (declared by hand: exported by libdyld, prototype from dyld's `dyld_priv.h`). Resolved targets are compared with `dlsym` pointers for `SBEnableJindo`, `SBSEnableJindo`, `SBSIsSystemApertureAvailable`, `SBUIIsSystemApertureEnabled`, `SBFEffectiveArtworkSubtype` and `_os_feature_enabled_impl` (lookups only, none is called). `__objc_stubs` targets of any image are decoded to `objc_msgSend$<sel>` (`DNPDecodeObjcStub`). `[HOOKED?]` accepts a prologue branch only into an Apple image, or through a shared-cache stub that resolves into one. | `[stub] 0x… inSharedCache= shape= words: … -> … [= name]`, `-> objc_msgSend$…`, `known <name>:` |
+| 1 Stubs | `DNPDecodeStub` (DNPDecodeRules.h) decodes ADRP+LDR+BR\*, ADRP+ADD+LDR+BR\*, ADRP+ADD+BR\* (no LDR), LDR (literal)+BR\* and one `b` hop. Every unique out-of-image branch target in a dump is logged once with its four raw words and `inSharedCache=` from `_dyld_get_shared_cache_range` (declared by hand: exported by libdyld, prototype from dyld's `dyld_priv.h`). Resolved targets are compared with `dlsym` pointers for `SBEnableJindo`, `SBSEnableJindo`, `SBSIsSystemApertureAvailable`, `SBUIIsSystemApertureEnabled`, `SBFEffectiveArtworkSubtype` and `_os_feature_enabled_impl` (lookups only, none is called). `__objc_stubs` targets of any image are decoded to `objc_msgSend$<sel>` (`DNPDecodeObjcStub`). An entry that does not decode logs up to eight raw words once, named by image and offset. Each branch target is described once per run, and `dladdr` results are memoized per address (`DNPDladdr`, misses included), so repeated targets cost no further `dladdr`. `[HOOKED?]` accepts a prologue branch only into an Apple image, or through a shared-cache stub that resolves into one. | `[stub] 0x… inSharedCache= shape= words: … -> … [= name]`, `-> objc_msgSend$…`, `[objc-stub] … undecoded, words:`, `known <name>:` |
 | 2 FP constants | `ldr s`/`ldr d` after ADRP(+ADD) print the loaded float or double. | `+0x… ldr s [...] = …` |
 | 3 Cached gate values | The tracker keeps x19–x28 across calls and annotates ADRP-based 64-bit and byte loads and stores with the current value (`#-1 (once: done)` for a done predicate). A separate fallback reads the SBS predicate, cached result and `sub` statics at addresses computed from the instruction words, **only** if ten checks against run 1's words pass (six exact words, plus the destination register of four ADRPs; outer +0x0c…+0x20, block +0x3c…+0x94), and only if both copies of the result-byte address agree. `[reach]` checks that `SBEnableJindo`'s whole ±128 MiB `b` window lies inside the shared cache (C5-3). | `[gate-state] … predicate= cachedResult= sub= flagInference=`, `[reach] …` |
 | 4 Flag files | Reads `/System/Library/FeatureFlags/Domain/SpringBoard.plist` (regular file, at most 1 MiB) and prints keys that mention Jindo, aperture or island. Lists `/var/preferences/FeatureFlags` and its `Domain/` (at most 64 entries) and reads entries whose name contains `springboard`. File reads only. | `[flags] …` |
 | 5 Creator and pill path | 12 more method dumps, for the creator, configure, curtain, scene-creator and layout methods of items 5 and 6. The instruction cap is 512, and a dump that reaches it prints `truncated`. | `[found] -SpringBoard.systemApertureControllerForMainDisplay …` etc. |
 | 6 Layout | Dumps of `minimumScreenEdgeInsets`, `_inertSize`, `+sharedInstanceForEmbeddedDisplay` and `-[UIScreen _artworkSubtype]`. | as item 5 |
-| 7 Call-site scan | `DNPScan.m`: SpringBoard `__TEXT,__text` in 64 KiB chunks. A sorted table of image `__text` ranges replaces `dladdr` in the loop, and a memo (16384 slots) resolves each unique out-of-text target once. The image's own `__text` and `__objc_stubs` are skipped. Categories: one per known function, `subtype-compare` (a `bl` followed within three instructions by `cmp w0` or `movz` with 2532/2556/2622/2796/2868, which catches stub S whatever its address) and `classref` (slots of the three classes in `__DATA_CONST`/`__DATA`/`__AUTH_CONST`/`__AUTH`/`__DATA_DIRTY`, `__objc_classrefs`). `_os_feature_enabled_impl` sites are kept only if the feature name in x1 mentions Jindo, aperture or island. At most 48 sites per category and 256 in total; drops are counted. SpringBoardUIServices is scanned only if SpringBoard's scan completed before 120 ms. The IMP table uses the item-7 class set (Swift-mangled names skipped, at most 600 classes). Attribution: exact `dli_saddr` match, else a non-redacted `dli_sname`, else `(unattributed)`. | `[found] site_<image>_<offset> (<category>) in <attribution>`, `words -0x010:` (9 words, site in the middle), `[scan] … scanComplete= elapsedMs=` |
+| 7 Call-site scan | `DNPScan.m`: SpringBoard `__TEXT,__text` in 64 KiB chunks. A sorted table of image `__text` ranges replaces `dladdr` in the loop, and a memo (16384 slots) resolves each unique out-of-text target once. The image's own `__text` and `__objc_stubs` are skipped. Categories: one per known function, `subtype-compare` (a `bl` followed within three instructions by `cmp w0`/`cmp x0` or `movz` with 2532/2556/2622/2796/2868, which catches stub S whatever its address) and `classref` (slots of the three classes in `__DATA_CONST`/`__DATA`/`__AUTH_CONST`/`__AUTH`/`__DATA_DIRTY`, `__objc_classrefs`). `_os_feature_enabled_impl` sites are kept only if the feature name in x1 mentions Jindo, aperture or island. At most 48 sites per category and 256 in total; drops are counted and reported as `sitesDropped=`. SpringBoardUIServices is scanned after a complete SpringBoard scan if 160 ms have not passed. The IMP table uses the item-7 class set from SpringBoard and SpringBoardUIServices (Swift-mangled names skipped, at most 600 classes). Attribution: exact `dli_saddr` match, else a non-redacted `dli_sname`, else `(unattributed)`. Site tokens come from the scanned image's load address, without `dladdr`. | `[scan] starting at … ms`, `[found] site_<image>_<offset> (<category>) in <attribution>`, `words -0x010:` (9 words, site in the middle), `[scan] … sitesDropped= sitesNotAttributed=`, `[scan] … scanComplete= elapsedMs=` |
 | 8 Image list | `DynamicPenUIKit.dylib` is tagged `[RELEVANT]`. The other image named in §6.5 is still not tagged. | `[RELEVANT] …` |
 
 Additions beyond the specification:
 - **Load order** (`DNPLoadOrder.m`, guard evidence for §6.9). The constructor records the image
   count and whether a DynamicPeninsula image is loaded. At `didFinishLaunching` the probe records the
   same, plus `connectedScenes.count` and the number of `SBSystemApertureWindow`s in those scenes (public
-  getters and `-isKindOfClass:` only). The report then checks every TweakInject image against ElleKit's
-  expected order (§6.9).
+  getters and `-isKindOfClass:` only). Both records are taken only if none of `probe.disabled`,
+  `probe.done` and `probe.inprogress` exists (`stat` only), so the kill switch, the one-shot marker
+  and the crash sentinel cover them too. The report then checks every TweakInject image against
+  ElleKit's expected order (§6.9).
   Lines: `[load] constructor:`, `[load] didFinishLaunching: … connectedScenes= apertureWindows=`,
   `[load] summary: … consistentWithByteOrder= inconsistent= adjacentInversions=`.
-- **Summary.** `scanComplete=`, `truncatedDumps=` and `reportTruncated=` (4 MiB cap) next to
-  `completed=` and `sectionsMs=`.
+- **Summary.** `scanComplete=`, `sitesDropped=`, `truncatedDumps=` and `reportTruncated=` (4 MiB cap)
+  next to `completed=` and `sectionsMs=`. `scanComplete=1` means the planned code was covered;
+  the site list is exhaustive only if `sitesDropped=0` as well.
 
-**Budget (cooperative).** `CLOCK_UPTIME_RAW` from the start of the run. The call-site scan checks the
-clock every 4096 words and stops at 160 ms. The flag files are skipped, and the IMP table stops (per class,
-`impTableComplete=0`), once 180 ms have passed. Attribution has no clock check. It is bounded by the
-256-site cap instead (one `dladdr` per site). The SBUI scan starts only below 120 ms. These stops are
-checked between work items, so `sectionsMs` can exceed 180 ms by the length of one item. The run-2
-`[time]` lines are the measurement. Nothing was measured on the device before run 2. Every
-stop prints its reason and `scanComplete=0`, and run 2 counts as incomplete for item 7 in that case.
+**Budget (cooperative).** `CLOCK_UPTIME_RAW` from the start of the run. The SpringBoard and
+SpringBoardUIServices scans check the clock before every 64 KiB chunk and every 4096 words, and stop at
+the first check past 160 ms. Past 180 ms the flag files stop (checked before each file), the IMP table
+stops (per class, `impTableComplete=0`) and attribution stops (per site): the remaining sites print
+token, category and words only, without `dladdr` or stub resolution, and are counted as
+`sitesNotAttributed=`. The mandatory sections are never cut off. The gate dumps (512-instruction cap,
+41 functions) are their largest cost; the `dladdr` memo and the per-target description memo bound
+that cost by the number of unique addresses, not branch lines. Every stop is checked between work
+items, so a stop can come late by the length of one item. The run-2 `[time]` lines and
+`[scan] starting at` are the measurement. Nothing was measured on the device before run 2. Every
+stop prints its reason; a scan stop gives `scanComplete=0`, and run 2 then counts as incomplete for
+item 7.
 
 **Safety, as in 0.0.2.** No hooks, no setters, no `dlopen`, no calls into gate code or
 `_os_feature_enabled_impl`. All code reads use `vm_read_overwrite`, which returns an error instead of
@@ -761,11 +769,17 @@ before any hook. Nothing here is implemented. M1b starts only after its own revi
   tweaks in ascending order, one at a time. Each image's constructors run inside its `dlopen`,
   before the next tweak is opened. Caveats:
   - The installed ElleKit version was not identified, and `main` may differ from it.
-  - `strcoll` equals byte order only in the C locale. That is expected before `main` but is
-    unverified.
+  - `strcoll` equals byte order only in the C locale. A process starts in the C locale until it
+    calls `setlocale`, and the injector runs before `main`, so byte order is expected (unverified on
+    the device).
+  - Images whose filter plist sets `IsTweakManager` (lines 262–278) are not opened at their own
+    position. Each is remembered and opened just before the next injected non-manager tweak, and
+    re-opened (a no-op) before every later one. That keeps them in ascending order among loaded
+    images; a manager that sorts after every injected non-manager tweak is never opened.
   - Images that a tweak loads itself (dependencies, later `dlopen`s) do not follow this order.
-- **F2 (L4 order observed, L2 interpretation; run 1).** Run 1 lists 31 TweakInject images.
-  - 30 of them follow ascending byte order.
+- **F2 (L4 order observed, L2 interpretation; run 1).** Run 1 lists 33 TweakInject images. Two
+  file names start with ASCII spaces and sort first in byte order.
+  - 32 of them follow ascending byte order.
   - The exception is one tweak's main image. It appears right after a sibling image of the same
     tweak and before four siblings that sort ahead of it. This fits a dependency load: dyld lists a
     dependency right after the image that needs it, and the loop's later `dlopen` of it does nothing.
@@ -805,7 +819,8 @@ before any hook. Nothing here is implemented. M1b starts only after its own revi
 
 **Option 3: guard before any hook, through load order (recommended for M1b).**
 - Name the M1b dylib so that it sorts after both DynamicPeninsula images in byte order
-  (`strcmp(name, "DynamicPeninsula.dylib") > 0`). The exact name is an M1b decision. With F1, its
+  (`strcmp(name, "DynamicPeninsula.dylib") > 0`) and case-insensitively (`strcasecmp`), so the
+  order holds under either comparison. The exact name is an M1b decision. With F1, its
   `%ctor` runs after both DynamicPeninsula images have been opened, if they are injected at all.
 - In `%ctor`, before any hook and after the exact-target, kill-switch and crash-counter checks,
   refuse in any of these cases:
@@ -814,7 +829,9 @@ before any hook. Nothing here is implemented. M1b starts only after its own revi
      opened us first.
   3. A TweakInject image that sorts after ours is loaded, unless the image list shows it was loaded
      as the dependency of an earlier image. If that cannot be decided, refuse. Refusing is always the
-     safe direction (stock behavior, logged once).
+     safe direction (stock behavior, logged once). A tweak manager (F1) loads just before the next
+     injected non-manager tweak, which keeps the ascending order, so it needs no exemption. Any
+     order this rule does not explain is refused with a log line.
 - DynamicPeninsula's files on disk without its images loaded (Choicy) are logged, not refused.
 - **Residual risk.** A DynamicPeninsula image could be opened after our `%ctor`, for example by a
   later `dlopen`. F2 shows that this did not happen in run 1's configuration. No in-process check can

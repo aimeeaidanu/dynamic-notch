@@ -39,6 +39,24 @@ static inline uintptr_t DNPBranchImm26Target(uint32_t insn, uintptr_t pc) {
     return pc + (uintptr_t)offset;
 }
 
+// Sign-extended byte offset of an imm19 field (B.cond, CBZ/CBNZ, LDR literal).
+static inline int64_t DNPImm19Offset(uint32_t insn) {
+    return (int64_t)((uint64_t)((insn >> 5) & 0x7FFFF) << 45) >> 43;
+}
+
+// Target of a PC-relative B.cond, CBZ/CBNZ, TBZ/TBNZ or B imm26 at pc, or 0.
+static inline uintptr_t DNPLocalBranchTarget(uint32_t insn, uintptr_t pc) {
+    if ((insn & 0xFF000010) == 0x54000000 || (insn & 0x7E000000) == 0x34000000) {  // B.cond, CBZ/CBNZ
+        return pc + (uintptr_t)DNPImm19Offset(insn);
+    }
+    if ((insn & 0x7E000000) == 0x36000000) {  // TBZ/TBNZ (imm14)
+        int64_t offset = (int64_t)((uint64_t)((insn >> 5) & 0x3FFF) << 50) >> 48;
+        return pc + (uintptr_t)offset;
+    }
+    if (DNPIsDirectBranch(insn)) return DNPBranchImm26Target(insn, pc);
+    return 0;
+}
+
 // CMP Wn/Xn, #imm (SUBS with Rd = ZR). Returns 1 and the (possibly shifted) immediate.
 static inline int DNPIsCmpImmediate(uint32_t insn, uint32_t *imm) {
     if ((insn & 0x7F800000) != 0x71000000 || (insn & 0x1F) != 0x1F) return 0;
@@ -200,8 +218,7 @@ static inline DNPStubKind DNPDecodeStub(const uint32_t w[4], uintptr_t pc, uintp
         return DNPStubNone;
     }
     if ((w[0] & 0xFF000000) == 0x58000000 && DNPIsIndirectBranch(w[1]) && DNPRn(w[1]) == DNPRt(w[0])) {
-        int64_t offset = (int64_t)((uint64_t)((w[0] >> 5) & 0x7FFFF) << 45) >> 43;
-        *value = pc + (uintptr_t)offset;
+        *value = pc + (uintptr_t)DNPImm19Offset(w[0]);
         return DNPStubSlot;
     }
     if (DNPIsDirectBranch(w[0])) {

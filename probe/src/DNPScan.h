@@ -8,14 +8,16 @@
 //     which is how run 1's stub S was found;
 //   - ADRP+LDR loads of the __objc_classrefs slots of three aperture classes.
 // Nothing found is called. Runs last; it stops at the first clock check past DNPScanStopMs and says
-// so. Sites already captured are printed in either case.
+// so. Sites already captured are printed in either case; attributing them (dladdr) stops at the first
+// per-site check past DNPOptionalStopMs, after which sites are printed without attribution.
 
 #import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
 /// Returns YES only if every planned range was read and visited completely (no budget stop, no
-/// unreadable chunk, no unresolved target skipped for lack of memo space).
-BOOL DNPLogCallSiteScan(void);
+/// unreadable chunk, no unresolved target skipped for lack of memo space). Sites beyond the
+/// per-category or total cap do not affect that result; their number is returned in *sitesDropped.
+BOOL DNPLogCallSiteScan(unsigned *sitesDropped);
 
 NS_ASSUME_NONNULL_END

@@ -95,7 +95,9 @@ void DNPLogLoadOrder(void) {
     // name sorts before ours was loaded before our constructor ran (index < constructor image
     // count), and one sorting after was not. Adjacent TweakInject images should also ascend, except
     // where a tweak image is a dependency of an earlier one: dyld then lists it right after the image
-    // that needs it (run 1 has one such inversion). Inversions are listed for analysis by hand.
+    // that needs it (run 1 has one such inversion). ElleKit defers an IsTweakManager image until just
+    // before the next injected non-manager tweak, which keeps that order (RESEARCH.md §6.9 F1).
+    // Inversions are listed for analysis by hand.
     uint32_t count = MIN(_dyld_image_count(), (uint32_t)4096);
     unsigned tweaks = 0, consistent = 0, inconsistent = 0, inversions = 0;
     const char *previous = NULL;

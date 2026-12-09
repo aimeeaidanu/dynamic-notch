@@ -12,10 +12,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Called from the constructor after the exact-target check. Reads only dyld image counts/names.
+/// Called from the constructor after the exact-target check, only if no probe marker file exists.
+/// Reads only dyld image counts/names.
 void DNPRecordConstructorState(void);
-/// Called on the main thread from the didFinishLaunching observer. Reads image counts and
-/// UIApplication.connectedScenes.count (a public getter).
+/// Called on the main thread from the didFinishLaunching observer, under the same marker condition.
+/// Reads image counts and UIApplication.connectedScenes.count (a public getter).
 void DNPRecordLaunchState(void);
 /// Logs the recorded state and the load-order consistency check.
 void DNPLogLoadOrder(void);

@@ -71,6 +71,7 @@ static const uint32_t kDNPInterestingImmediates[] = { 2532, 2556, 2622, 2796, 28
 
 static unsigned sTruncatedDumps;
 static NSMutableSet<NSNumber *> *sLoggedStubs;  // out-of-image branch targets already logged this run
+static NSMutableDictionary<NSNumber *, NSString *> *sBranchSuffixes;  // DNPDescribeBranchTarget, per target
 
 #pragma mark - Data description
 
@@ -114,7 +115,7 @@ static NSString *DNPDescribeLoadedValue(uint64_t raw) {
     if (raw == UINT64_MAX) return @"#-1 (once: done)";
     uintptr_t value = DNPStrip((uintptr_t)raw);
     Dl_info info;
-    if (value && dladdr((const void *)value, &info)) return DNPDescribeDataReference(value);
+    if (value && DNPDladdr(value, &info)) return DNPDescribeDataReference(value);
     if (raw <= 0xFFFFFFFFull) return [NSString stringWithFormat:@"#%llu", (unsigned long long)raw];
     return @"<non-image value>";
 }
@@ -148,37 +149,52 @@ static void DNPLogStubOnce(uintptr_t target, DNPStubKind kind, uintptr_t resolve
            known >= 0 ? [NSString stringWithFormat:@" [= %s]", DNPKnownName((DNPKnown)known)] : @"");
 }
 
+// Logs up to eight words of an __objc_stubs entry that DNPDecodeObjcStub did not decode (RESEARCH.md
+// §6.7 item 1: "otherwise log the words once"), clamped to the section end, so the decoder can be
+// extended offline. The entry is named by image and offset only.
+static void DNPLogUndecodedObjcStub(uintptr_t target) {
+    uintptr_t start = 0, end = 0;
+    uint32_t w[8] = {0};
+    size_t count = 0;
+    if (DNPObjcStubsRangeForAddress(target, &start, &end) && target >= start && target < end) {
+        count = MIN((size_t)8, (size_t)(end - target) / 4);
+        if (count && !DNPRead(target, w, count * 4)) count = 0;
+    }
+    NSMutableString *words = [NSMutableString string];
+    for (size_t i = 0; i < count; i++) [words appendFormat:@" %08x", w[i]];
+    DNPLog(@"   [objc-stub] %@ undecoded, words:%@", DNPSymbolize(target), count ? words : @" (unreadable)");
+}
+
 // Suffix for a B/BL line: the objc_msgSend$<sel> of an __objc_stubs target, or the symbol behind an
-// import/branch stub. Ordinary functions (inside their image's __text) get no suffix.
-static NSString *DNPDescribeBranchTarget(uintptr_t target) {
+// import/branch stub. Ordinary functions (inside their image's __text) get no suffix. Memoized per
+// target for the gate-symbols section, so a target that many dumps branch to is resolved once.
+static NSString *DNPDescribeBranchTargetUncached(uintptr_t target) {
     BOOL isObjcStub = NO;
     NSString *selector = DNPObjcStubSelector(target, &isObjcStub);
     if (isObjcStub) {
-        return selector ? [NSString stringWithFormat:@"  -> objc_msgSend$%@", selector] : @"  -> (undecoded objc stub)";
+        if (selector) return [NSString stringWithFormat:@"  -> objc_msgSend$%@", selector];
+        DNPLogUndecodedObjcStub(target);
+        return @"  -> (undecoded objc stub)";
     }
     if (DNPInImageText(target)) return @"";
     DNPStubKind kind = DNPStubNone;
     uintptr_t resolved = DNPResolveStubTarget(target, &kind);
     Dl_info info;
-    if (!dladdr((const void *)target, &info)) DNPLogStubOnce(target, kind, resolved);
+    if (!DNPDladdr(target, &info)) DNPLogStubOnce(target, kind, resolved);
     if (!resolved) return @"";
     int known = DNPKnownIndexOf(resolved);
     return [NSString stringWithFormat:@"  -> %@%@", DNPSymbolize(resolved),
             known >= 0 ? [NSString stringWithFormat:@" [= %s]", DNPKnownName((DNPKnown)known)] : @""];
 }
 
-// Target of a PC-relative conditional or unconditional branch, or 0.
-static uintptr_t DNPLocalBranchTarget(uint32_t insn, uintptr_t pc) {
-    if ((insn & 0xFF000010) == 0x54000000 || (insn & 0x7E000000) == 0x34000000) {  // B.cond, CBZ/CBNZ
-        int64_t offset = (int64_t)((uint64_t)((insn >> 5) & 0x7FFFF) << 45) >> 43;
-        return pc + offset;
+static NSString *DNPDescribeBranchTarget(uintptr_t target) {
+    NSNumber *key = @(target);
+    NSString *suffix = sBranchSuffixes[key];
+    if (!suffix) {
+        suffix = DNPDescribeBranchTargetUncached(target);
+        sBranchSuffixes[key] = suffix;
     }
-    if ((insn & 0x7E000000) == 0x36000000) {  // TBZ/TBNZ
-        int64_t offset = (int64_t)((uint64_t)((insn >> 5) & 0x3FFF) << 50) >> 48;
-        return pc + offset;
-    }
-    if (DNPIsDirectBranch(insn)) return DNPBranchImm26Target(insn, pc);
-    return 0;
+    return suffix;
 }
 
 static BOOL DNPIsInterestingImmediate(uint32_t value) {
@@ -246,9 +262,10 @@ static void DNPCheckForeignCode(NSString *label, const uint32_t *code, unsigned 
         if (DNPIsDirectBranch(insn)) {
             target = DNPBranchImm26Target(insn, pc);
         } else if ((insn & 0xFF000000) == 0x58000000) {  // LDR Xt, literal
-            int64_t offset = (int64_t)((uint64_t)((insn >> 5) & 0x7FFFF) << 45) >> 43;
             uint64_t value = 0;
-            regs[DNPRt(insn)] = DNPRead(pc + offset, &value, sizeof(value)) ? DNPStrip((uintptr_t)value) : 0;
+            regs[DNPRt(insn)] = DNPRead(pc + (uintptr_t)DNPImm19Offset(insn), &value, sizeof(value))
+                                    ? DNPStrip((uintptr_t)value)
+                                    : 0;
         } else if (DNPIsAdrp(insn)) {
             regs[DNPRt(insn)] = (pc & ~(uintptr_t)0xFFF) + DNPAdrpPageOffset(insn);
         } else if (DNPIsAddX(insn) && !(insn & 0x00400000)) {
@@ -490,6 +507,7 @@ static IMP DNPFindImplementation(Class cls, SEL sel, BOOL isClassMethod) {
 unsigned DNPLogGateSymbols(void) {
     sTruncatedDumps = 0;
     sLoggedStubs = [NSMutableSet set];
+    sBranchSuffixes = [NSMutableDictionary dictionary];
     DNPLogSection(@"Candidate gate functions (static inspection, never called)");
     for (size_t i = 0; i < sizeof(kDNPGateSymbols) / sizeof(kDNPGateSymbols[0]); i++) {
         const char *name = kDNPGateSymbols[i];
@@ -531,5 +549,6 @@ unsigned DNPLogGateSymbols(void) {
     DNPLog(@"%u dump(s) truncated at %u instructions; %lu unique out-of-image branch targets logged",
            sTruncatedDumps, kDNPMaxInstructions, (unsigned long)sLoggedStubs.count);
     sLoggedStubs = nil;
+    sBranchSuffixes = nil;
     return sTruncatedDumps;
 }

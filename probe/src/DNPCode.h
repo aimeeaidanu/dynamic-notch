@@ -5,6 +5,7 @@
 // pointers, never called.
 
 #import <Foundation/Foundation.h>
+#import <dlfcn.h>
 #import <mach-o/loader.h>
 #import "DNPDecodeRules.h"
 
@@ -13,6 +14,10 @@ NS_ASSUME_NONNULL_BEGIN
 BOOL DNPRead(uintptr_t address, void *buffer, size_t length);
 /// Removes the pointer-authentication signature (user-space pointers strip identically for every key).
 uintptr_t DNPStrip(uintptr_t pointer);
+/// dladdr, memoized per address for the run (misses included). Main thread only.
+BOOL DNPDladdr(uintptr_t address, Dl_info *info);
+/// Frees the DNPDladdr memo (end of the probe run).
+void DNPDladdrCacheFree(void);
 /// "image`symbol+0xoff", "image+0xoff", or "0x... (not in any image)". The absolute form is only
 /// produced for addresses outside every image (DEVICE_TESTING.md §4.1).
 NSString *DNPSymbolize(uintptr_t address);

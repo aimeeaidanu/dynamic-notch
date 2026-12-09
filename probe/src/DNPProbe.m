@@ -15,9 +15,11 @@
 //      the call-site scan run last and stop at the first clock check past their threshold, saying so.
 //
 // The constructor and the launch observer also record dyld image counts and the connected-scene
-// count (DNPLoadOrder.h), as evidence for the DynamicPeninsula guard design. Nothing else runs there.
+// count (DNPLoadOrder.h), as evidence for the DynamicPeninsula guard design, but only while none of
+// probe.disabled, probe.done and probe.inprogress exists. Nothing else runs there.
 
 #import "DNPBudget.h"
+#import "DNPCode.h"
 #import "DNPEnvironment.h"
 #import "DNPLiveState.h"
 #import "DNPLoadOrder.h"
@@ -26,6 +28,7 @@
 #import "DNPScan.h"
 #import "DNPSymbols.h"
 #import <UIKit/UIKit.h>
+#import <sys/stat.h>
 
 static NSString *const kDNPSentinelName = @"probe.inprogress";
 static NSString *const kDNPDisableName = @"probe.disabled";
@@ -33,6 +36,19 @@ static NSString *const kDNPDoneName = @"probe.done";
 static const int64_t kDNPDelaySeconds = 5;
 
 static id sLaunchObserver;
+
+// YES if probe.disabled, probe.done or probe.inprogress exists. The constructor and launch-time
+// recording run only when this is NO, so the kill switch, the one-shot marker and the crash sentinel
+// also cover them (stat only; nothing is created).
+static BOOL DNPAnyMarkerPresent(void) {
+    NSString *dir = DNPLogDirectory();
+    for (NSString *name in @[ kDNPDisableName, kDNPDoneName, kDNPSentinelName ]) {
+        struct stat st;
+        const char *path = [dir stringByAppendingPathComponent:name].fileSystemRepresentation;
+        if (!path || stat(path, &st) == 0) return YES;  // an unrepresentable path counts as present
+    }
+    return NO;
+}
 
 // Runs one section and records its monotonic duration, so main-thread cost is visible in the report.
 static void DNPTimed(NSString *name, void (^section)(void)) {
@@ -74,7 +90,7 @@ static void DNPRunProbeOnce(void) {
     }
 
     __block BOOL apertureWindow = NO, scanComplete = NO;
-    __block unsigned truncatedDumps = 0;
+    __block unsigned truncatedDumps = 0, sitesDropped = 0;
     BOOL completed = NO;
     DNPLogStatus(@"DynamicNotchProbe 0.0.3 read-only run at %@", NSDate.date);
     DNPBudgetStart();
@@ -87,7 +103,7 @@ static void DNPRunProbeOnce(void) {
         DNPTimed(@"live state", ^{ apertureWindow = DNPLogLiveState(); });
         DNPTimed(@"load order", ^{ DNPLogLoadOrder(); });
         DNPTimed(@"feature flag files", ^{ DNPLogFeatureFlagFiles(); });
-        DNPTimed(@"call-site scan", ^{ scanComplete = DNPLogCallSiteScan(); });
+        DNPTimed(@"call-site scan", ^{ scanComplete = DNPLogCallSiteScan(&sitesDropped); });
         completed = YES;
     } @catch (NSException *exception) {
         // Remaining sections are skipped. The sentinel stays, so the probe will not run again.
@@ -97,10 +113,11 @@ static void DNPRunProbeOnce(void) {
 
     DNPLogSection(@"Summary");
     // Total main-thread time of all sections (monotonic; excluding the report write that follows).
-    // scanComplete=0 or truncatedDumps>0 mean incomplete evidence, not a failed run.
-    DNPLogStatus(@"completed=%d systemApertureWindowPresent=%d sectionsMs=%.0f scanComplete=%d truncatedDumps=%u "
-                 @"reportTruncated=%d",
-                 completed, apertureWindow, DNPBudgetElapsedMs(), scanComplete, truncatedDumps, DNPLogWasTruncated());
+    // scanComplete=0, sitesDropped>0 or truncatedDumps>0 mean incomplete evidence, not a failed run.
+    DNPLogStatus(@"completed=%d systemApertureWindowPresent=%d sectionsMs=%.0f scanComplete=%d sitesDropped=%u "
+                 @"truncatedDumps=%u reportTruncated=%d",
+                 completed, apertureWindow, DNPBudgetElapsedMs(), scanComplete, sitesDropped, truncatedDumps,
+                 DNPLogWasTruncated());
     DNPLog(@"No state was modified. Collect %@/probe-report.txt for analysis.", dir);
     BOOL written = DNPLogWriteReport();
 
@@ -122,6 +139,7 @@ static void DNPRunProbeOnce(void) {
 static void DNPRunProbe(void) {
     DNPRunProbeOnce();
     DNPLogDiscard();
+    DNPDladdrCacheFree();
 }
 
 static void DNPScheduleProbe(void) {
@@ -138,7 +156,9 @@ __attribute__((constructor)) static void DNPProbeInit(void) {
             NSLog(@"[DynamicNotchProbe] inactive: %@", reason);
             return;
         }
-        DNPRecordConstructorState();
+        // Load-order evidence is recorded only on a launch where the probe would run.
+        BOOL record = !DNPAnyMarkerPresent();
+        if (record) DNPRecordConstructorState();
         sLaunchObserver = [NSNotificationCenter.defaultCenter
             addObserverForName:UIApplicationDidFinishLaunchingNotification
                         object:nil
@@ -146,7 +166,7 @@ __attribute__((constructor)) static void DNPProbeInit(void) {
                     usingBlock:^(__unused NSNotification *note) {
                         [NSNotificationCenter.defaultCenter removeObserver:sLaunchObserver];
                         sLaunchObserver = nil;
-                        DNPRecordLaunchState();
+                        if (record && !DNPAnyMarkerPresent()) DNPRecordLaunchState();
                         DNPScheduleProbe();
                     }];
     }

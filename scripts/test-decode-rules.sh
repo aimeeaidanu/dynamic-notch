@@ -17,10 +17,32 @@ cat > "$work/harness.c" <<'HARNESS'
 //   track: annotations as "ref@i load@i ..." (indexed from 0), or "-".
 //   stub:  DNPDecodeStub result as "slot:+0xN", "direct:+0xN" or "hop:+0xN" (N relative to pc), or "-".
 //   objc:  DNPDecodeObjcStub result as "selref:+0xN" or "selstr:+0xN", or "-".
+//   insn:  predicates matching the first word: "cmp#N", "movz#N", "cmn1", "ret", "local:+0xN", or "-".
+// Offsets relative to pc are signed ("+0xN" or "-0xN").
 static const char *const kNotes[] = { "-", "ref", "load", "store", "loadb", "storeb", "loads", "loadd" };
+static void print_offset(const char *kind, uintptr_t value, uintptr_t pc) {
+    if (value >= pc) printf("%s:+0x%lx", kind, (unsigned long)(value - pc));
+    else printf("%s:-0x%lx", kind, (unsigned long)(pc - value));
+}
 int main(int argc, char **argv) {
     const uintptr_t pc = 0x100000000;
     if (argc < 2) return 2;
+    if (strcmp(argv[1], "insn") == 0) {
+        if (argc < 3) return 2;
+        uint32_t insn = (uint32_t)strtoul(argv[2], NULL, 16), imm = 0;
+        int printed = 0;
+        if (DNPIsCmpImmediate(insn, &imm)) printf("%scmp#%u", printed++ ? " " : "", imm);
+        if (DNPIsMovzUnshifted(insn, &imm)) printf("%smovz#%u", printed++ ? " " : "", imm);
+        if (DNPIsCmnOne(insn, DNPRn(insn))) printf("%scmn1", printed++ ? " " : "");
+        if (DNPIsRet(insn)) printf("%sret", printed++ ? " " : "");
+        uintptr_t local = DNPLocalBranchTarget(insn, pc);
+        if (local) {
+            if (printed++) printf(" ");
+            print_offset("local", local, pc);
+        }
+        printf("%s\n", printed ? "" : "-");
+        return 0;
+    }
     if (strcmp(argv[1], "track") == 0) {
         uintptr_t regs[32] = {0};
         int printed = 0;
@@ -47,7 +69,10 @@ int main(int argc, char **argv) {
         return 2;
     }
     if (strcmp(kind, "-") == 0) printf("-\n");
-    else printf("%s:+0x%lx\n", kind, (unsigned long)(value - pc));
+    else {
+        print_offset(kind, value, pc);
+        printf("\n");
+    }
     return 0;
 }
 HARNESS
@@ -72,6 +97,7 @@ run() {
 check() { run track "$@"; }
 check_stub() { run stub "$@"; }
 check_objc() { run objc "$@"; }
+check_insn() { run insn "$@"; }
 
 P='adrp x0, 0x3000'  # page 3 pages after the first instruction
 # Baseline: the tracker still annotates ADRP+ADD and ADRP+ADD+LDR, and keeps unrelated registers.
@@ -141,6 +167,27 @@ check_objc "selref braa form"   "selref:+0x3018" 'adrp x1, 0x3000' 'ldr x1, [x1,
 check_objc "selstr form"        "selstr:+0x3040" 'adrp x1, 0x3000' 'add x1, x1, #0x40' 'b #0x100'
 check_objc "not x1"             "-"              'adrp x2, 0x3000' 'ldr x1, [x2, #8]' 'br x16'
 check_objc "no branch"          "-"              'adrp x1, 0x3000' 'ldr x1, [x1, #8]' 'nop' 'nop' 'nop' 'nop' 'nop' 'nop'
+
+# Single-instruction predicates (artwork-subtype immediates, dispatch_once test, function ends, local
+# branch targets with negative offsets).
+check_insn "cmp x8 #2556"         "cmp#2556"     'cmp x8, #2556'
+check_insn "cmp w0 #2532"         "cmp#2532"     'cmp w0, #2532'
+check_insn "cmp shifted"          "cmp#4096"     'cmp x0, #1, lsl #12'
+check_insn "cmn is not cmp"       "-"            'cmn w0, #12'
+check_insn "mov #2796"            "movz#2796"    'mov w8, #2796'
+check_insn "movz shifted"         "-"            'movz w0, #1, lsl #16'
+check_insn "cmn x8 #1"            "cmn1"         'cmn x8, #1'
+check_insn "cmn x8 #2"            "-"            'cmn x8, #2'
+check_insn "ret"                  "ret"          'ret'
+check_insn "ret x1"               "ret"          'ret x1'
+check_insn "retab"                "ret"          'retab'
+check_insn "b backwards"          "local:-0x24"  'b #-0x24'
+check_insn "cbz backwards"        "local:-0x10"  'cbz x0, #-0x10'
+check_insn "b.ne backwards"       "local:-0x8"   'b.ne #-0x8'
+check_insn "tbnz backwards"       "local:-0x20"  'tbnz w0, #3, #-0x20'
+check_insn "cbnz forwards"        "local:+0x40"  'cbnz w1, #0x40'
+check_insn "bl is not local"      "-"            'bl #0x40'
+check_stub "ldr literal backwards" "slot:-0x8"   'ldr x16, #-8' 'br x16'
 
 echo "== $pass ok, $fail bad"
 [ "$fail" -eq 0 ]

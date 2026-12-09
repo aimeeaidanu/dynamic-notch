@@ -229,6 +229,11 @@ void DNPLogFeatureFlagFiles(void) {
             }
             DNPLogDetail(@"[flags]    %@", entry);
             if ([entry.lowercaseString containsString:@"springboard"]) {
+                if (DNPBudgetPast(DNPOptionalStopMs)) {
+                    DNPLog(@"[flags] stopped: time budget (%.0f ms elapsed); remaining files not read",
+                           DNPBudgetElapsedMs());
+                    return;
+                }
                 DNPLogFlagFile([dir stringByAppendingPathComponent:entry]);
             }
         }

@@ -153,8 +153,8 @@ No upstream code is reused in this repository.
 - HYPOTHESIS: faking the subtype only inside SpringBoard falls back to screen type D53
   (390 × 844) because no exact 390 × 844 + 2556 entry exists. The exclusion area then stays the real
   notch, so apps keep their normal notch status bar. That is the desired behaviour. `UISDisplayContext.artworkSubtype`
-  may still publish 2556 to apps. **Run 1 (§6.4)** has the stock `UIScreen` values. The effect after a
-  hook is an M1 check.
+  may still publish 2556 to apps. **Run 1 (§6.4)** has the run-1 `UIScreen` values (with
+  DynamicPeninsula; `_artworkSubtype = 0` stays open until run 2). The effect after a hook is an M1 check.
 
 ## 5. Dopamine, ElleKit and packaging
 
@@ -214,7 +214,7 @@ No finding here counts as a hook fingerprint. Fingerprints need the clean run (�
 
 | Function | 16.4.1 behavior | Cached | Level |
 | --- | --- | --- | --- |
-| `SBSEnableJindo` (SBS) | Loads `x0 = "SpringBoard"`, `x1 = "Jindo"` and tail-branches to import stub `0x1c5649b00` | no | L2: the stub is assumed to be `os_feature_enabled_impl` (two domain/feature C strings, no other arguments) |
+| `SBSEnableJindo` (SBS) | Loads `x0 = "SpringBoard"`, `x1 = "Jindo"` and tail-branches to import stub `0x1c5649b00` | no | L2: the stub is assumed to be `_os_feature_enabled_impl` (two domain/feature C strings, no other arguments) |
 | `SBSIsSystemApertureAvailable` (SBS) | `dispatch_once`, then `ldrb` of a cached byte | **yes** | L2 (read) |
 | its once-block | `if (stub_1c5649b00("SpringBoard","Jindo")) { t = MGCopy…(CFSTR("oPeik/9e8lQWMszEjbPzng"), 0); if (t) { v = stub(t, CFSTR("ArtworkDeviceSubType")); if (v) sub = (int)[v …]; } byte = (sub == 2556 \|\| sub == 2796); }`. `sub` is a 64-bit static (`str x8, [x21, #0x58]` at +0x6c, reloaded at +0x7c; page from `adrp x21` at +0x3c). The lookup is a two-argument C call (`x0 = t`, `x1` = the CFString), probably `CFDictionaryGetValue` | n/a | L2 (read) |
 | `SBUIIsSystemApertureEnabled` (SBUI) | Outside SpringBoard (`mainBundle.bundleIdentifier` is not `com.apple.springboard`): tail-calls stub A. In SpringBoard: `sub = stub B(); if (sub == 2796 \|\| sub == 2556) tail-call stub C; else return 0` | **no** | L2 (read); stubs A, B and C are unresolved |
@@ -235,9 +235,19 @@ No finding here counts as a hook fingerprint. Fingerprints need the clean run (�
   predicates had also run. They print the same value as the done `SBFEffectiveArtworkSubtype`
   predicate. The code compares it with −1 (`cmn x8, #1`), and `DNPDescribeLoadedValue`
   mis-symbolizes it as ``systemhook.dylib`gJBServerCustomPort+…``.
-  - The probe did not read the cached `SBSIsSystemApertureAvailable` result byte or the `sub` static.
-  - It lost track of `x21` at the intervening `bl`, because `DNPDecode` clears every tracked page
-    on a call, including the callee-saved registers.
+  - The probe did not read the cached `SBSIsSystemApertureAvailable` result byte or the `sub` static,
+    for two separate reasons:
+    - The byte (`adrp` at +0x1c, `ldrb` at +0x20, with no call in between) was missed because
+      0.0.2's `DNPTrackInstruction` annotates only 64-bit `LDR Xt`, not `LDRB`/`STRB` or `STR`.
+    - The `sub` static was missed because `DNPDecode` clears every tracked page on a `bl`, including
+      the callee-saved `x21`.
+- HYPOTHESIS (strong; L2 read): inside SpringBoard, `SBSIsSystemApertureAvailable()` is **NO**.
+  - If the flag call returns 0, the block stores nothing and the byte stays 0.
+  - If it returns non-zero, `sub` is the MobileGestalt subtype. The same `ArtworkTraits` lookup in
+    the SBF block cached 2532 (L4), so the byte is again 0.
+  - Item 3 of §6.7 reads the byte directly.
+  - §6.8 does not change this gate. Whether native element plumbing depends on it is an M1b risk
+    (§6.8).
 - **CONFIRMED (L4)**: the `SBFEffectiveDisplayCornerRadius` predicate was 0. Nothing had called it yet.
   The cached `SBHScreenTypeForCurrentDevice` value was **17**.
 - HYPOTHESIS (strong): the `[HOOKED?]` flag on `SBEnableJindo` is a **false positive**.
@@ -246,7 +256,7 @@ No finding here counts as a hook fingerprint. Fingerprints need the clean run (�
   - SpringBoard's ordinary, unflagged calls also go there, including the most heavily used
     runtime-helper stubs (by call count).
   - That range is the dyld shared cache's stub area, which `dladdr` attributes to no image.
-  - The branch reach also fits a stub. `b` encodes +0x6629ddc (about 102 MiB), which stays inside
+  - The branch reach also fits a stub. `b` encodes +0x66299dc (about 102 MiB), which stays inside
     the shared region. A hooking library's trampoline is mapped outside the cache. ElleKit would reach
     it with a multi-instruction far-branch patch, not a single in-cache `b`.
   - The simplest reading is `SBEnableJindo() { return SBSEnableJindo(); }` as a tail call through an
@@ -262,7 +272,11 @@ No finding here counts as a hook fingerprint. Fingerprints need the clean run (�
 - **CONFIRMED (L4, probe behavior)**: probe 0.0.2's `DNPResolveStub` already decodes the
   `ADRP+LDR+BR*` and `ADRP+ADD+LDR+BR*` stub shapes.
   - It resolved the in-image `__auth_stubs` (for example every `dispatch_once` stub).
-  - It returned nothing for every shared-cache target above, so those stubs use another shape.
+  - It returned nothing for every shared-cache target above.
+- HYPOTHESIS: those shared-cache stubs use a different shape. `DNPResolveStub` also returns nothing
+  when a read fails or a pointer slot is zero. Item 1's raw-word logging settles which case applies.
+  The `0x1c56…`/`0x201f7…` ranges lying inside the shared cache is likewise an assumption until item 1
+  checks them against `_dyld_get_shared_cache_range()`.
 
 ### 6.3 Gate consumers in SpringBoard
 
@@ -277,9 +291,15 @@ compare its result with 2556/2796. None of them carries `[FOREIGN]` or `[HOOKED?
 | `-[SBSystemApertureStatusBarPillElementProvider init]` (`@16@0:8`) | `if (!SBEnableJindo() \|\| (S() != 2556 && S() != 2796))` → `NSAssertionHandler` with "Nope. You cannot do this without this feature being enabled and being on a Jindo device." | L2 (read) |
 | `+[UISDisplayContext sb_embeddedDisplayDefaultContext]` (`@16@0:8`) | +0xa4: passes `S()` straight to a setter on the mutable display context (selector unresolved; probably `setArtworkSubtype:`). | L2 |
 
-- **CONFIRMED (L2 read, with DynamicPeninsula)**: on 16.4.1 the native aperture controller,
-  its window and its window scene are each gated **only** by stub S being 2556 or 2796. None of
-  them calls `SBEnableJindo` or `SBSIsSystemApertureAvailable` directly.
+- **CONFIRMED (L2 read, with DynamicPeninsula)**: on 16.4.1 the only gate-function test in the
+  dumped bodies of the native aperture controller's init, its window creator and its window-scene
+  creator is stub S being 2556 or 2796.
+  - None of them calls `SBEnableJindo` or `SBSIsSystemApertureAvailable` directly.
+  - Most of their other callees are unresolved stubs.
+  - The window creator also branches on other state:
+    - on the `_auxillarySuperHighLevelWindow` ivar (`ldr [x19, #0x8]`, then `cbnz` to +0x2ac at
+      +0x44), so the curtain-window state changes its path;
+    - on `cbz x22` to +0x2e8 at +0x160.
 - **CONFIRMED (L2 read, with DynamicPeninsula)**: the status-bar pill provider needs **both**
   `SBEnableJindo()` and stub S. If either is false it raises an assertion, which would take down
   SpringBoard. Any enabler that makes its caller construct it must make both true.
@@ -358,8 +378,9 @@ compare its result with 2556/2796. None of them carries `[FOREIGN]` or `[HOOKED?
     swizzles of other selectors (the manifest does not check IMP owners) and C-level hooks on
     imports such as `MGCopyAnswer`.
   - **CONFIRMED (offline disassembly of the dumped words)**: a manual check covered the first six
-    instructions of all 29 dumped functions. They contain no MOVZ/MOVK, ADR, BR/BRAA*, BLR or
-    LDRAA, apart from `SBEnableJindo`'s single `b`.
+    instructions of all 29 dumped functions. They contain no MOVZ/MOVK+BR, ADR+BR, BR/BRAA*, BLR or
+    LDRAA sequence, apart from `SBEnableJindo`'s single `b`. One block sets up an argument with
+    `movz x1, #0`, which no branch follows.
 - Conclusion: **no evidence that DynamicPeninsula touches the native gates or the aperture
   classes, but interference is not excluded.**
   - The cached subtype 2532 and the missing aperture window both fit a tweak that draws its own UI.
@@ -389,19 +410,43 @@ Run 2 is needed. The reasons:
 Proposed probe 0.0.3. It stays read-only, with no new calls into gate code. Items 1–8 are all
 mandatory, because M1b depends on each of them.
 
+**Budget.** The whole report must stay inside the 250 ms `sectionsMs` policy
+(DEVICE_TESTING.md §8.2). Run 1 used 96 ms. Every new section checks the clock. Item 7 runs last and
+stops at a total of 200 ms, printing `truncated`. Its captured sites are already logged by then.
+
+**Output policy.** As in DEVICE_TESTING.md §4.1, nothing prints absolute addresses of code inside
+an image.
+- Stub matches print the matched symbol name, such as `-> SpringBoardFoundation`SBFEffectiveArtworkSubtype`.
+- Sites print `image`+offset.
+- Raw words of out-of-image stubs are allowed, because the policy already exempts code outside
+  every image.
+
 1. **Stub resolution (extend, not add).** 0.0.2's `DNPResolveStub` already handles the GOT shapes
    and failed on shared-cache stubs (§6.2). 0.0.3 adds the following:
-   - For every out-of-image branch target, check that the memory is readable, then log its first
-     four raw words once per unique target. The shape can then always be decoded on the Mac.
+   - For every out-of-image branch target in the dumped functions, check that the memory is
+     readable, then log its first four raw words once per unique target. The shape can then always
+     be decoded on the Mac.
+   - Report whether each target lies inside `_dyld_get_shared_cache_range()` (a read-only query).
    - Decode further shapes: ADRP+ADD+BR/BRAA* with no LDR (the target comes from the immediates),
      one hop through a `b` imm26, and LDR (literal)+BR.
-   - Print the `dlsym` addresses of `SBFEffectiveArtworkSubtype`, `SBSEnableJindo`,
-     `SBSIsSystemApertureAvailable`, `SBUIIsSystemApertureEnabled` and `os_feature_enabled_impl`.
-     Lookups only, no calls. Any resolved stub can then be matched by address.
+   - Look up `SBFEffectiveArtworkSubtype`, `SBSEnableJindo`, `SBSIsSystemApertureAvailable`,
+     `SBUIIsSystemApertureEnabled` and `_os_feature_enabled_impl` with `dlsym`. The Mach-O symbol is
+     `__os_feature_enabled_impl`, so the `dlsym` name keeps one leading underscore. These are
+     lookups only, with no calls.
+   - Compare each resolved target with these pointers in process and print the matching name.
+   - **`__objc_stubs` selectors.** An in-image `bl` into SpringBoard's `__TEXT,__objc_stubs` is an
+     `objc_msgSend$<sel>` stub. Read up to eight words. If they start with `ADRP x1` plus `LDR x1`
+     (or `ADD x1`) and reach a branch, read the selector reference and its C string, and print
+     `-> objc_msgSend$<sel>`.
+     - Otherwise log the words once.
+     - This names the window creator's three `self` calls at +0x1a8…+0x1bc, the
+       `-minimumSensorRegionFrame` callee at +0xe8 and every message in the new dumps.
    - Feed resolved targets into the `[HOOKED?]` check. A target that resolves into an Apple image no
      longer counts.
 2. **FP constants.** Annotate `LDR Dt/St` (unsigned immediate) after ADRP with the loaded value as a
    double or float. Today `DNPIsLdrX` matches only 64-bit integer loads.
+   - This also prints the float that `-createHighLevelWindowSceneWithDisplayConfiguration:` passes to
+     scene creation (`ldr s0, [x8, #0xac0]` at +0x54), which is probably the aperture scene level.
 3. **Cached gate values and the live flag.**
    - Keep tracked ADRP pages in the callee-saved registers x19–x28 across `bl` (AAPCS64). Only
      x0–x18 and x30 are clobbered. Update `scripts/test-decode-rules.sh` to cover this.
@@ -414,7 +459,7 @@ mandatory, because M1b depends on each of them.
    - Print −1 as `#-1 (once: done)` instead of symbolizing it.
 4. **Feature-flag files (secondary).** Read `/System/Library/FeatureFlags/Domain/SpringBoard.plist`.
    List `/var/preferences/FeatureFlags/` (and its `Domain/`, if present) and print any
-   `SpringBoard`/`Jindo` entries. File reads only, and do not call `os_feature_enabled_impl`. These
+   `SpringBoard`/`Jindo` entries. File reads only, and do not call `_os_feature_enabled_impl`. These
    files only corroborate item 3, because flag precedence is not modeled.
 5. **Creator and pill-provider path.**
    - Dump `-[SpringBoard systemApertureControllerForMainDisplay]` and
@@ -422,27 +467,46 @@ mandatory, because M1b depends on each of them.
    - Dump the three `-[SBSystemApertureController _configure…IfNecessary]` methods,
      `-createSuperHighLevelCurtainWindowSceneWithDisplayConfiguration:` and
      `-createSuperHighLevelCurtainWithWindowScene:`.
-   - Print the in-image stub that each zero-argument `self` call in the window creator goes to, so
-     the +0x1a8…+0x1bc calls can be named.
    - Raise the instruction cap from 160 to 512, so the window creator and
      `_configureForConnectingWindowScene:` are not truncated. The per-dump stack buffer grows to
      2 KiB.
-6. **Layout methods.** Dump `-minimumScreenEdgeInsets`, `-_inertSize` and the remaining
-   `-minimumSensorRegionFrame` callees, so the inset change in §6.8 touches only the top edge.
-7. **Call-site scan (bounded).**
-   - Read SpringBoard's `__TEXT,__text` (bounds from its Mach-O header) in 64 KiB chunks, with a
-     wall-clock cutoff. Stop when the section reaches 120 ms and print `truncated`.
-   - Record every `b` and `bl` to stub S, to `SBEnableJindo`, and to SpringBoard's stubs for
-     `SBUIIsSystemApertureEnabled` and `SBSIsSystemApertureAvailable` (once item 1 identifies them).
-   - Record every ADRP+LDR of the classrefs for `SBSystemApertureStatusBarPillElementProvider` and
-     `SBSystemApertureController`.
-   - Name each site from an IMP table of every loaded class whose IMPs fall inside SpringBoard's
-     `__text`. This includes categories on foreign classes such as `UISDisplayContext`.
-   - Print the site's offset from the nearest preceding IMP. A site with no IMP within a few KiB
-     prints `(unattributed)`, since it may be a C function or a block.
+6. **Layout methods.** Dump `-[SBUISystemApertureLayoutMetrics minimumScreenEdgeInsets]` and
+   `-_inertSize`. Item 1's selector decoding names the remaining `-minimumSensorRegionFrame`
+   callees. This lets the inset change in §6.8 touch only the top edge.
+7. **Call-site scan (bounded, runs last).**
+   - Read SpringBoard's `__TEXT,__text` (bounds from its Mach-O header) in 64 KiB chunks, within the
+     budget above.
+   - **Branches.** For every `b`/`bl` whose target lies outside `__text`, resolve each unique target
+     once with item 1's resolver.
+     - Memoize the result, and compare pointers with no `dladdr` in the loop.
+     - Record sites whose target is `SBFEffectiveArtworkSubtype`, `SBSEnableJindo`,
+       `SBSIsSystemApertureAvailable` or `SBUIIsSystemApertureEnabled`, plus stub S.
+     - Also record in-image `b`/`bl` to `SBEnableJindo`.
+     - Item 1 sees only the dumped functions, so this is how SpringBoard's stubs for the SBS/SBUI
+       predicates are found at all.
+   - **Classrefs.** Find the `__objc_classrefs` slots for `SBSystemApertureStatusBarPillElementProvider`,
+     `SBSystemApertureController` and `SBActivitySystemApertureElementObserver`.
+     - Scan SpringBoard's `__objc_classrefs` section and compare each PAC-stripped pointer with the
+       class. All three classes are already looked up by the manifest.
+     - Run 1's slots came from `[super init]` and are superrefs, not classrefs.
+     - Record every ADRP+LDR of those slots, tracking ADRP pages per register inside each chunk.
+   - **Names.** Build the IMP table only from classes that are already looked up or are cheap to
+     look up. Do not call `objc_copyClassList`/`objc_getClassList`, which realize every class in the
+     process.
+     - Use SpringBoard classes from `objc_copyClassNamesForImage` whose names contain
+       `SystemAperture`, `Jindo`, `StatusBarPill`, `RecordingIndicator`, `Activity` or `Curtain`.
+     - Add the fixed foreign classes that carry SpringBoard categories (`UISDisplayContext`,
+       `UISDisplaySingleRectShape`) and the manifest classes.
+     - Index instance and class methods (the metaclass), and keep only IMPs inside SpringBoard's
+       `__text`. Check the clock inside the class loop.
+     - Realizing these few dozen classes is the same kind of runtime lookup the manifest already
+       does.
+   - Print the site's offset from the nearest preceding IMP in the table. A site with no IMP within
+     a few KiB prints `(unattributed)`, with its `SpringBoard`+offset, since it may be a C function, a
+     block or a class outside the table.
    - Print the words around each site for later fingerprinting.
-   - If time remains, scan SpringBoardUIServices the same way for direct callers of
-     `SBFEffectiveArtworkSubtype`.
+   - If time remains, scan SpringBoardUIServices the same way. It calls `SBFEffectiveArtworkSubtype`
+     through its own stubs, and `SBUIIsSystemApertureEnabled` directly.
 8. **Image list.** Tag `DynamicPenUIKit.dylib` as `[RELEVANT]` too.
 
 Run 2 itself follows DEVICE_TESTING.md §7 option B, with one correction found in run 1:
@@ -460,15 +524,18 @@ hook targets need L3 identities and clean fingerprints, and the pill-provider pa
   place before SpringBoard's first call.
 - **Guard layer.** As in ROADMAP M1b:
   - Exact target, kill switch, crash counter.
-  - Refuse to run alongside DynamicPeninsula.
+  - Stay inert alongside DynamicPeninsula.
     - A `%ctor` image check alone cannot do this. Injection loads tweaks in name order, so
       `DynamicNotch…` loads before `DynamicPen…`. Run 1's image list shows this order:
       `DynamicNotchProbe.dylib` comes directly before both DynamicPeninsula images.
-    - Instead, the hooks consult an `inert` flag. A `_dyld_register_func_for_add_image` callback
-      sets it if either DynamicPeninsula image loads. That happens before SpringBoard's first gate
-      call.
-    - The guard also checks whether DynamicPeninsula's files are present in the injection directory.
-    - Both checks are to be verified in M1b.
+    - Instead, every replacement first reads an `inert` flag and, if it is set, passes straight
+      through to the original.
+    - A `_dyld_register_func_for_add_image` callback sets the flag if either DynamicPeninsula image
+      loads. That happens before SpringBoard's first gate call.
+    - DynamicPeninsula's files staying in the injection directory is **not** a refusal reason. A
+      Choicy exclusion leaves them on disk, and AGENTS.md rule 2 forbids removing them. At most it
+      is logged.
+    - Both behaviors are to be verified in M1b.
   - Run-2 prologue fingerprints for every hooked function, plus the instruction words around each
     scoped call site (the `bl` followed by `cmp #2796`/`#2556`).
   - On any mismatch, install nothing and log once.
@@ -485,23 +552,33 @@ hook targets need L3 identities and clean fingerprints, and the pill-provider pa
     caller's return address.
     - If another hook chains in front, no address matches, and every caller gets 2532 (stock
       behavior, no island).
-    - The pill-provider rule below prevents a partial match from asserting.
+    - The precondition below prevents a partial match from asserting.
   - Home-screen layout, screen type 17, CoverSheet, the Face ID glyph and the `UISDisplayContext`
     published to apps therefore stay on stock notch behavior.
   - A global subtype override (the 16.5 injector's approach) is the fallback only. It would move
     SpringBoard-wide layout to a 2556 device on a 2532 screen.
 - **`SBUIIsSystemApertureEnabled` limitation.**
   - Inside SpringBoard it calls stub B itself, so that call returns into SBUI (+0x54), not into
-    SpringBoard. The scoped hook therefore keeps `SBUIIsSystemApertureEnabled` false in SpringBoard.
+    SpringBoard.
+  - **If** stub B is `SBFEffectiveArtworkSubtype` (unresolved, §6.2), the scoped hook keeps
+    `SBUIIsSystemApertureEnabled` false in SpringBoard.
   - If aperture code needs it true, its callers need their own evidence-backed handling. They are
     not covered by this design.
 - **Pill provider.** Its init asserts unless `SBEnableJindo()` and stub S both pass (§6.3). It may
   be reached from the window creator's flow (§6.3 hypothesis). M1b does not start until run 2 shows
   the chain.
-  - If it runs, scope its stub S call site in. `SBEnableJindo()` must then be true at the same time.
-  - If the flag is off, hook `SBSEnableJindo` (20 bytes), but only if run 2 resolves
-    `SBEnableJindo`'s branch to `SBSEnableJindo`. If the branch goes elsewhere (for example straight
-    to the feature-flag function), this plan changes.
+  - **Precondition (runtime).** No stub S site is enabled unless `SBEnableJindo()` will be true for
+    the pill provider. Either `%ctor` sees the flag on (`SBEnableJindo()` is a side-effect-free
+    feature-flag read), or the scoped `SBSEnableJindo` hook below is installed. Otherwise the tweak
+    stays inert and logs once.
+  - If it runs, scope its stub S call site in.
+  - If the flag is off, hook `SBSEnableJindo` (20 bytes), scoped by return address too, so the flag
+    flips only for the pill provider.
+    - `SBEnableJindo` and the stub are tail branches, so `x30` should be the pill init's return
+      address (+0x24, after the `bl SBEnableJindo` at +0x20). Every other SpringBoard, SBF, SBUI or
+      SBH caller keeps the real flag.
+    - This needs run 2 to resolve `SBEnableJindo`'s branch to `SBSEnableJindo`. If the branch goes
+      elsewhere (for example straight to the feature-flag function), this plan changes.
   - Never inline-patch `SBEnableJindo` itself. Its body is a single 4-byte branch (inferred), so a
     trampoline would overwrite the next function.
 - **Geometry layer.** ObjC method hooks with `MSHookMessageEx`, never inline patches.
@@ -518,9 +595,18 @@ hook targets need L3 identities and clean fingerprints, and the pill-provider pa
   - Other aperture code may consult stub S or `SBUIIsSystemApertureEnabled` later. The run-2
     call-site list (§6.7, item 7) and the supervised M1b test find these. Each new call site needs
     evidence before it is added.
+  - `SBSIsSystemApertureAvailable` stays NO in SpringBoard (§6.2).
+    - If native element plumbing depends on it, M1b shows an island without Live Activities.
+      Creating `_activitySystemApertureElementObserver` is one candidate; run 1 shows it nil.
+    - Item 7's classref xref for `SBActivitySystemApertureElementObserver` shows which code creates
+      it and under which test.
+    - Changing this gate needs its own evidence. Its once-block reads MobileGestalt directly, so
+      the stub S hook cannot scope it.
   - Privacy indicators (AGENTS.md hard rule 4). Run 1 shows `SBRecordingIndicatorWindow` at window
     level 1125. The aperture window is created in its own high-level scene (§6.3), and its level
     relative to 1125 is unknown.
+    - Item 2 prints the scene-level float at +0x54. A scene level is not directly comparable with
+      a window level inside the main scene, though.
     - An expanded island could cover the camera/mic dots, even though `SBRecordingIndicatorManager`
       stays on 2532.
     - The supervised M1b test must check the dots with an expanded island. If they are covered,

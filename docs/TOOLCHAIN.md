@@ -60,7 +60,7 @@ warning from Theos's default flags: `ld: warning: -multiply_defined is obsolete`
 
 | Check | Result |
 |---|---|
-| Package | `com.aimeeaidanu.dynamicnotch.probe_0.0.2_iphoneos-arm64.deb`. Its digest changes with every rebuild (tar mtimes), so the PR description records the **payload digests** instead (see Reproducibility below) |
+| Package | `com.aimeeaidanu.dynamicnotch.probe_0.0.2_iphoneos-arm64.deb`. Its digest changes with every rebuild (tar mtimes), so it identifies one file only. The PR description records the **payload digests** for matching builds to the commit (see Reproducibility below), plus the `.deb` digest of the one file handed over for installation (DEVICE_TESTING.md §2) |
 | `Architecture` | `iphoneos-arm64` (rootless); payload listing (via `tar -tf`) is non-empty and entirely under `/var/jb` |
 | `Depends` | `mobilesubstrate, firmware (>= 16.4), firmware (<< 16.5)` |
 | Payload | `/var/jb/Library/MobileSubstrate/DynamicLibraries/DynamicNotchProbe.{dylib,plist}` only. No maintainer scripts |
@@ -81,7 +81,8 @@ and runs them through `probe/src/DNPDecodeRules.h`, the exact header the probe c
 which instructions produce `ref`/`load` annotations: calls (BL, BLR, BLRAA/AB/AAZ/ABZ) clobber the
 tracked registers, writeback forms (pre/post-index LDR/STR/LDP/STP/LDRAA, SIMD post-index) clobber
 the base, and paired forms (LDP/LDNP/LDPSW Rt2, LDXP/LDAXP Rt2, STXR status, CAS/CASP Rs and Rs+1)
-clobber the second register. It needs no device and nothing beyond the CLT.
+clobber the second register, and the hint-space PAC forms (PACIA1716 etc. write x17; PACIASP, PACIAZ,
+XPACLRI etc. write x30) clobber their implicit register. It needs no device and nothing beyond the CLT.
 
 ## Reproducibility
 

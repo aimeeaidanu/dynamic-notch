@@ -3,7 +3,7 @@
 Each milestone ends at a review gate. Nothing that changes behavior ships until the
 gate before it is passed.
 
-## M0: feasibility and probe (this PR)
+## M0: feasibility and probe (merged)
 
 - Toolchain, research, architecture decision (option C in [ARCHITECTURE.md](ARCHITECTURE.md)).
 - Read-only SpringBoard probe; package builds and verifies locally.

@@ -27,6 +27,12 @@ static inline void DNPForgetWrittenRegisters(uint32_t insn, uintptr_t regs[32]) 
         memset(regs, 0, 32 * sizeof(regs[0]));
         return;
     }
+    if ((insn & 0xFFFFF01F) == 0xD503201F) {  // HINT space: only the PAC/AUT forms write a register
+        uint32_t crm = (insn >> 8) & 0xF;
+        if (crm == 1) regs[17] = 0;                                   // PACIA1716/PACIB1716/AUTIA1716/AUTIB1716
+        else if (crm == 3 || insn == 0xD50320FF) regs[30] = 0;        // PACI*SP/PACI*Z/AUTI*SP/AUTI*Z, XPACLRI
+        return;                                                       // NOP, BTI, etc. write nothing
+    }
     uint32_t rt = insn & 0x1F, rn = (insn >> 5) & 0x1F, rt2 = (insn >> 10) & 0x1F, rs = (insn >> 16) & 0x1F;
     regs[rt] = 0;  // Rd/Rt of most instructions
     if ((insn & 0x3A000000) == 0x28000000) {  // load/store pair (LDP/LDNP/LDPSW/STP), every form

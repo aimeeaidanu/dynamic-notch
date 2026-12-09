@@ -36,20 +36,27 @@ it does not respring by itself.
       it holds `probe.done` or `probe.inprogress` from an earlier test, the probe will not run;
       move the old report aside and delete the marker files first.
 
-## 2. Build and verify on the Mac
+## 2. Get the verified package (Mac)
+
+The agent builds the package from the reviewed commit, verifies it and copies it to
+`diagnostics/release/` (gitignored). The PR description records that file's `.deb` sha256 and its
+payload digests. The `.deb` digest is **not** reproducible (tar mtimes differ on every build), so
+it identifies that one file only. Do not rebuild before installing; just check the file:
 
 ```sh
-(cd probe && rm -rf packages .theos && gmake package FINALPACKAGE=1)
-scripts/verify-package.sh probe/packages/*.deb   # must print ALL CHECKS PASSED
-scripts/test-decode-rules.sh                     # decoder rules, must print 0 bad
+shasum -a 256 diagnostics/release/com.aimeeaidanu.dynamicnotch.probe_0.0.2_iphoneos-arm64.deb
+scripts/verify-package.sh diagnostics/release/com.aimeeaidanu.dynamicnotch.probe_0.0.2_iphoneos-arm64.deb
 ```
 
-To match a build to a reviewed commit, compare the **payload digests** printed by
-`verify-package.sh` (dylib and filter plist) with the ones in the PR description. They are
-reproducible across clean rebuilds of the same commit with the same toolchain, from any checkout
-path (see TOOLCHAIN.md §Reproducibility). The `.deb` digest is **not** reproducible (tar
-mtimes differ on every build), so it only identifies one particular file. Install the exact
-`.deb` you verified: `shasum -a 256 <file>.deb` on the Mac must print the digest given in the PR.
+The first command must print the `.deb` digest from the PR. The second must print
+`ALL CHECKS PASSED` and the payload digests (dylib and filter plist) from the PR.
+
+Optional, if you want to build it yourself instead: on the reviewed commit, run
+`(cd probe && rm -rf packages .theos && gmake package FINALPACKAGE=1)`, then
+`scripts/verify-package.sh probe/packages/*.deb` and `scripts/test-decode-rules.sh` (must print
+`0 bad`). Your `.deb` digest will differ from the PR. The **payload digests** must match the PR
+(they are reproducible from any checkout path with the same toolchain; see TOOLCHAIN.md
+§Reproducibility). Install that `.deb`.
 
 ## 3. Install (owner)
 
@@ -60,8 +67,9 @@ mtimes differ on every build), so it only identifies one particular file. Instal
    `com.aimeeaidanu.dynamicnotch.probe`, version `0.0.2`, then tap **Install**. The log should end
    with `Setting up com.aimeeaidanu.dynamicnotch.probe (0.0.2)` and no error. Tap **Done**.
    Installing does not respring and does not run the probe yet.
-4. Respring: Sileo → any tab → **Respring** if offered, or the Dopamine app's respring /
-   userspace-reboot action.
+4. Respring: if Filza's install screen offers **Respring**, use it. Otherwise open the Dopamine app
+   and use its respring action (labeled **Respring** or **Restart SpringBoard**, depending on the
+   version), or **Reboot Userspace**.
 5. Unlock and wait **at least 30 seconds** on the Home Screen without doing anything. (The probe
    runs 5 s after SpringBoard finishes launching; the extra time covers a slow launch.)
 
@@ -73,7 +81,10 @@ about a minute, go to §6. If no report appears in §4, look at which marker fil
 1. Open Filza and go to `/var/mobile/Library/Logs/DynamicNotch/`.
 2. Check the marker files:
    - `probe.done` and `probe-report.txt`, no `probe.inprogress`: the run succeeded.
-   - `probe.inprogress` present: the run did not finish successfully. See §6 rows 1a/1b.
+   - `probe.inprogress` present: the run did not finish successfully. Because the folder was empty
+     before the run (§1), a `probe-report.txt` next to it is from **this** run; no report means the
+     run stopped before writing it. Check Analytics Data (step 6) for a new `SpringBoard-*.ips`: if
+     there is one, see §6 row 1a, otherwise row 1b. Send the report (if any) and the crash log (if any).
    - The folder is missing or empty: the probe did not activate (target mismatch, or it never
      loaded). Send a screenshot of the folder and the Sileo package page.
 3. Tap `probe-report.txt` to read it. **Review it before you share it** (§4.1).
@@ -121,7 +132,7 @@ scripts/disasm-words.sh diagnostics/probe-report.txt SBEnable   # filter by labe
 
 1. Sileo → **Installed** → **DynamicNotch Probe** → **Modify** (or **Remove**) → **Remove** → confirm
    the queue. (With NewTerm: `sudo dpkg -r com.aimeeaidanu.dynamicnotch.probe`.)
-2. Respring (§3 step 4).
+2. Respring: the respring button Sileo shows when the queue finishes, or the Dopamine app (§3 step 4).
 3. Optionally delete `/var/mobile/Library/Logs/DynamicNotch/` in Filza. Uninstalling does not
    delete it, and while `probe.done` is there a reinstalled probe stays inert.
 4. Compare Sileo's Installed tab with the screenshots from §1 (or `dpkg -l` with
@@ -133,8 +144,8 @@ Stop at the first step that works.
 
 | # | Symptom | Action |
 | --- | --- | --- |
-| 1a | One SpringBoard crash or respring during the probe | No emergency action needed. The `probe.inprogress` sentinel stays behind and every later launch skips the probe. Any `probe-report.txt` on disk is from an **earlier** run (its `run at` line predates the sentinel's date). Remove the package (§5) and send the crash log (`Settings → Privacy → Analytics Data → SpringBoard-*.ips`) together with the sentinel's timestamp. |
-| 1b | No crash, but os_log says `unsuccessful` or `cannot create probe.done` | No emergency action needed. The sentinel stays, as in 1a. The report on disk is from **this** run if os_log says `reportWritten=1` (check its `completed=` line and any `[EXCEPTION]` lines) or `cannot create probe.done` (that line is logged only after the report was written). With `reportWritten=0` any report on disk is from an earlier run. No crash log is expected. Send the report and the os_log lines. |
+| 1a | One SpringBoard crash or respring during the probe (`probe.inprogress` present, new `SpringBoard-*.ips`) | No emergency action needed. The `probe.inprogress` sentinel stays behind and every later launch skips the probe. Remove the package (§5) and send the crash log (`Settings → Privacy & Security → Analytics & Improvements → Analytics Data → SpringBoard-*.ips`), the sentinel's date (Filza shows it), and the report if one exists. |
+| 1b | `probe.inprogress` present, no new crash log | No emergency action needed. The sentinel stays, as in 1a. If `probe-report.txt` exists it is from this run (§1 empty-folder precondition): its `Summary` section shows `completed=` and any `[EXCEPTION]` lines. If no report exists, the report write failed. Send the report, or a Filza screenshot of the folder. Console.app (cable, optional) shows the status lines `unsuccessful` / `cannot create probe.done` if more detail is needed. |
 | 2 | You want the probe to stay off without uninstalling | In Filza, create an empty file `/var/mobile/Library/Logs/DynamicNotch/probe.disabled` (Filza **+** → **Create File**), then respring. |
 | 3 | SpringBoard keeps crashing (it should not, because of the sentinel) | Dopamine app → disable **Tweak Injection** (writes `/var/jb/basebin/.safe_mode`) → userspace reboot → remove the package → re-enable Tweak Injection → userspace reboot. |
 | 4 | Device drops into a "safe mode" respring loop | Dopamine's watchdog turns userspace panics into a userspace reboot in safe mode with tweaks off. Remove the package from Sileo/terminal there, then exit safe mode. |
@@ -165,7 +176,7 @@ No agent does any of it.
 
 | Order | Option | What | Device change | Revert |
 | --- | --- | --- | --- | --- |
-| 1st (proposed run 2) | B. Per-process injection exclusion | Use an injection manager (for example Choicy) to stop **only DynamicPeninsula** from loading into SpringBoard for one respring, run the probe again (delete `probe.done` first, §6), then restore the setting. | Temporary config change in another tweak's settings. If no injection manager is installed, installing one is itself a device change that needs separate approval. | Restore the setting, respring, confirm DynamicPeninsula works. |
+| 1st (proposed run 2) | B. Per-process injection exclusion | Use an injection manager (for example Choicy) to stop **only DynamicPeninsula** from loading into SpringBoard for one respring, move run 1's report aside (or confirm it is already in `diagnostics/` on the Mac), delete `probe.done` (§6), respring, collect the new report, then restore the setting. | Temporary config change in another tweak's settings. If no injection manager is installed, installing one is itself a device change that needs separate approval. | Restore the setting, respring, confirm DynamicPeninsula works. |
 | Deferred | A. Offline firmware analysis | Static analysis of the iOS 16.4.1 iPhone14,7 IPSW's dyld shared cache on the Mac. | None on the phone. | n/a. Needs approval to download about 6 GB and to install an analysis tool. Only proposed if B's results show it is needed (A cannot show live state anyway). The cache is never committed. |
 | Last resort | C. Temporary removal | Remove DynamicPeninsula, run the probe, reinstall the same version. Only if B is impossible. | Package removal. | Reinstall from the saved `.deb` / repo, compare the package list with the §1 screenshots. |
 
@@ -182,7 +193,7 @@ Every finding in `docs/RESEARCH.md` names exactly one of these levels.
 | --- | --- | --- |
 | 1. Symbol presence | The class, selector or C symbol exists on 16.4.1. | `[found]` lines, class/method listings |
 | 2. Inferred signature | An ObjC type encoding, or a guess from heuristic annotations. | method listings with encodings; `ref`, `load`, `bl … -> stub`, `cmp #`/`mov #` annotations |
-| 3. Confirmed signature | Type encoding **plus** offline disassembly (`scripts/disasm-words.sh`) of a function that is neither `[FOREIGN]` nor `[HOOKED?]`, written up in RESEARCH.md with the words used. | instruction words of `[found]` symbols |
+| 3. Confirmed signature | Offline disassembly (`scripts/disasm-words.sh`) of a function that is neither `[FOREIGN]` nor `[HOOKED?]`, showing its argument and return-register use, **plus** its ObjC type encoding (methods) or, for exported C functions, the disassembly of at least one caller that agrees. Written up in RESEARCH.md with the words used. | instruction words of `[found]` symbols and callers |
 | 4. Runtime behavior | Observed live state in the report, or a later supervised hook test. | `Screen`, `Scenes and windows`, `SpringBoard application object` sections |
 
 The probe's annotations (`ref`, `load`, `bl … -> stub`, `cmp #`/`mov #`, `[HOOKED?]`) are heuristic leads,
@@ -210,7 +221,7 @@ Fill the "Observed" column from the `Screen` section and record the result in RE
 | --- | --- | --- | --- |
 | `bounds` | 390 × 844 pt | Apple specification (confirmed for the model) | |
 | `nativeBounds`, `scale` | 1170 × 2532 px, 3.0 | Apple specification (confirmed for the model) | |
-| `_artworkSubtype` | 2532 | Hypothesis (RESEARCH.md §4) | |
+| `_artworkSubtype` | 2532 | Hypothesis: equals the native pixel height (ARCHITECTURE.md; the probe's own log line) | |
 | `_exclusionArea` rect | `{{114.333, 0}, {161.333, 33.667}}` | Hypothesis: iOS 18.2 notch size, mapping to iPhone14,7 unconfirmed | |
 | `_displayCornerRadius` | no recorded expectation | to be measured | |
 | `_peripheryInsets` | no recorded expectation | to be measured | |

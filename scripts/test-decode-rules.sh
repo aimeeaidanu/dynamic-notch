@@ -79,6 +79,10 @@ check "stxr status register"    "-"            'adrp x9, 0x3000' 'stxr w9, x8, [
 check "cas compare register"    "-"            'adrp x4, 0x3000' 'cas x4, x6, [x1]' 'add x0, x4, #8'
 check "casp first register"     "-"            'adrp x4, 0x3000' 'casp x4, x5, x6, x7, [x1]' 'add x0, x4, #8'
 check "casp second register"    "-"            'adrp x5, 0x3000' 'casp x4, x5, x6, x7, [x1]' 'add x0, x5, #8'
+# Hint-space PAC instructions write x17 or x30 implicitly; NOP and BTI write nothing.
+check "autia1716 writes x17"    "-"            'adrp x17, 0x3000' 'autia1716' 'add x0, x17, #8'
+check "paciasp writes x30"      "-"            'adrp x30, 0x3000' 'paciasp' 'add x0, x30, #8'
+check "nop and bti keep x17"    "ref@3"        'adrp x17, 0x3000' 'nop' 'bti c' 'add x0, x17, #8'
 
 echo "== $pass ok, $fail bad"
 [ "$fail" -eq 0 ]

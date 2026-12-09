@@ -1,0 +1,27 @@
+# Theos build products
+.theos/
+packages/
+obj/
+*.deb
+*.dylib
+*.dSYM/
+
+# Never commit device artifacts (dumps, logs, crash reports, binaries)
+diagnostics/
+*.ips
+*.crash
+*.log
+dyld_shared_cache*
+*.dyldcache
+
+# Local tooling / editors
+.DS_Store
+.vscode/
+.idea/
+*.swp
+compile_commands.json
+.cache/
+
+# Credentials and local overrides
+.env
+*.local.mk

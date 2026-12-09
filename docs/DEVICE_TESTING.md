@@ -32,9 +32,11 @@ it does not respring by itself.
 - [ ] Recent backup of anything important on the device.
 - [ ] Leave DynamicPeninsula installed and enabled. The probe records whether it is
       loaded. Do **not** disable or reconfigure it for this test.
-- [ ] Make sure `/var/mobile/Library/Logs/DynamicNotch/` does not exist yet (Filza). If it does, and
-      it holds `probe.done` or `probe.inprogress` from an earlier test, the probe will not run;
-      move the old report aside and delete the marker files first.
+- [ ] Make sure `/var/mobile/Library/Logs/DynamicNotch/` does not exist yet, or is empty (Filza).
+      If it holds anything from an earlier test, move `probe-report.txt` out of the folder (keeping a
+      copy on the Mac is not enough) and delete `probe.done` / `probe.inprogress`; with a marker
+      present the probe will not run. §4 and §6 rely on this: a report in the folder is then
+      always from the current run.
 
 ## 2. Get the verified package (Mac)
 
@@ -65,10 +67,10 @@ Optional, if you want to build it yourself instead: on the reviewed commit, run
    saves it to Files instead, open **Files → Downloads**, long-press the `.deb` → **Share** → **Filza**.)
 3. In Filza, tap the `.deb`. Check that the package screen shows
    `com.aimeeaidanu.dynamicnotch.probe`, version `0.0.2`, then tap **Install**. The log should end
-   with `Setting up com.aimeeaidanu.dynamicnotch.probe (0.0.2)` and no error. Tap **Done**.
-   Installing does not respring and does not run the probe yet.
-4. Respring: if Filza's install screen offers **Respring**, use it. Otherwise open the Dopamine app
-   and use its respring action (labeled **Respring** or **Restart SpringBoard**, depending on the
+   with `Setting up com.aimeeaidanu.dynamicnotch.probe (0.0.2)` and no error. Installing does not
+   respring and does not run the probe yet.
+4. Respring: if Filza's install screen offers **Respring**, tap it. Otherwise tap **Done**, open the
+   Dopamine app and use its respring action (labeled **Respring** or **Restart SpringBoard**, depending on the
    version), or **Reboot Userspace**.
 5. Unlock and wait **at least 30 seconds** on the Home Screen without doing anything. (The probe
    runs 5 s after SpringBoard finishes launching; the extra time covers a slow launch.)
@@ -82,8 +84,9 @@ about a minute, go to §6. If no report appears in §4, look at which marker fil
 2. Check the marker files:
    - `probe.done` and `probe-report.txt`, no `probe.inprogress`: the run succeeded.
    - `probe.inprogress` present: the run did not finish successfully. Because the folder was empty
-     before the run (§1), a `probe-report.txt` next to it is from **this** run; no report means the
-     run stopped before writing it. Check Analytics Data (step 6) for a new `SpringBoard-*.ips`: if
+     before the run (§1), a `probe-report.txt` next to it is from **this** run (its first line,
+     `run at`, is in UTC and should be just after the respring); no report means the run stopped
+     before or during the report write. Check Analytics Data (step 6) for a new `SpringBoard-*.ips`: if
      there is one, see §6 row 1a, otherwise row 1b. Send the report (if any) and the crash log (if any).
    - The folder is missing or empty: the probe did not activate (target mismatch, or it never
      loaded). Send a screenshot of the folder and the Sileo package page.
@@ -94,7 +97,8 @@ about a minute, go to §6. If no report appears in §4, look at which marker fil
 6. If SpringBoard crashed, also send the crash log: **Settings → Privacy & Security →
    Analytics & Improvements → Analytics Data → `SpringBoard-<date>.ips`** → share icon → AirDrop.
 
-Optional, needs a cable: in Console.app on the Mac with the phone connected, filter on
+Optional, needs a cable and must be started **before** the respring (Console.app streams live logs
+only): in Console.app on the Mac with the phone connected, filter on
 `subsystem:com.aimeeaidanu.dynamicnotch.probe`. Only status lines (run start, skip reasons,
 `[EXCEPTION]` names, `[FOREIGN]`/`[HOOKED?]` flags, the summary with `sectionsMs=`) are readable
 there. Everything else shows as `<private>`; the report is the full record.
@@ -145,7 +149,7 @@ Stop at the first step that works.
 | # | Symptom | Action |
 | --- | --- | --- |
 | 1a | One SpringBoard crash or respring during the probe (`probe.inprogress` present, new `SpringBoard-*.ips`) | No emergency action needed. The `probe.inprogress` sentinel stays behind and every later launch skips the probe. Remove the package (§5) and send the crash log (`Settings → Privacy & Security → Analytics & Improvements → Analytics Data → SpringBoard-*.ips`), the sentinel's date (Filza shows it), and the report if one exists. |
-| 1b | `probe.inprogress` present, no new crash log | No emergency action needed. The sentinel stays, as in 1a. If `probe-report.txt` exists it is from this run (§1 empty-folder precondition): its `Summary` section shows `completed=` and any `[EXCEPTION]` lines. If no report exists, the report write failed. Send the report, or a Filza screenshot of the folder. Console.app (cable, optional) shows the status lines `unsuccessful` / `cannot create probe.done` if more detail is needed. |
+| 1b | `probe.inprogress` present, no new crash log | No emergency action needed. The sentinel stays, as in 1a. If `probe-report.txt` exists it is from this run (§1 empty-folder precondition): its `Summary` section shows `completed=` and any `[EXCEPTION]` lines. Confirm its `run at` line (UTC) is just after the respring. If no report exists, the run stopped before or during the report write (for example killed without a SpringBoard crash log). Send the report, or a Filza screenshot of the folder. Console.app shows the status lines (`unsuccessful`, `cannot create probe.done`) only if it was already streaming from the connected phone before the respring. |
 | 2 | You want the probe to stay off without uninstalling | In Filza, create an empty file `/var/mobile/Library/Logs/DynamicNotch/probe.disabled` (Filza **+** → **Create File**), then respring. |
 | 3 | SpringBoard keeps crashing (it should not, because of the sentinel) | Dopamine app → disable **Tweak Injection** (writes `/var/jb/basebin/.safe_mode`) → userspace reboot → remove the package → re-enable Tweak Injection → userspace reboot. |
 | 4 | Device drops into a "safe mode" respring loop | Dopamine's watchdog turns userspace panics into a userspace reboot in safe mode with tweaks off. Remove the package from Sileo/terminal there, then exit safe mode. |
@@ -176,7 +180,7 @@ No agent does any of it.
 
 | Order | Option | What | Device change | Revert |
 | --- | --- | --- | --- | --- |
-| 1st (proposed run 2) | B. Per-process injection exclusion | Use an injection manager (for example Choicy) to stop **only DynamicPeninsula** from loading into SpringBoard for one respring, move run 1's report aside (or confirm it is already in `diagnostics/` on the Mac), delete `probe.done` (§6), respring, collect the new report, then restore the setting. | Temporary config change in another tweak's settings. If no injection manager is installed, installing one is itself a device change that needs separate approval. | Restore the setting, respring, confirm DynamicPeninsula works. |
+| 1st (proposed run 2) | B. Per-process injection exclusion | Use an injection manager (for example Choicy) to stop **only DynamicPeninsula** from loading into SpringBoard for one respring, confirm run 1's report is saved in `diagnostics/` on the Mac and move `probe-report.txt` out of the folder (§1), delete `probe.done` (§6), respring, collect the new report, then restore the setting. | Temporary config change in another tweak's settings. If no injection manager is installed, installing one is itself a device change that needs separate approval. | Restore the setting, respring, confirm DynamicPeninsula works. |
 | Deferred | A. Offline firmware analysis | Static analysis of the iOS 16.4.1 iPhone14,7 IPSW's dyld shared cache on the Mac. | None on the phone. | n/a. Needs approval to download about 6 GB and to install an analysis tool. Only proposed if B's results show it is needed (A cannot show live state anyway). The cache is never committed. |
 | Last resort | C. Temporary removal | Remove DynamicPeninsula, run the probe, reinstall the same version. Only if B is impossible. | Package removal. | Reinstall from the saved `.deb` / repo, compare the package list with the §1 screenshots. |
 
@@ -204,7 +208,8 @@ never from a report in which DynamicPeninsula is loaded and could have patched i
 ### 8.2 Timing
 
 The report has one `[time]` line per section and the Summary line has `sectionsMs=`, the total
-main-thread time of the run. The thresholds below are a project policy choice, not an Apple
+main-thread time of the sections. It excludes the report write that follows (up to 4 MiB, also on
+the main thread), so the real stall is somewhat longer. The thresholds below are a project policy choice, not an Apple
 limit:
 
 | `sectionsMs` | Action |

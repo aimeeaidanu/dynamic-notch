@@ -53,9 +53,10 @@ static void DNPRunProbeOnce(void) {
     }
     if ([fm fileExistsAtPath:sentinel]) {
         DNPLogStatus(@"DynamicNotchProbe skipped: previous run did not finish successfully (%@ present). "
-                     @"After a crash any probe-report.txt predates it; after a logged 'unsuccessful' run "
-                     @"the report is from that run (check completed= and [EXCEPTION]). Compare its 'run at' "
-                     @"line with the sentinel's date, inspect, then delete it to re-arm.", kDNPSentinelName);
+                     @"After a crash any probe-report.txt predates it. After a logged 'unsuccessful' run it is "
+                     @"from that run only if reportWritten=1 (then check completed= and [EXCEPTION]); after "
+                     @"'cannot create probe.done' it is from that run. Compare its 'run at' line with the "
+                     @"sentinel's date, inspect, then delete it to re-arm.", kDNPSentinelName);
         return;
     }
     if (![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil] ||

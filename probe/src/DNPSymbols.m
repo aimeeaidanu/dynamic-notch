@@ -355,6 +355,8 @@ static void DNPDecode(const uint32_t *code, unsigned count, uintptr_t start, uns
             // Most instructions write Rd in bits 0-4; forget any page tracked there. This can also
             // drop tracking on stores/conditional branches, which only loses annotations.
             adrp[insn & 0x1F] = 0;
+            // Load/store pair (LDP/LDNP/LDPSW/STP, all index forms) also names Rt2 in bits 10-14.
+            if ((insn & 0x3A000000) == 0x28000000) adrp[(insn >> 10) & 0x1F] = 0;
         }
     }
     // dispatch_once bodies are global blocks; follow them one level so the cached MobileGestalt read

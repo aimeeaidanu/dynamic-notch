@@ -55,7 +55,7 @@ stay completely inert on mismatch.
 ## Build and verify
 
 ```sh
-cd probe && rm -rf packages && gmake package FINALPACKAGE=1   # gmake clean keeps stale .debs
+(cd probe && rm -rf packages && gmake package FINALPACKAGE=1)   # gmake clean keeps stale .debs
 scripts/verify-package.sh probe/packages/*.deb
 scripts/disasm-words.sh diagnostics/probe-report.txt [Function]
 ```

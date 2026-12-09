@@ -67,7 +67,8 @@ static void DNPRunProbeOnce(void) {
 
     __block BOOL apertureWindow = NO;
     BOOL completed = NO;
-    DNPLogStatus(@"DynamicNotchProbe 0.0.1 read-only run at %@", NSDate.date);
+    DNPLogStatus(@"DynamicNotchProbe 0.0.2 read-only run at %@", NSDate.date);
+    CFAbsoluteTime runStart = CFAbsoluteTimeGetCurrent();
     @try {
         DNPTimed(@"environment", ^{ DNPLogEnvironment(); });
         DNPTimed(@"gate symbols", ^{ DNPLogGateSymbols(); });
@@ -83,7 +84,9 @@ static void DNPRunProbeOnce(void) {
     }
 
     DNPLogSection(@"Summary");
-    DNPLogStatus(@"completed=%d systemApertureWindowPresent=%d", completed, apertureWindow);
+    // Total main-thread time of all sections (excluding the report write that follows).
+    DNPLogStatus(@"completed=%d systemApertureWindowPresent=%d sectionsMs=%.0f", completed, apertureWindow,
+                 (CFAbsoluteTimeGetCurrent() - runStart) * 1000.0);
     DNPLog(@"No state was modified. Collect %@/probe-report.txt for analysis.", dir);
     BOOL written = DNPLogWriteReport();
 

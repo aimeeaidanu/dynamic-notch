@@ -24,7 +24,8 @@ gate before it is passed.
 3. Record the **confirmed** signatures, together with a byte fingerprint of each hooked function prologue, in
    RESEARCH.md. Mark each one confirmed or hypothesis. A fingerprint only counts if it comes from a
    clean baseline: no DynamicPeninsula image and no `[FOREIGN]`/`[HOOKED?]` flag for that function.
-   Getting one needs a separate owner approval (DEVICE_TESTING.md §7; offline IPSW analysis preferred).
+   Getting one needs a separate owner approval (DEVICE_TESTING.md §7: run 2 with only DynamicPeninsula
+   excluded from SpringBoard first; offline IPSW analysis deferred until shown to be needed).
 4. Decide the minimal gate set. Review gate.
 
 ## M1b: minimal native island in the notch

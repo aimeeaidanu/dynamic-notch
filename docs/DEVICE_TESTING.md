@@ -1,8 +1,9 @@
 # Supervised device testing and recovery
 
-This procedure covers the **read-only M0 probe** (`com.aimeeaidanu.dynamicnotch.probe`).
-Agents never run any step that touches the iPhone. The owner runs every device step,
-or approves each one explicitly.
+This procedure covers the **read-only diagnostic probe** (`com.aimeeaidanu.dynamicnotch.probe`,
+version 0.0.2 for M1a run 1). Agents never run any step that touches the iPhone. The owner runs
+every device step, or approves each one explicitly. No SSH is needed: the package goes over by
+AirDrop, Filza installs it, and the report comes back by AirDrop.
 
 ## 0. What the probe does and does not do
 
@@ -21,21 +22,26 @@ it does not respring by itself.
 
 - [ ] Explicit approval for this session, recorded in the PR or chat.
 - [ ] Device is iPhone 14 (iPhone14,7) on iOS 16.4.1, jailbroken with Dopamine (rootless).
-- [ ] Record the Dopamine version (Dopamine app → settings) and save the current
-      package list: `dpkg -l > ~/dpkg-before.txt` (in NewTerm or over SSH).
+- [ ] Filza (rootless build) and Sileo are installed and open normally.
+- [ ] Record the Dopamine version (Dopamine app → settings). Take screenshots of Sileo's
+      **Installed** tab so the package list can be compared afterwards. If NewTerm is installed,
+      `dpkg -l > /var/mobile/dpkg-before.txt` is an exact alternative.
 - [ ] Battery above 50%, or connected to power.
 - [ ] Know the hard reboot: press Volume Up, press Volume Down, then hold Side until the Apple logo appears.
 - [ ] Know where Dopamine's **Tweak Injection** toggle is (Dopamine app → Settings).
 - [ ] Recent backup of anything important on the device.
 - [ ] Leave DynamicPeninsula installed and enabled. The probe records whether it is
       loaded. Do **not** disable or reconfigure it for this test.
+- [ ] Make sure `/var/mobile/Library/Logs/DynamicNotch/` does not exist yet (Filza). If it does, and
+      it holds `probe.done` or `probe.inprogress` from an earlier test, the probe will not run;
+      move the old report aside and delete the marker files first.
 
 ## 2. Build and verify on the Mac
 
 ```sh
-cd probe
-rm -rf packages && gmake clean && gmake package FINALPACKAGE=1
-../scripts/verify-package.sh packages/*.deb   # must print ALL CHECKS PASSED
+(cd probe && rm -rf packages .theos && gmake package FINALPACKAGE=1)
+scripts/verify-package.sh probe/packages/*.deb   # must print ALL CHECKS PASSED
+scripts/test-decode-rules.sh                     # decoder rules, must print 0 bad
 ```
 
 To match a build to a reviewed commit, compare the **payload digests** printed by
@@ -43,36 +49,53 @@ To match a build to a reviewed commit, compare the **payload digests** printed b
 reproducible across clean rebuilds of the same commit with the same toolchain, from any checkout
 path (see TOOLCHAIN.md §Reproducibility). The `.deb` digest is **not** reproducible (tar
 mtimes differ on every build), so it only identifies one particular file. Install the exact
-`.deb` you verified.
+`.deb` you verified: `shasum -a 256 <file>.deb` on the Mac must print the digest given in the PR.
 
 ## 3. Install (owner)
 
-1. Copy the `.deb` to the phone using AirDrop → Filza, or `scp` if SSH is already set up and approved.
-2. Install it with Filza/Sileo, or run `sudo dpkg -i com.aimeeaidanu.dynamicnotch.probe_0.0.1_iphoneos-arm64.deb`.
-3. Respring with Sileo's Respring button or `killall -9 SpringBoard`. Alternatively,
-   run a userspace reboot from the Dopamine app.
-4. Unlock and wait **at least 10 seconds** on the Home Screen without doing anything.
+1. On the Mac, in Finder, right-click the verified `.deb` → **Share** → **AirDrop** → your iPhone.
+2. On the iPhone, accept it. When iOS asks which app to open it with, choose **Filza**. (If iOS
+   saves it to Files instead, open **Files → Downloads**, long-press the `.deb` → **Share** → **Filza**.)
+3. In Filza, tap the `.deb`. Check that the package screen shows
+   `com.aimeeaidanu.dynamicnotch.probe`, version `0.0.2`, then tap **Install**. The log should end
+   with `Setting up com.aimeeaidanu.dynamicnotch.probe (0.0.2)` and no error. Tap **Done**.
+   Installing does not respring and does not run the probe yet.
+4. Respring: Sileo → any tab → **Respring** if offered, or the Dopamine app's respring /
+   userspace-reboot action.
+5. Unlock and wait **at least 30 seconds** on the Home Screen without doing anything. (The probe
+   runs 5 s after SpringBoard finishes launching; the extra time covers a slow launch.)
 
 Expected result: nothing visible changes. If SpringBoard crashes or resprings within
-about a minute, go to §6. If no report appears, check Console for
-`[DynamicNotchProbe] inactive: <reason>` (a target mismatch), `cannot write report` or
-`DynamicNotchProbe unsuccessful` (the sentinel was kept; see §6).
+about a minute, go to §6. If no report appears in §4, look at which marker file exists (§4 step 2).
 
 ## 4. Collect results (owner)
 
-- Report: `/var/mobile/Library/Logs/DynamicNotch/probe-report.txt`. Share it from Filza or
-  `scp` it to the Mac's `diagnostics/` folder, which is gitignored.
-- Live log (optional): in Console.app on the Mac with the phone connected, filter on
-  `subsystem:com.aimeeaidanu.dynamicnotch.probe`. Only status lines (run start, skip
-  reasons, `[EXCEPTION]` names, `[FOREIGN]`/`[HOOKED?]` flags, the summary) are readable
-  there. Everything else shows as `<private>`; the report is the full record.
-- Look in the report for these values:
-  - `completed=1`
-  - the `Environment` section shows `iPhone14,7` / `20E252` / `16.4.1`
-  - the `Candidate gate functions` / `Gate-consuming methods` sections and their `[found]` lines
-  - `systemApertureWindowPresent=` (expected to be `0` on stock behavior)
-- **Review the report before you share it** (§4.1).
-- Never commit reports to git. `.gitignore` excludes `diagnostics/` and `probe-report*.txt`.
+1. Open Filza and go to `/var/mobile/Library/Logs/DynamicNotch/`.
+2. Check the marker files:
+   - `probe.done` and `probe-report.txt`, no `probe.inprogress`: the run succeeded.
+   - `probe.inprogress` present: the run did not finish successfully. See §6 rows 1a/1b.
+   - The folder is missing or empty: the probe did not activate (target mismatch, or it never
+     loaded). Send a screenshot of the folder and the Sileo package page.
+3. Tap `probe-report.txt` to read it. **Review it before you share it** (§4.1).
+4. Long-press `probe-report.txt` (or select it) → **Share** → **AirDrop** → your Mac.
+5. On the Mac, move it from `~/Downloads` into the repository's `diagnostics/` folder (gitignored).
+   Do not rename it to anything that `.gitignore` would not catch, and never commit it.
+6. If SpringBoard crashed, also send the crash log: **Settings → Privacy & Security →
+   Analytics & Improvements → Analytics Data → `SpringBoard-<date>.ips`** → share icon → AirDrop.
+
+Optional, needs a cable: in Console.app on the Mac with the phone connected, filter on
+`subsystem:com.aimeeaidanu.dynamicnotch.probe`. Only status lines (run start, skip reasons,
+`[EXCEPTION]` names, `[FOREIGN]`/`[HOOKED?]` flags, the summary with `sectionsMs=`) are readable
+there. Everything else shows as `<private>`; the report is the full record.
+
+Quick look in the report:
+- `completed=1` and a `sectionsMs=` value in the `Summary` section
+- the `Environment` section shows `iPhone14,7` / `20E252` / `16.4.1`
+- the `Candidate gate functions` / `Gate-consuming methods` sections and their `[found]` lines
+- `systemApertureWindowPresent=` (expected to be `0` on stock behavior)
+- the `Screen` section (geometry, §8.3)
+
+Never commit reports to git. `.gitignore` excludes `diagnostics/` and `probe-report*.txt`.
 
 ### 4.1 Privacy of the report
 
@@ -96,10 +119,13 @@ scripts/disasm-words.sh diagnostics/probe-report.txt SBEnable   # filter by labe
 
 ## 5. Remove (owner)
 
-1. Run `sudo dpkg -r com.aimeeaidanu.dynamicnotch.probe`, or remove the package in Sileo.
-2. Respring.
-3. Optionally delete `/var/mobile/Library/Logs/DynamicNotch/`.
-4. Check that `dpkg -l` matches `dpkg-before.txt`, apart from the probe line.
+1. Sileo → **Installed** → **DynamicNotch Probe** → **Modify** (or **Remove**) → **Remove** → confirm
+   the queue. (With NewTerm: `sudo dpkg -r com.aimeeaidanu.dynamicnotch.probe`.)
+2. Respring (§3 step 4).
+3. Optionally delete `/var/mobile/Library/Logs/DynamicNotch/` in Filza. Uninstalling does not
+   delete it, and while `probe.done` is there a reinstalled probe stays inert.
+4. Compare Sileo's Installed tab with the screenshots from §1 (or `dpkg -l` with
+   `dpkg-before.txt`): only the probe line may differ.
 
 ## 6. Recovery ladder
 
@@ -109,7 +135,7 @@ Stop at the first step that works.
 | --- | --- | --- |
 | 1a | One SpringBoard crash or respring during the probe | No emergency action needed. The `probe.inprogress` sentinel stays behind and every later launch skips the probe. Any `probe-report.txt` on disk is from an **earlier** run (its `run at` line predates the sentinel's date). Remove the package (§5) and send the crash log (`Settings → Privacy → Analytics Data → SpringBoard-*.ips`) together with the sentinel's timestamp. |
 | 1b | No crash, but os_log says `unsuccessful` or `cannot create probe.done` | No emergency action needed. The sentinel stays, as in 1a. The report on disk is from **this** run if os_log says `reportWritten=1` (check its `completed=` line and any `[EXCEPTION]` lines) or `cannot create probe.done` (that line is logged only after the report was written). With `reportWritten=0` any report on disk is from an earlier run. No crash log is expected. Send the report and the os_log lines. |
-| 2 | You want the probe to stay off without uninstalling | `touch /var/mobile/Library/Logs/DynamicNotch/probe.disabled`, then respring. |
+| 2 | You want the probe to stay off without uninstalling | In Filza, create an empty file `/var/mobile/Library/Logs/DynamicNotch/probe.disabled` (Filza **+** → **Create File**), then respring. |
 | 3 | SpringBoard keeps crashing (it should not, because of the sentinel) | Dopamine app → disable **Tweak Injection** (writes `/var/jb/basebin/.safe_mode`) → userspace reboot → remove the package → re-enable Tweak Injection → userspace reboot. |
 | 4 | Device drops into a "safe mode" respring loop | Dopamine's watchdog turns userspace panics into a userspace reboot in safe mode with tweaks off. Remove the package from Sileo/terminal there, then exit safe mode. |
 | 5 | Device unusable or the UI is frozen | Hard reboot (Vol+, Vol−, hold Side). The phone boots **stock, not jailbroken**. Open Dopamine and jailbreak again. If injection crashes again, use step 3 before anything else loads. |
@@ -117,46 +143,91 @@ Stop at the first step that works.
 The sentinel is removed only when every section completed, no exception was caught, the
 report was written and `probe.done` was created. After a crash, a caught exception, a
 failed report write or a failed `probe.done` creation it stays. To re-arm the probe after you have looked at the cause, delete
-it by hand: `rm /var/mobile/Library/Logs/DynamicNotch/probe.inprogress`.
+it by hand (Filza, or `rm /var/mobile/Library/Logs/DynamicNotch/probe.inprogress`).
 To run it again after a successful run (e.g. after a tweak change), delete
 `/var/mobile/Library/Logs/DynamicNotch/probe.done` and respring. Without that, later resprings only log
 "already ran" to os_log and leave the existing report alone.
 
-## 7. Clean-baseline run (separately approved; not part of PR #1)
+## 7. If run 1 is contaminated or inconclusive
 
-The first run happens with DynamicPeninsula loaded, as §1 requires. Its hooks can change what
-the probe sees, for example gate functions that return island values, extra windows or a
-resized aperture. The probe marks code that is not Apple's: `[FOREIGN]` (the method
-implementation lives outside Apple images) and `[HOOKED?]` (the first instructions branch to
-non-Apple code). The loaded-image list names every tweak. Results from that run are labeled
-**"with DynamicPeninsula"** in `docs/RESEARCH.md` until a clean baseline confirms them.
+Run 1 happens with DynamicPeninsula loaded, as §1 requires. Its hooks can change what the probe
+sees, for example gate functions that return island values, extra windows or a resized aperture.
+The probe marks code that is not Apple's: `[FOREIGN]` (the method implementation lives outside
+Apple images) and `[HOOKED?]` (the first instructions branch to non-Apple code). The loaded-image
+list names every tweak. Results from run 1 are labeled **"with DynamicPeninsula"** in
+`docs/RESEARCH.md` until a clean run confirms them.
 
-A clean baseline needs its own explicit owner approval, **after** the first run has been reviewed.
-No agent does any of it. The options, from least to most invasive on the device:
+Run 1 counts as **contaminated** for a function when that function carries `[FOREIGN]` or
+`[HOOKED?]`, and as **inconclusive** when `completed=0`, a needed section is missing, or a gate's
+behavior cannot be decided from the dump. In either case the agent **proposes** run 2 in the PR or
+chat, with the reason. Nothing changes on the phone until the owner approves that specific run.
+No agent does any of it.
 
-| Option | What | Device change | Revert |
+| Order | Option | What | Device change | Revert |
+| --- | --- | --- | --- | --- |
+| 1st (proposed run 2) | B. Per-process injection exclusion | Use an injection manager (for example Choicy) to stop **only DynamicPeninsula** from loading into SpringBoard for one respring, run the probe again (delete `probe.done` first, §6), then restore the setting. | Temporary config change in another tweak's settings. If no injection manager is installed, installing one is itself a device change that needs separate approval. | Restore the setting, respring, confirm DynamicPeninsula works. |
+| Deferred | A. Offline firmware analysis | Static analysis of the iOS 16.4.1 iPhone14,7 IPSW's dyld shared cache on the Mac. | None on the phone. | n/a. Needs approval to download about 6 GB and to install an analysis tool. Only proposed if B's results show it is needed (A cannot show live state anyway). The cache is never committed. |
+| Last resort | C. Temporary removal | Remove DynamicPeninsula, run the probe, reinstall the same version. Only if B is impossible. | Package removal. | Reinstall from the saved `.deb` / repo, compare the package list with the §1 screenshots. |
+
+Clean-run evidence counts when the report shows no DynamicPeninsula image, no
+`[FOREIGN]`/`[HOOKED?]` lines and `completed=1`.
+
+## 8. Analyzing the report (agent, on the Mac)
+
+### 8.1 Evidence levels
+
+Every finding in `docs/RESEARCH.md` names exactly one of these levels.
+
+| Level | What establishes it | Report source |
+| --- | --- | --- |
+| 1. Symbol presence | The class, selector or C symbol exists on 16.4.1. | `[found]` lines, class/method listings |
+| 2. Inferred signature | An ObjC type encoding, or a guess from heuristic annotations. | method listings with encodings; `ref`, `load`, `bl … -> stub`, `cmp #`/`mov #` annotations |
+| 3. Confirmed signature | Type encoding **plus** offline disassembly (`scripts/disasm-words.sh`) of a function that is neither `[FOREIGN]` nor `[HOOKED?]`, written up in RESEARCH.md with the words used. | instruction words of `[found]` symbols |
+| 4. Runtime behavior | Observed live state in the report, or a later supervised hook test. | `Screen`, `Scenes and windows`, `SpringBoard application object` sections |
+
+The probe's annotations (`ref`, `load`, `bl … -> stub`, `cmp #`/`mov #`, `[HOOKED?]`) are heuristic leads,
+never evidence on their own. A hook target needs level 3. Prologue fingerprints for hooks
+come **only** from a clean run (§7): never from a function that is `[FOREIGN]`/`[HOOKED?]`, and
+never from a report in which DynamicPeninsula is loaded and could have patched it.
+
+### 8.2 Timing
+
+The report has one `[time]` line per section and the Summary line has `sectionsMs=`, the total
+main-thread time of the run. The thresholds below are a project policy choice, not an Apple
+limit:
+
+| `sectionsMs` | Action |
+| --- | --- |
+| up to 250 ms | Acceptable for a one-shot run. |
+| 250 ms to 1 s | Find the slow sections from the `[time]` lines and explain them before any re-run. |
+| over 1 s | Do not re-run the probe until the slow section is fixed. |
+
+### 8.3 Geometry
+
+Fill the "Observed" column from the `Screen` section and record the result in RESEARCH.md §4.
+
+| Value | Expected | Basis | Observed |
 | --- | --- | --- | --- |
-| A. Offline | Static analysis of the iOS 16.4.1 iPhone14,7 IPSW's dyld shared cache on the Mac. | None. | n/a. Needs approval to install an analysis tool and download about 6 GB. The cache is never committed. |
-| B. Per-process injection exclusion | Use the owner's injection manager (for example Choicy) to stop **only DynamicPeninsula** from loading into SpringBoard for one respring, run the probe, then restore. | Temporary config change in another tweak's settings. | Restore the setting, respring, confirm DynamicPeninsula works. |
-| C. Temporary removal | Remove DynamicPeninsula, run the probe, reinstall the same version. | Package removal. | Reinstall from the saved `.deb` / repo, compare `dpkg -l` with `dpkg-before.txt`. |
+| `bounds` | 390 × 844 pt | Apple specification (confirmed for the model) | |
+| `nativeBounds`, `scale` | 1170 × 2532 px, 3.0 | Apple specification (confirmed for the model) | |
+| `_artworkSubtype` | 2532 | Hypothesis (RESEARCH.md §4) | |
+| `_exclusionArea` rect | `{{114.333, 0}, {161.333, 33.667}}` | Hypothesis: iOS 18.2 notch size, mapping to iPhone14,7 unconfirmed | |
+| `_displayCornerRadius` | no recorded expectation | to be measured | |
+| `_peripheryInsets` | no recorded expectation | to be measured | |
 
-A is preferred because it touches nothing on the phone. It cannot show live state (windows,
-geometry), so B may still be needed for that part. Clean-baseline evidence counts when the report shows
-no DynamicPeninsula image, no `[FOREIGN]`/`[HOOKED?]` lines and `completed=1`.
-
-## 8. Acceptance checklist (M0 probe run)
+## 9. Acceptance checklist (probe run)
 
 - [ ] No respring, crash or visual change was caused by the probe.
 - [ ] Report exists and contains `completed=1`.
 - [ ] Face ID unlock, notifications, Control Center and calls still behave normally.
 - [ ] DynamicPeninsula behaves exactly as before.
-- [ ] Probe removed afterwards, unless the owner chose to keep it, and the `dpkg -l` diff is clean.
+- [ ] Probe removed afterwards, unless the owner chose to keep it, and the package list matches §1.
 
-## 9. Do not
+## 10. Do not
 
 - Edit MobileGestalt (`com.apple.MobileGestalt.plist`) or any cache, even temporarily.
-- Disable, uninstall or reconfigure DynamicPeninsula or other tweaks for this test. The
-  clean-baseline run (§7) is a separate, separately approved test.
+- Disable, uninstall or reconfigure DynamicPeninsula or other tweaks for run 1. Run 2 (§7) is a
+  separate test that needs its own approval.
 - Run `gmake do` / `gmake install`. The repo blocks this unless `DN_ALLOW_DEVICE_INSTALL=1` is set,
   and agents must never set it.
 - Share the raw report publicly without reviewing it.

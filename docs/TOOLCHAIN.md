@@ -42,7 +42,7 @@ cd probe
 rm -rf packages                     # gmake clean keeps old .debs; never verify a stale one
 gmake package FINALPACKAGE=1        # -> probe/packages/*.deb
 gmake clean                         # remove .theos/ and build products
-../scripts/verify-package.sh packages/com.aimeeaidanu.dynamicnotch.probe_0.0.1_iphoneos-arm64.deb
+../scripts/verify-package.sh packages/com.aimeeaidanu.dynamicnotch.probe_0.0.2_iphoneos-arm64.deb
 ```
 
 `gmake install`, `gmake do` and every other goal ending in `install` (`internal-install`,
@@ -50,7 +50,7 @@ gmake clean                         # remove .theos/ and build products
 is set. An `internal-install::` recipe that fails runs before Theos's own as a second rail. Only set it in a session where the device owner has explicitly approved an install (see
 [DEVICE_TESTING.md](DEVICE_TESTING.md)).
 
-## Verification results (M0, probe 0.0.1)
+## Verification results (probe 0.0.2)
 
 Command: `gmake package FINALPACKAGE=1`. It compiles six ObjC files with
 `-fobjc-arc -Wall -Wextra -Werror` and produces no compiler warnings. The linker prints one
@@ -60,7 +60,7 @@ warning from Theos's default flags: `ld: warning: -multiply_defined is obsolete`
 
 | Check | Result |
 |---|---|
-| Package | `com.aimeeaidanu.dynamicnotch.probe_0.0.1_iphoneos-arm64.deb`. Its digest changes with every rebuild (tar mtimes), so the PR description records the **payload digests** instead (see Reproducibility below) |
+| Package | `com.aimeeaidanu.dynamicnotch.probe_0.0.2_iphoneos-arm64.deb`. Its digest changes with every rebuild (tar mtimes), so the PR description records the **payload digests** instead (see Reproducibility below) |
 | `Architecture` | `iphoneos-arm64` (rootless); payload listing (via `tar -tf`) is non-empty and entirely under `/var/jb` |
 | `Depends` | `mobilesubstrate, firmware (>= 16.4), firmware (<< 16.5)` |
 | Payload | `/var/jb/Library/MobileSubstrate/DynamicLibraries/DynamicNotchProbe.{dylib,plist}` only. No maintainer scripts |
@@ -75,6 +75,13 @@ warning from Theos's default flags: `ld: warning: -multiply_defined is obsolete`
 
 Negative tests: a copy of the package with an added `postinst` and an added `Executables` filter
 entry fails with `CHECKS FAILED`, on exactly the maintainer-script and filter checks.
+
+Decoder rules: `scripts/test-decode-rules.sh` assembles short arm64e sequences with the CLT clang
+and runs them through `probe/src/DNPDecodeRules.h`, the exact header the probe compiles. It checks
+which instructions produce `ref`/`load` annotations: calls (BL, BLR, BLRAA/AB/AAZ/ABZ) clobber the
+tracked registers, writeback forms (pre/post-index LDR/STR/LDP/STP/LDRAA, SIMD post-index) clobber
+the base, and paired forms (LDP/LDNP/LDPSW Rt2, LDXP/LDAXP Rt2, STXR status, CAS/CASP Rs and Rs+1)
+clobber the second register. It needs no device and nothing beyond the CLT.
 
 ## Reproducibility
 

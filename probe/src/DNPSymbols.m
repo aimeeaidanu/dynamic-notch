@@ -1,4 +1,5 @@
 #import "DNPSymbols.h"
+#import "DNPDecodeRules.h"
 #import "DNPEnvironment.h"
 #import "DNPLog.h"
 #import <dlfcn.h>
@@ -166,14 +167,7 @@ static NSString *DNPDescribeDataReference(uintptr_t address) {
 
 #pragma mark - Decoding helpers (AArch64)
 
-static int64_t DNPAdrpPageOffset(uint32_t insn) {
-    int64_t immlo = (insn >> 29) & 0x3, immhi = (insn >> 5) & 0x7FFFF;
-    return (int64_t)((uint64_t)((immhi << 2) | immlo) << 43) >> 31;  // sext(imm21) << 12
-}
-
-static BOOL DNPIsAdrp(uint32_t insn) { return (insn & 0x9F000000) == 0x90000000; }
-static BOOL DNPIsLdrX(uint32_t insn) { return (insn & 0xFFC00000) == 0xF9400000; }  // LDR Xt, [Xn, #imm]
-static BOOL DNPIsAddX(uint32_t insn) { return (insn & 0xFF800000) == 0x91000000; }  // ADD Xd, Xn, #imm{, LSL #12}
+// ADRP/ADD/LDR matching and register tracking live in DNPDecodeRules.h (host-tested).
 static BOOL DNPIsRet(uint32_t insn) { return insn == 0xD65F03C0 || insn == 0xD65F0BFF || insn == 0xD65F0FFF; }
 static BOOL DNPIsIndirectBranch(uint32_t insn) {
     return (insn & 0xFFFFFC1F) == 0xD61F0000 ||  // BR Xn
@@ -287,7 +281,7 @@ static void DNPCheckForeignCode(NSString *label, const uint32_t *code, unsigned 
         } else if (DNPIsIndirectBranch(insn)) {
             target = regs[(insn >> 5) & 0x1F];
         } else {
-            if ((insn & 0x1F) != 31) regs[insn & 0x1F] = 0;
+            DNPForgetWrittenRegisters(insn, regs);
         }
         if (target && !DNPIsSystemAddress(target)) {
             DNPLogStatus(@"[HOOKED?] %@ branches to non-Apple code at +0x%x", label, i * 4);
@@ -314,33 +308,9 @@ static void DNPDecode(const uint32_t *code, unsigned count, uintptr_t start, uns
                        stub ? [NSString stringWithFormat:@"  -> %@", stub] : @"");
             }
             if (isCall) memset(adrp, 0, sizeof(adrp));  // caller-saved registers are clobbered
-        } else if (DNPIsAdrp(insn)) {
-            adrp[insn & 0x1F] = (pc & ~(uintptr_t)0xFFF) + DNPAdrpPageOffset(insn);
-        } else if (DNPIsAddX(insn)) {
-            uint32_t rn = (insn >> 5) & 0x1F, rd = insn & 0x1F;
-            if (adrp[rn]) {
-                uintptr_t imm = (insn >> 10) & 0xFFF;
-                if (insn & 0x00400000) imm <<= 12;
-                uintptr_t address = adrp[rn] + imm;
-                DNPLog(@"   +0x%03x ref %@", i * 4, DNPDescribeDataReference(address));
-                uintptr_t invoke = DNPGlobalBlockInvoke(address);
-                if (invoke) [blocks addObject:@(invoke)];
-                // Keep tracking (ADRP/ADD/LDR [xd, #imm] is common), but never for SP (rd == 31).
-                adrp[rd] = rd == 31 ? 0 : address;
-            } else {
-                adrp[rd] = 0;
-            }
-        } else if (DNPIsLdrX(insn)) {
-            uint32_t rn = (insn >> 5) & 0x1F, rt = insn & 0x1F;
-            if (adrp[rn]) {
-                uintptr_t slot = adrp[rn] + ((insn >> 10) & 0xFFF) * 8;
-                uint64_t value = 0;
-                NSString *pointee = DNPRead(slot, &value, sizeof(value)) ? DNPDescribeLoadedValue(value)
-                                                                         : @"(unreadable)";
-                DNPLog(@"   +0x%03x load [%@] = %@", i * 4, DNPSymbolize(slot), pointee);
-            }
-            adrp[rt] = 0;
-        } else if ((insn & 0x7F800000) == 0x71000000 && (insn & 0x1F) == 0x1F) {  // CMP Wn/Xn, #imm
+            continue;
+        }
+        if ((insn & 0x7F800000) == 0x71000000 && (insn & 0x1F) == 0x1F) {  // CMP Wn/Xn, #imm
             uint32_t imm = (insn >> 10) & 0xFFF;
             if (insn & 0x00400000) imm <<= 12;
             if (DNPIsInterestingImmediate(imm)) DNPLog(@"   +0x%03x cmp #%u  [artwork subtype]", i * 4, imm);
@@ -350,13 +320,19 @@ static void DNPDecode(const uint32_t *code, unsigned count, uintptr_t start, uns
             if (((insn >> 21) & 0x3) == 0 && DNPIsInterestingImmediate(imm)) {
                 DNPLog(@"   +0x%03x mov #%u  [artwork subtype]", i * 4, imm);
             }
-            adrp[insn & 0x1F] = 0;
-        } else {
-            // Most instructions write Rd in bits 0-4; forget any page tracked there. This can also
-            // drop tracking on stores/conditional branches, which only loses annotations.
-            adrp[insn & 0x1F] = 0;
-            // Load/store pair (LDP/LDNP/LDPSW/STP, all index forms) also names Rt2 in bits 10-14.
-            if ((insn & 0x3A000000) == 0x28000000) adrp[(insn >> 10) & 0x1F] = 0;
+        }
+        // Register tracking (ADRP pages, ADD refs, LDR slots, clobbers by calls, writeback and pairs).
+        uintptr_t address = 0;
+        DNPNote note = DNPTrackInstruction(insn, pc, adrp, &address);
+        if (note == DNPNoteRef) {
+            DNPLog(@"   +0x%03x ref %@", i * 4, DNPDescribeDataReference(address));
+            uintptr_t invoke = DNPGlobalBlockInvoke(address);
+            if (invoke) [blocks addObject:@(invoke)];
+        } else if (note == DNPNoteLoad) {
+            uint64_t value = 0;
+            NSString *pointee = DNPRead(address, &value, sizeof(value)) ? DNPDescribeLoadedValue(value)
+                                                                        : @"(unreadable)";
+            DNPLog(@"   +0x%03x load [%@] = %@", i * 4, DNPSymbolize(address), pointee);
         }
     }
     // dispatch_once bodies are global blocks; follow them one level so the cached MobileGestalt read

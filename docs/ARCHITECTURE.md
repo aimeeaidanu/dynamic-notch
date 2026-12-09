@@ -54,14 +54,17 @@ A single SpringBoard-only tweak package, `com.aimeeaidanu.dynamicnotch`, arrives
    - Conflict check: stay inert if DynamicPeninsula or another island tweak is loaded. DynamicNotch loads first,
      so an image scan in `%ctor` is not enough (RESEARCH.md §6.8).
 2. **Enable layer**: the *narrowest* gate hook that makes `SBSystemApertureController` come up.
-   The preferred order is to keep the side effects small:
+   **Superseded by RESEARCH.md §6.8** after run 1: a call-site-scoped `SBFEffectiveArtworkSubtype` hook,
+   with `SBSIsSystemApertureAvailable`/`SBUIIsSystemApertureEnabled` not hooked. The original order was:
    1. hook only the gate(s) that controller and window creation consult (`SBSIsSystemApertureAvailable` /
       `SBUIIsSystemApertureEnabled` / `SBSEnableJindo`, depending on what the probe shows);
    2. only if creation is gated on `SBFEffectiveArtworkSubtype()` itself (as in iOS 18.2), hook it to
       return 2556 and then review each 2556 consumer (Face ID glyph, recording indicators,
       CoverSheet, legacy pill) individually.
 
-   Hooks use ElleKit's `MSHookFunction` and are installed in `%ctor`, because the gates cache with `dispatch_once`.
+   Hooks use ElleKit's `MSHookFunction`. Only a hook that changes a cached value (`dispatch_once`) must be
+   installed before SpringBoard's first gate call; a call-site-scoped hook only before the first aperture-creator
+   call (RESEARCH.md §6.8).
 3. **Geometry layer**: override `SBUISystemApertureLayoutMetrics` so that the island's *minimal*
    shape is the physical notch:
    - `-sensorRegionSize` → the notch size (161.333 × 33.667 pt, measured by the probe);

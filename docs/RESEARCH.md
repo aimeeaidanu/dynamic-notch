@@ -103,7 +103,9 @@ No upstream code is reused in this repository.
   `ArtworkTraits` → `ArtworkDeviceSubType`.
 - HYPOTHESIS: because the gates cache their result, hooks must be installed in the tweak
   constructor, before SpringBoard's first call. ElleKit loads tweaks before `UIApplicationMain`,
-  so this should hold.
+  so this should hold. **Refined by §6.8**: this applies only to a hook that changes a cached value
+  (the global fallback). A call-site-scoped entry hook only has to precede the first
+  aperture-creator call.
 - CAVEAT for reading probe dumps: if DynamicPeninsula or another loaded tweak has already hooked a
   gate function or method, the probe reads the tweak's trampoline instead of Apple's code. Reading it is
   safe. The probe flags this itself: `[FOREIGN]` when the function or IMP lies outside Apple images
@@ -257,9 +259,10 @@ No finding here counts as a hook fingerprint. Fingerprints need the clean run (�
   - SpringBoard's ordinary, unflagged calls also go there, including the most heavily used
     runtime-helper stubs (by call count).
   - That range is the dyld shared cache's stub area, which `dladdr` attributes to no image.
-  - The branch reach also fits a stub. `b` encodes +0x66299dc (about 102 MiB), which stays inside
-    the shared region. A hooking library's trampoline is mapped outside the cache. ElleKit would reach
-    it with a multi-instruction far-branch patch, not a single in-cache `b`.
+  - The branch reach also fits a stub. `b` encodes +0x66299dc (about 102 MiB). A `b` reaches only
+    ±128 MiB, and from `SBEnableJindo` that window lies inside the shared region, where no tweak
+    image or trampoline can be mapped. Item 1's `_dyld_get_shared_cache_range()` check confirms this
+    on the device.
   - The simplest reading is `SBEnableJindo() { return SBSEnableJindo(); }` as a tail call through an
     import stub.
   - The probe's heuristic treats "not in any image" as non-Apple, which causes the flag.
@@ -545,9 +548,12 @@ DynamicPeninsula loads **two** images into SpringBoard (`DynamicPeninsula.dylib`
 (`ChoicySB.dylib` is loaded), so no new install is needed. Offline IPSW analysis stays deferred.
 
 If item 1 still cannot resolve `0x201f76b10`, run 2 prints `[HOOKED?]` for `SBEnableJindo` again.
-That one flag is accepted as clean only when the logged target lies inside
-`_dyld_get_shared_cache_range()` and its raw words decode offline to a branch into an Apple symbol.
-Any other `[FOREIGN]`/`[HOOKED?]` line keeps the run from counting as clean.
+The logged raw words then only identify the unhandled stub shape, for a decoder update or for the
+deferred offline firmware analysis (DEVICE_TESTING.md §7 option A). They cannot prove an Apple
+target offline, because the output policy prints no in-image addresses. In that case the other
+functions' fingerprints still count if they carry no flag, provided the target lies inside
+`_dyld_get_shared_cache_range()`. `SBEnableJindo` itself stays unresolved, and M1b stays blocked on
+its chain (§6.8). Any other `[FOREIGN]`/`[HOOKED?]` line keeps the run from counting as clean.
 
 ### 6.8 M1b architecture (draft; depends on run 2)
 
@@ -594,9 +600,9 @@ hook targets need L3 identities and clean fingerprints, and the pill-provider pa
   - Every other caller gets the original 2532.
   - Assumption to verify: ElleKit enters the replacement by a branch that keeps `x30` as the
     caller's return address.
-    - If another hook chains in front, no address matches, and every caller gets 2532 (stock
-      behavior, no island). This side fails safe. The pill provider's `SBSEnableJindo` side does
-      not: see the asymmetry under **Pill provider**.
+    - If another hook chains in front before the latch (see **Pill provider**), no address
+      matches, and every caller gets 2532 (stock behavior, no island). This side fails safe. The
+      pill provider's `SBSEnableJindo` side does not: see the asymmetry under **Pill provider**.
   - Home-screen layout, screen type 17, CoverSheet, the Face ID glyph and the `UISDisplayContext`
     published to apps therefore stay on stock notch behavior.
   - A global subtype override (the 16.5 injector's approach) is the fallback only. It would move
@@ -615,19 +621,34 @@ hook targets need L3 identities and clean fingerprints, and the pill-provider pa
     `SBSEnableJindo` side, once the aperture window flow has started, sends the pill init to
     `NSAssertionHandler`: SpringBoard crashes on every respring. So the flag side may never rely on
     `x30` matching.
+  - **Decide once, then commit (latch).** All checks run once, at the first scoped stub S call
+    (whichever verified site comes first), before any 2556 is returned: the `inert` flag, the kill
+    switch, hook integrity and the flag-side condition below. The result is latched.
+    - If the latch says no, every site returns 2532 for this SpringBoard lifetime (stock, no
+      island).
+    - If it says yes, every scoped site, the pill's included, returns 2556 from then on and never
+      falls back on its own. At the pill site 2532 would itself trigger the assertion, so a later
+      fallback is never safe.
+    - After the commit point, a failure on the flag side (a hook installed later that
+      short-circuits `SBSEnableJindo`, or a DynamicPeninsula image loaded later) cannot be made
+      safe. Detection therefore belongs before the commit point, and the crash counter is the
+      backstop. `inert` set after the latch is only logged.
   - **Flag on natively (preferred).** If run 2's item 3 shows the flag call returning true, M1b
-    hooks nothing on the flag side and scopes the pill's stub S call site in. This needs run 2 to
-    resolve `SBEnableJindo → SBSEnableJindo → _os_feature_enabled_impl`; only then is
+    hooks nothing on the flag side and scopes the pill's stub S call site in. At the latch, M1b
+    calls `SBEnableJindo()` once and stays stock if it returns false. That is allowed only after
+    run 2 resolves `SBEnableJindo → SBSEnableJindo → _os_feature_enabled_impl`; only then is
     `SBEnableJindo()` known to be a side-effect-free feature-flag read.
   - **Flag off.** Scope the flag through ObjC, not `x30`:
-    - `MSHookMessageEx` on `-[SBSystemApertureStatusBarPillElementProvider init]` raises a
-      thread-local depth counter around the call to the original.
-    - A hook on `SBSEnableJindo` (20 bytes) returns true only while that counter is non-zero on the
-      calling thread. Every other caller keeps the real flag. C-level chaining on `SBSEnableJindo`
-      does not change this, because a chained hook still calls through to ours.
-    - Before returning 2556 at any stub S site, check that both hooks are installed and that
-      `SBSEnableJindo`'s entry words still equal the words recorded right after our installation.
-      If anything differs, return 2532 and log once (stock, no island).
+    - `MSHookMessageEx` on `-[SBSystemApertureStatusBarPillElementProvider init]` sets a
+      thread-local one-shot token on entry and clears it on exit.
+    - A hook on `SBSEnableJindo` (20 bytes) returns true only by consuming that token on the calling
+      thread. Run 1 shows that `bl SBEnableJindo` at +0x20 is the init's first call (no `bl` in
+      +0x0…+0x1c), so the first `SBSEnableJindo` call inside the init is the pill's own. Callees
+      of the init, such as status-bar code, keep the real flag, and so does every other caller.
+    - The token does not depend on `x30`, so a well-behaved chained hook that calls through still
+      works. A short-circuiting hook cannot be told apart from a chaining one at runtime, so the
+      latch is conservative: it requires both hooks installed and `SBSEnableJindo`'s entry words
+      unchanged since our installation. Otherwise it latches no (stock, log once).
     - This needs run 2 to show `SBEnableJindo`'s branch reaching `SBSEnableJindo`. If it goes
       elsewhere, this plan changes.
   - If neither branch applies, the tweak stays inert and logs once.

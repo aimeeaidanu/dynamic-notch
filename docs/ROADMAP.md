@@ -28,6 +28,10 @@ gate before it is passed.
    excluded from SpringBoard first; offline IPSW analysis deferred until shown to be needed).
 4. Decide the minimal gate set. Review gate.
 
+Status: run 1 (with DynamicPeninsula) is analysed in RESEARCH.md §6. It answers the gate and
+caching questions at the code-shape level and confirms the notch rect. A clean run 2 with probe 0.0.3
+is proposed (RESEARCH.md §6.7) and waits for owner approval.
+
 ## M1b: minimal native island in the notch
 
 New `tweak/` package (`com.aimeeaidanu.dynamicnotch`), SpringBoard only.

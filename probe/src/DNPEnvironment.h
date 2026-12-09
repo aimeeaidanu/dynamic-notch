@@ -1,0 +1,20 @@
+// DNPEnvironment — exact-target gate and passive environment facts.
+
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// Exact target. Anything else makes the probe do nothing.
+extern NSString *const DNPTargetProductType;  // iPhone14,7
+extern NSString *const DNPTargetBuild;        // 20E252
+extern const NSInteger DNPTargetMajor, DNPTargetMinor, DNPTargetPatch;  // 16.4.1
+
+/// YES only in SpringBoard on iPhone14,7 running 16.4.1 (20E252) under a rootless jailbreak.
+/// On NO, `reason` explains which check failed.
+BOOL DNPIsExactTarget(NSString *_Nullable *_Nullable reason);
+
+/// Logs device/OS/jailbreak facts, read-only MobileGestalt answers and non-system images
+/// loaded into SpringBoard (to spot DynamicPeninsula or other island/notch tweaks).
+void DNPLogEnvironment(void);
+
+NS_ASSUME_NONNULL_END

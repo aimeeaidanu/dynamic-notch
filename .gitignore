@@ -25,3 +25,8 @@ compile_commands.json
 # Credentials and local overrides
 .env
 *.local.mk
+
+# Probe reports and other device output
+probe-report*.txt
+*.p12
+*.mobileprovision

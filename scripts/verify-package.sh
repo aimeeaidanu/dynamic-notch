@@ -80,7 +80,7 @@ for bin in $bins; do
     check "no build-machine paths embedded (/Users/)" "! strings -a '$bin' | grep -q '/Users/'"
     check "embedded code signature (CodeDirectory)" "ldid -h '$bin' 2>/dev/null | grep -q '^CDHash='"
     check "no hooking or state-mutating imports" \
-        "! grep -qE '_(MSHook|LHHook|rebind_symbols|method_setImplementation|method_exchangeImplementations|class_replaceMethod|class_addMethod|class_addIvar|class_setSuperclass|method_setTypeEncoding|object_setIvar|object_setClass|objc_setAssociatedObject|objc_allocateClassPair|MGSetAnswer|vm_protect|mach_vm_protect|vm_write|mach_vm_write|dlopen)' '$work/imports'"
+        "! grep -qE '_(MSHook|LHHook|rebind_symbols|method_setImplementation|method_exchangeImplementations|class_replaceMethod|class_addMethod|class_addIvar|class_setSuperclass|method_setTypeEncoding|object_setIvar|object_setClass|objc_setAssociatedObject|objc_allocateClassPair|objc_registerClassPair|class_addProtocol|class_addProperty|class_replaceProperty|imp_implementationWithBlock|MGSetAnswer|CFPreferencesSet|vm_protect|mach_vm_protect|mprotect|vm_write|mach_vm_write|vm_remap|mach_vm_remap|dlopen)' '$work/imports'"
 done
 
 [ "$fail" -eq 0 ] && echo "== ALL CHECKS PASSED" || { echo "== CHECKS FAILED"; exit 1; }

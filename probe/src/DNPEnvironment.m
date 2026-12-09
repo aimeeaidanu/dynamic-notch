@@ -60,6 +60,12 @@ BOOL DNPIsExactTarget(NSString **reason) {
     return YES;
 }
 
+BOOL DNPIsAppleImage(const char *path, const struct mach_header *header) {
+    if (!path) return NO;
+    if (strncmp(path, "/System/", 8) == 0) return YES;  // sealed system volume
+    return strncmp(path, "/usr/lib/", 9) == 0 && header && (header->flags & MH_DYLIB_IN_CACHE);
+}
+
 static NSString *DNPDescribe(CFTypeRef value) {
     if (!value) {
         return @"(null)";
@@ -114,10 +120,9 @@ static void DNPLogLoadedImages(void) {
     NSUInteger nonSystem = 0;
     for (uint32_t i = 0; i < count; i++) {
         const char *cName = _dyld_get_image_name(i);
-        if (!cName) continue;
+        if (!cName || DNPIsAppleImage(cName, _dyld_get_image_header(i))) continue;
         NSString *name = @(cName);
         if (!name) continue;  // non-UTF-8 path
-        if ([name hasPrefix:@"/System/"] || [name hasPrefix:@"/usr/lib/"]) continue;
         nonSystem++;
         name = DNPRedactPath(name);
         NSString *lower = name.lowercaseString;
@@ -130,7 +135,7 @@ static void DNPLogLoadedImages(void) {
         }
         DNPLogDetail(@"%@ %@", flagged ? @"[RELEVANT]" : @"[image]   ", name);
     }
-    DNPLog(@"%u images total, %lu outside /System and /usr/lib", count, (unsigned long)nonSystem);
+    DNPLog(@"%u images total, %lu not Apple (outside /System and the shared cache)", count, (unsigned long)nonSystem);
 }
 
 void DNPLogEnvironment(void) {

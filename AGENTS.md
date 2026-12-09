@@ -41,7 +41,9 @@ stay completely inert on mismatch.
   hook. Record the evidence in `docs/RESEARCH.md`.
 - Keep confirmed findings and hypotheses apart, and label them as such.
 - Check upstream licenses before reusing any code. As of M0, **no upstream code is reused**:
-  VisibleIsland and DynamicNotLand have no license, and DynamicCowTS is GPL-3.0.
+  VisibleIsland and DynamicNotLand have no license, and DynamicCowTS is GPL-3.0. The only vendored
+  third-party files are the MIT-licensed Council skill (`.agents/skills/council/`), which is an agent
+  process document, not product code.
 - Keep code minimal, modular and readable. Use one Theos subproject per package
   (`probe/`, later `tweak/`). Shared build settings live in `mk/toolchain.mk`.
 - Code compiles with `-Wall -Wextra -Werror` and ARC.

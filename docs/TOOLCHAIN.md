@@ -71,20 +71,30 @@ warning from Theos's default flags: `ld: warning: -multiply_defined is obsolete`
 | Linked | libobjc, Foundation, CoreFoundation, UIKit, libMobileGestalt, libSystem. **CydiaSubstrate/ElleKit are not linked**: the probe calls no hook API |
 | Signature | ldid embedded CodeDirectory (sha1+sha256), no entitlements. This is the standard form for Dopamine tweaks: the jailbreak trusts ad-hoc-signed `/var/jb` binaries and no Apple certificate is needed |
 | Build paths | `strings` finds no `/Users/` path in the dylib (no build-machine paths shipped) |
-| Hook / mutation imports | none. Checked against `MSHook*`, `LHHook*`, `rebind_symbols`, `method_setImplementation`, `method_exchangeImplementations`, `class_replaceMethod`, `class_addMethod`, `class_addIvar`, `class_setSuperclass`, `method_setTypeEncoding`, `object_setIvar`, `object_setClass`, `objc_setAssociatedObject`, `objc_allocateClassPair`, `MGSetAnswer`, `(mach_)vm_protect`, `(mach_)vm_write`, `dlopen`. Tool output is captured to files first, so a failing `otool`/`nm` cannot produce a false pass |
+| Hook / mutation imports | none. Checked against `MSHook*`, `LHHook*`, `rebind_symbols`, `method_setImplementation`, `method_exchangeImplementations`, `class_replaceMethod`, `class_addMethod`, `class_addIvar`, `class_setSuperclass`, `method_setTypeEncoding`, `object_setIvar`, `object_setClass`, `objc_setAssociatedObject`, `objc_allocateClassPair`, `objc_registerClassPair`, `class_addProtocol`, `class_addProperty`, `class_replaceProperty`, `imp_implementationWithBlock`, `MGSetAnswer`, `CFPreferencesSet*`, `(mach_)vm_protect`, `mprotect`, `(mach_)vm_write`, `(mach_)vm_remap`, `dlopen`. Tool output is captured to files first, so a failing `otool`/`nm` cannot produce a false pass |
 
 Negative tests: a copy of the package with an added `postinst` and an added `Executables` filter
 entry fails with `CHECKS FAILED`, on exactly the maintainer-script and filter checks.
 
 ## Reproducibility
 
-`mk/toolchain.mk` exports `ZERO_AR_DATE=1`. Without it, ld64 records object-file mtimes in the
-debug map, so `LC_UUID` and the dylib digest change on every clean build. With it, two clean builds
-of the same checkout, at the same path and with the same toolchain, give a byte-identical dylib and
-plist. `verify-package.sh` prints both as "payload digests (reproducible)". The `.deb` is still not
-reproducible (tar member mtimes), so its digest only identifies one file. To match a build to a
-reviewed commit, compare payload digests, not `.deb` digests. A different Theos, CLT or SDK version
-may change the payload; that is expected and is not a verification failure by itself.
+ld64 derives `LC_UUID` from the linked output, including the debug map that Theos later strips.
+That map records object-file mtimes and the absolute build path, so by default the dylib digest
+changes on every clean build and between checkouts at different paths. `mk/toolchain.mk` removes
+both:
+
+- `ZERO_AR_DATE=1` zeroes the recorded mtimes;
+- `-fdebug-compilation-dir=.` records `.` as the compilation directory. It is a constant flag, so
+  Theos's object-file tag (a hash of the CFLAGS) stays path-independent;
+- `-Wl,-oso_prefix,<project dir>/` makes debug-map object paths relative to the project directory,
+  where Theos runs `dsymutil`, so the `.dSYM` still resolves.
+
+Result (round 2 test): three clean builds of the same commit from checkouts at paths of different
+lengths gave the same dylib digest. `verify-package.sh` prints the dylib and plist digests as
+"payload digests (reproducible)". The `.deb` is still not reproducible (tar member mtimes), so its
+digest only identifies one file. To match a build to a reviewed commit, compare payload digests,
+not `.deb` digests. A different Theos, CLT or SDK version may change the payload; that is expected
+and is not a verification failure by itself.
 
 ## Offline disassembly
 

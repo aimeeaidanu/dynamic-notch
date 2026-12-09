@@ -178,8 +178,10 @@ void DNPLogRuntimeManifest(void) {
                 missingSelectors++;
                 DNPLog(@"   [MISSING] %@", entry);
             } else {
+                // Class methods are found on the metaclass, so compare against the lookup root.
+                Class root = isClassMethod ? object_getClass((id)cls) : cls;
                 DNPLog(@"   [ok] %@  %@%@", entry, types,
-                       owner == cls ? @"" : [NSString stringWithFormat:@"  (inherited from %s)", class_getName(owner)]);
+                       owner == root ? @"" : [NSString stringWithFormat:@"  (inherited from %s)", class_getName(owner)]);
             }
         }
     }

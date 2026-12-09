@@ -1,4 +1,5 @@
 #import "DNPSymbols.h"
+#import "DNPEnvironment.h"
 #import "DNPLog.h"
 #import <dlfcn.h>
 #import <mach/mach.h>
@@ -82,13 +83,13 @@ static NSString *DNPSymbolize(uintptr_t address) {
     return [NSString stringWithFormat:@"%@+0x%lx", image, (unsigned long)(address - (uintptr_t)info.dli_fbase)];
 }
 
-// YES if the address lies in an Apple image (dyld shared cache or the SpringBoard binary). Tweaks
-// on this rootless target load from /var/jb (or its /private/preboot realpath); ElleKit
-// trampolines live in anonymous memory. Neither matches.
+// YES if the address lies in an Apple image (see DNPIsAppleImage). Tweaks on this rootless target
+// load from /var/jb (or its /private/preboot realpath); ElleKit trampolines live in anonymous
+// memory. Neither matches.
 static BOOL DNPIsSystemAddress(uintptr_t address) {
     Dl_info info;
-    if (address == 0 || !dladdr((const void *)address, &info) || !info.dli_fname) return NO;
-    return strncmp(info.dli_fname, "/System/", 8) == 0 || strncmp(info.dli_fname, "/usr/lib/", 9) == 0;
+    if (address == 0 || !dladdr((const void *)address, &info)) return NO;
+    return DNPIsAppleImage(info.dli_fname, (const struct mach_header *)info.dli_fbase);
 }
 
 // Whitespace-free token "<image>_<offset>" that is stable across boots (the slide applies to the
@@ -140,6 +141,18 @@ static uintptr_t DNPGlobalBlockInvoke(uintptr_t address) {
     if (DNPStrip((uintptr_t)words[0]) != globalBlockClass) return 0;
     if (!((uint32_t)words[1] & (1u << 28))) return 0;  // BLOCK_IS_GLOBAL
     return DNPStrip((uintptr_t)words[2]);
+}
+
+static NSString *DNPDescribeDataReference(uintptr_t address);
+
+// Value loaded from a global slot. Values outside every image (heap singletons, counters,
+// dispatch_once tokens) are not printed as addresses: small values as integers, others redacted.
+static NSString *DNPDescribeLoadedValue(uint64_t raw) {
+    uintptr_t value = DNPStrip((uintptr_t)raw);
+    Dl_info info;
+    if (value && dladdr((const void *)value, &info)) return DNPDescribeDataReference(value);
+    if (raw <= 0xFFFFFFFFull) return [NSString stringWithFormat:@"#%llu", (unsigned long long)raw];
+    return @"<non-image value>";
 }
 
 static NSString *DNPDescribeDataReference(uintptr_t address) {
@@ -322,9 +335,8 @@ static void DNPDecode(const uint32_t *code, unsigned count, uintptr_t start, uns
             if (adrp[rn]) {
                 uintptr_t slot = adrp[rn] + ((insn >> 10) & 0xFFF) * 8;
                 uint64_t value = 0;
-                NSString *pointee = DNPRead(slot, &value, sizeof(value))
-                                        ? DNPDescribeDataReference(DNPStrip((uintptr_t)value))
-                                        : @"(unreadable)";
+                NSString *pointee = DNPRead(slot, &value, sizeof(value)) ? DNPDescribeLoadedValue(value)
+                                                                         : @"(unreadable)";
                 DNPLog(@"   +0x%03x load [%@] = %@", i * 4, DNPSymbolize(slot), pointee);
             }
             adrp[rt] = 0;

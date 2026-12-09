@@ -32,5 +32,7 @@ void DNPLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 void DNPLogDetail(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 /// Writes the report atomically. Returns NO on failure (failure is also logged to os_log).
 BOOL DNPLogWriteReport(void);
+/// Releases the report buffer so it does not stay in SpringBoard's heap after the run.
+void DNPLogDiscard(void);
 
 NS_ASSUME_NONNULL_END

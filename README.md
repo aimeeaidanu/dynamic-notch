@@ -69,5 +69,7 @@ following [docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md).
 
 ## License
 
-No license has been chosen yet. All rights reserved by the owner until one is added. The repository
-contains no third-party code. Upstream projects were studied for research only; see RESEARCH.md for their licenses.
+No license has been chosen yet. All rights reserved by the owner until one is added. The probe and
+all other project code contain no third-party code. The one vendored third-party file set is the
+Council agent skill in `.agents/skills/council/` (MIT, license and upstream revision kept there; see
+its UPSTREAM.md). Upstream projects were studied for research only; see RESEARCH.md for their licenses.

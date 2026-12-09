@@ -40,8 +40,8 @@ rm -rf packages && gmake clean && gmake package FINALPACKAGE=1
 
 To match a build to a reviewed commit, compare the **payload digests** printed by
 `verify-package.sh` (dylib and filter plist) with the ones in the PR description. They are
-reproducible across clean rebuilds of the same commit with the same toolchain, because
-`mk/toolchain.mk` sets `ZERO_AR_DATE=1`. The `.deb` digest is **not** reproducible (tar
+reproducible across clean rebuilds of the same commit with the same toolchain, from any checkout
+path (see TOOLCHAIN.md §Reproducibility). The `.deb` digest is **not** reproducible (tar
 mtimes differ on every build), so it only identifies one particular file. Install the exact
 `.deb` you verified.
 
@@ -69,7 +69,7 @@ about a minute, go to §6. If no report appears, check Console for
 - Look in the report for these values:
   - `completed=1`
   - the `Environment` section shows `iPhone14,7` / `20E252` / `16.4.1`
-  - the `Gate symbols` / `[found]` lines
+  - the `Candidate gate functions` / `Gate-consuming methods` sections and their `[found]` lines
   - `systemApertureWindowPresent=` (expected to be `0` on stock behavior)
 - **Review the report before you share it** (§4.1).
 - Never commit reports to git. `.gitignore` excludes `diagnostics/` and `probe-report*.txt`.
@@ -81,7 +81,7 @@ about a minute, go to §6. If no report appears, check Console for
 | Device model, iOS version and build, `/var/jb` presence. | UDID, serial number, ECID, phone number, account data: never queried. |
 | Names of loaded non-Apple images (tweaks, ElleKit) and their `/var/jb/...` paths. | The randomized `/private/preboot/<hash>/jb-<id>` prefix: rewritten to `/var/jb`, or masked as `/private/preboot/<redacted>/...`. The `/var/jb` symlink target shows only its last component. |
 | Screen, scene and window geometry; class, method and ivar metadata. | Heap pointers: ivars are logged as `set`/`nil` only. |
-| Instruction words and symbolized references (`image`+offset or `image`\`symbol+offset`). | Absolute addresses, except for code outside every image (`0x... (not in any image)`). These are per-boot (ASLR), not identifiers. |
+| Instruction words and symbolized references (`image`+offset or `image`\`symbol+offset`). | Absolute addresses, except for code outside every image (`0x... (not in any image)`, e.g. a hook trampoline). These are per-boot (ASLR), not identifiers. Values loaded from global slots that point outside every image (heap singletons) are shown as `<non-image value>`; small scalars as `#n`. |
 
 os_log: status lines are public. Summary lines use `%{private}` and show as `<private>`
 unless private logging was enabled on the device. Detail lines (image list, instruction
@@ -107,7 +107,7 @@ Stop at the first step that works.
 
 | # | Symptom | Action |
 | --- | --- | --- |
-| 1 | One SpringBoard crash or respring, or os_log says `unsuccessful` | No action needed. The `probe.inprogress` sentinel stays behind and every later launch skips the probe. Remove the package (§5) and send the crash log (`Settings → Privacy → Analytics Data → SpringBoard-*.ips`) together with the sentinel's timestamp. |
+| 1 | One SpringBoard crash or respring, or os_log says `unsuccessful` | No emergency action needed. The `probe.inprogress` sentinel stays behind and every later launch skips the probe. Any `probe-report.txt` on disk is from an **earlier** run (compare its `run at` line with the sentinel's date). Remove the package (§5) and send the crash log (`Settings → Privacy → Analytics Data → SpringBoard-*.ips`) together with the sentinel's timestamp. |
 | 2 | You want the probe to stay off without uninstalling | `touch /var/mobile/Library/Logs/DynamicNotch/probe.disabled`, then respring. |
 | 3 | SpringBoard keeps crashing (it should not, because of the sentinel) | Dopamine app → disable **Tweak Injection** (writes `/var/jb/basebin/.safe_mode`) → userspace reboot → remove the package → re-enable Tweak Injection → userspace reboot. |
 | 4 | Device drops into a "safe mode" respring loop | Dopamine's watchdog turns userspace panics into a userspace reboot in safe mode with tweaks off. Remove the package from Sileo/terminal there, then exit safe mode. |

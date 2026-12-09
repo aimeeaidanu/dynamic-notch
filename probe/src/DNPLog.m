@@ -27,7 +27,13 @@ NSString *DNPLogDirectory(void) {
 }
 
 void DNPLogReset(void) {
-    sReport = [NSMutableString stringWithCapacity:256 * 1024];
+    sReport = [NSMutableString string];
+    sReportBytes = 0;
+    sTruncated = NO;
+}
+
+void DNPLogDiscard(void) {
+    sReport = nil;
     sReportBytes = 0;
     sTruncated = NO;
 }

@@ -33,7 +33,7 @@ static void DNPTimed(NSString *name, void (^section)(void)) {
     DNPLogDetail(@"[time] %@: %.0f ms", name, (CFAbsoluteTimeGetCurrent() - start) * 1000.0);
 }
 
-static void DNPRunProbe(void) {
+static void DNPRunProbeOnce(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *dir = DNPLogDirectory();
     NSString *sentinel = [dir stringByAppendingPathComponent:kDNPSentinelName];
@@ -53,7 +53,8 @@ static void DNPRunProbe(void) {
     }
     if ([fm fileExistsAtPath:sentinel]) {
         DNPLogStatus(@"DynamicNotchProbe skipped: previous run did not finish successfully (%@ present). "
-                     @"Inspect the report and crash logs, then delete it to re-arm.", kDNPSentinelName);
+                     @"Any probe-report.txt predates it (compare its 'run at' line with the sentinel's "
+                     @"date). Inspect crash logs, then delete it to re-arm.", kDNPSentinelName);
         return;
     }
     if (![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil] ||
@@ -97,6 +98,11 @@ static void DNPRunProbe(void) {
     }
     [fm removeItemAtPath:sentinel error:nil];
     DNPLogStatus(@"DynamicNotchProbe finished");
+}
+
+static void DNPRunProbe(void) {
+    DNPRunProbeOnce();
+    DNPLogDiscard();
 }
 
 static void DNPScheduleProbe(void) {

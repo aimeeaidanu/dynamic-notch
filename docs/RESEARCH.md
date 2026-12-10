@@ -618,6 +618,13 @@ faulting on unmapped memory. `verify-package.sh` checks the imports.
 `[reach]`, predicate check before `flagInference`). C5-4 and G2 are fixed in item 3's text, G3 in the
 output policy above. C5-1, C5-2 and G1 are handled in §6.8.
 
+**Deferred P3 findings from the probe 0.0.3 council (round 2), not fixed in 0.0.3:** the classref
+search's 256 KiB `__objc_classrefs` read cap and 16-slot match cap drop silently (not expected to be
+reached: the three classes give at most three matching slots per section, and SpringBoard's classrefs
+section is expected to be far below 256 KiB, though run 1 did not measure it), and the IMP table
+copies both images' class names before its first clock check (a few ms past 180 ms at worst). Both are
+to be fixed in the next probe change, if there is one.
+
 ### 6.8 M1b architecture (draft; depends on run 2)
 
 Run 1 is enough to choose the shape of M1b. It is not enough to start writing hooks, because the
@@ -818,10 +825,12 @@ before any hook. Nothing here is implemented. M1b starts only after its own revi
 - **ElleKit filter plists** cannot express "not together with another tweak". Not available.
 
 **Option 3: guard before any hook, through load order (recommended for M1b).**
-- Name the M1b dylib so that it sorts after both DynamicPeninsula images in byte order
-  (`strcmp(name, "DynamicPeninsula.dylib") > 0`) and case-insensitively (`strcasecmp`), so the
-  order holds under either comparison. The exact name is an M1b decision. With F1, its
-  `%ctor` runs after both DynamicPeninsula images have been opened, if they are injected at all.
+- Name the M1b dylib so that it sorts after both DynamicPeninsula images in byte order and
+  case-insensitively, so the order holds under either comparison. The larger image differs per
+  comparison, so both bounds are needed: `strcmp(name, "DynamicPeninsula.dylib") > 0` (`'U'` < `'i'`
+  in bytes) and `strcasecmp(name, "DynamicPenUIKit.dylib") > 0` (`'i'` < `'u'` ignoring case).
+  The exact name is an M1b decision. With F1, its `%ctor` runs after both DynamicPeninsula images
+  have been opened, if they are injected at all.
 - In `%ctor`, before any hook and after the exact-target, kill-switch and crash-counter checks,
   refuse in any of these cases:
   1. An image whose file name starts with `DynamicPen` is loaded.

@@ -25,7 +25,8 @@ NSString *DNPSymbolize(uintptr_t address);
 BOOL DNPIsSystemAddress(uintptr_t address);
 /// Whitespace-free "<image>_<offset>" token, stable across boots; "anon_<address>" outside images.
 NSString *DNPImageOffsetToken(uintptr_t address);
-/// Printable C string of 1..maxLength (at most 256) characters, or nil. Reads never cross into the next page in
+/// Printable C string, or nil. maxLength counts bytes read including the NUL terminator (at most 256), so the
+/// string has 1..MIN(maxLength, 256) - 1 characters. Reads never cross into the next page in
 /// one request, so a string at the end of a mapping is still found.
 NSString *_Nullable DNPReadCString(uintptr_t address, size_t maxLength);
 

@@ -203,10 +203,10 @@ covers only the part that was read. If `SBEnableJindo`'s branch stays unresolved
 
 The owner runs every step. Each device step needs the owner's approval in the current session. Do
 **not** respring between steps 3 and 6, so that the first respring runs 0.0.3 with the exclusion
-already in effect. The folder is reset last (step 5): until then run 1's `probe.done` keeps 0.0.3
-inert, so an accidental respring during steps 3–4 runs nothing. Only Choicy's SpringBoard setting
-changes. DynamicPeninsula stays installed, and no other tweak is touched. Offline IPSW analysis stays
-deferred.
+already in effect. The folder is reset last (step 5): until then a marker file (run 1's `probe.done`,
+or the `probe.disabled` that step 3 creates if none is left) keeps 0.0.3 inert, so an accidental
+respring during steps 3–4 runs nothing. Only Choicy's SpringBoard setting changes. DynamicPeninsula
+stays installed, and no other tweak is touched. Offline IPSW analysis stays deferred.
 
 1. **Mac: check the inputs.**
    - `shasum -a 256 diagnostics/run1/probe-report.txt` must print the run-1 hash recorded in
@@ -218,7 +218,10 @@ deferred.
    page: the tweak-injection switch, whether a custom tweak configuration is on and in which mode
    (deny-list/"Blacklist" or allow-list/"Whitelist"), and the full per-tweak list, scrolled to the end.
    Also screenshot any global Choicy option that affects SpringBoard. Change nothing yet.
-3. **Install 0.0.3** as in §3 steps 1–3 (AirDrop to Filza, check the package screen shows version
+3. **Install 0.0.3.** First, in Filza, check that `/var/mobile/Library/Logs/DynamicNotch/` holds
+   `probe.done`, `probe.inprogress` or `probe.disabled`. If none of them (or the folder) exists,
+   create the folder if needed and an empty `probe.disabled` in it (Filza **+** → **Create File**), so that 0.0.3 stays inert until step 5.
+   Then install as in §3 steps 1–3 (AirDrop to Filza, check the package screen shows version
    `0.0.3`, tap **Install**). If Filza offers **Respring**, tap **Done** instead.
 4. **Exclude DynamicPeninsula from SpringBoard in Choicy.** On the SpringBoard page from step 2, leave
    SpringBoard's tweak injection itself on and change exactly `DynamicPeninsula.dylib` and
@@ -237,7 +240,8 @@ deferred.
 5. **Preserve run 1's report and reset the folder** (Filza, `/var/mobile/Library/Logs/DynamicNotch/`).
    - Move `probe-report.txt` out of the folder. In Filza: select it, **Cut**, go to
      `/var/mobile/Documents/`, **Paste**, then rename it `probe-report-run1.txt`. Keep it until run 2
-     has been analysed.
+     has been analysed. If there is no `probe-report.txt`, skip this; the Mac copy checked in step 1
+     is the run-1 record.
    - Delete `probe.done` and `probe.inprogress`, whichever exist.
    - If `probe.disabled` exists, delete it (otherwise the probe stays off).
    - The folder must now be empty. §4 relies on this: any report in it afterwards is from run 2.

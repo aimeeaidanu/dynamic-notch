@@ -49,7 +49,8 @@ The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
     method against the run-2 words; on any mismatch, install nothing;
   - never coexist with DynamicPeninsula, and log a clear reason. `zDynamicNotch.dylib` sorts after
     DynamicPeninsula's images in byte order, so its `%ctor` runs after they are loaded. It refuses if
-    either is loaded, if its own path is not `/var/jb/usr/lib/TweakInject/zDynamicNotch.dylib`, if its
+    either is loaded, if its own image is not the installed `zDynamicNotch.dylib` (`realpath`
+    comparison), if its
     load-order self-check fails, or if any TweakInject dylib sorts after it
     (RESEARCH.md §6.9 option 3, validated in §7.6, final rules in §8.2; the residual risk of a later
     load is for the owner to decide at this gate).
@@ -96,7 +97,9 @@ The probe can stay in the repo as a development-only diagnostic.
 
 Contingency, only with evidence from the device test: remove a misbehaving stage-1 site from the
 allowlist (it then gets stock 2532) if the island still works without it, or add a stage-2 site
-(a tier-B row, RESEARCH.md §8.3 and §8.8) after its own review and a trace of its 2532 branch.
+(a tier-B row, RESEARCH.md §8.3 and §8.8) after its own review and a trace of its identity, callers
+and 2556 branch (RESEARCH.md §8.7 promotion rule). A crash traced to a stage-1 site that keeps 2532
+is such evidence (RESEARCH.md §8.7 risk 9).
 The first removal candidate is `c5834` (`_completeStartupAfterMainSceneConnect:`), which is
 allowlisted on an untraced island-parity hypothesis (RESEARCH.md §7.7).
 

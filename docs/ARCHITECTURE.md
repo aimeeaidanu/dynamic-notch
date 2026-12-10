@@ -55,7 +55,8 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
    - Conflict check: stay inert if a DynamicPeninsula image is loaded. The check runs before
      any hook is installed. The dylib name `zDynamicNotch.dylib` sorts after DynamicPeninsula's images
      in byte order, the order ElleKit uses on the device, so `%ctor` sees them (RESEARCH.md §6.9, §7.6).
-     It also checks that its own image is `/var/jb/usr/lib/TweakInject/zDynamicNotch.dylib` and refuses
+     It also checks that its own image is the installed `zDynamicNotch.dylib` (`realpath` comparison,
+     since `/var/jb` is a symlink) and refuses
      if any TweakInject dylib sorts after it, so its hook is installed last (RESEARCH.md §8.2 step 4).
      Pass-through hooks alongside DynamicPeninsula are not approved.
 2. **Enable layer** (final plan: [RESEARCH.md §8.4](RESEARCH.md)): one call-site-scoped hook on
@@ -74,8 +75,9 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
      `UISDisplayContext` (apps), CoverSheet, home screen. Exception by design: the
      `SBUIIsSystemApertureEnabled` site makes that function true for every caller in SpringBoard, as on
      an island phone (RESEARCH.md §8.4, residual risk §8.7).
-   - A latch, decided once at the first allowlisted call, commits to "island" or "stock" for the
-     SpringBoard lifetime.
+   - A latch, decided once on the main thread at the first allowlisted call, commits to "island" or
+     "stock" for the SpringBoard lifetime. "Island" requires the notch check, so the island never runs
+     with island-phone geometry.
    - Not hooked: `SBEnableJindo`/`SBSEnableJindo`, `SBSIsSystemApertureAvailable`,
      `SBUIIsSystemApertureEnabled` itself, MobileGestalt.
 3. **Geometry layer** (RESEARCH.md §7.5, §8.5): `MSHookMessageEx` on `SBUISystemApertureLayoutMetrics`
@@ -108,7 +110,7 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
 | Risk | Mitigation |
 |---|---|
 | Creation gate is `SBFEffectiveArtworkSubtype`, which pulls in all 2556 consumers | Confirmed (RESEARCH.md §7.3). Handled by the call-site allowlist: each of the 35 consumers in SpringBoard and SpringBoardUIServices is classified (§7.7); direct callers in unscanned images keep 2532. `SBUIIsSystemApertureEnabled` becomes true process-wide (§8.4); Face ID and CoverSheet are acceptance checks |
-| Assertion in unscanned images or later runtime paths | Not found in the scanned creation path. Crash guard for fast loops, kill switch for slow ones (RESEARCH.md §8.7) |
+| Assertion in unscanned images, later runtime paths, or the 14 scanned sites that keep 2532 untraced while the aperture runs | Not found in the scanned creation path; the untraced sites are an owner decision at the M1a gate. Crash guard for fast loops, kill switch for slow ones (RESEARCH.md §8.7 risks 6 and 9) |
 | Status-bar pill provider asserts if its subtype test fails after the aperture window exists | Allowlisted site plus a thread-local token; latch never falls back after committing (RESEARCH.md §8.4) |
 | Island top corners and notch "ears" do not match | Anchor the island so its top edge sits at y = 0. Tune corner radius and curtain in M2 |
 | Face ID glyph or recording indicator are mispositioned or lost | Their consumers stay on 2532. Explicit M1b acceptance checks |

@@ -984,8 +984,9 @@ All L3: clean dumps, every callee named by the probe's stub and `objc_msgSend$` 
    (+0x1b4) and `_configureLegacyStatusBarPillElementProviderIfNecessary` (+0x1bc). It also contains
    two `NSAssertionHandler` paths ("Can't create second system aperture window.", "Arbiter is
    unexpectedly nil for System Aperture"). **HYPOTHESIS**: native code reaches them only on internal
-   errors. The second fires when `[[window associatedWindowScene] traitsArbiter]` is nil after
-   `acquireParticipantWithRole:delegate:` (+0x144…+0x170); how the aperture scene's `traitsArbiter` is
+   errors. The second fires at +0x160 (`cbz x22`) when `traitsArbiter` of the aperture window scene
+   (the `_BSSafeCast` to `SBSystemApertureWindowScene`, read at +0x140…+0x150) is nil, before
+   `acquireParticipantWithRole:delegate:` at +0x170; how that `traitsArbiter` is
    created was not traced, so a subtype test on that path that stays on 2532 cannot be ruled out
    (§8.7 risk 9). `-createSuperHighLevelCurtainWithWindowScene:` has a third one of the same kind at
    +0x144 ("Can't create second curtain window.").
@@ -1419,9 +1420,12 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
 
 1. A `DynamicPen*` image opened after our `%ctor` (§6.9). Mitigated before the latch, log-only after.
 2. A hook on S installed after ours, outside the injector (for example a later `dlopen`). If it
-   chains with a different `x30`, the allowlisted sites get 2532 (stock) and the pill keeps 2556 through
-   the token. If it short-circuits after the latch, the pill could get 2532 and assert. Nothing in run
-   2's configuration does this; the crash guard is the backstop.
+   chains with a different `x30`: before the latch, the decision's entry-word check sees the new patch
+   and decides "no" (stock); after "yes", allowlisted sites reached later (`428fc0`, every
+   `SBUIIsSystemApertureEnabled` caller through `6f18c`) get 2532 while the aperture runs (the risk-9
+   combination), and the pill keeps 2556 through the token. If it short-circuits after the latch, the
+   pill could get 2532 and assert. Nothing in run 2's configuration does this; the crash guard is the
+   backstop.
 3. The other image noted in §7.6 is not refused.
 4. Out-of-process clients still see `SBSIsSystemApertureAvailable() == NO` (their own once-cache). The
    island's elements come from SpringBoard, so this is expected to be harmless, but it is unverified.
@@ -1451,6 +1455,9 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
    example ordering the indicator above the aperture or moving the dots while the island is expanded.
    Either option is a new, separately reviewed hook on privacy classes, which §8.4 currently excludes.
    Recommendation: (a), so that no privacy-class hook ships before the overlap is seen on the device.
+   The same geometry predicts that a compact island (the notch's 161.333 pt plus its leading and
+   trailing views, in the scene above the status bar, whose ears keep their split layout) covers part
+   of the status-bar time and battery; ROADMAP's "no clipped content" item and §8.8 check it.
 9. **Untraced 2532 paths in stage 1 (owner decision).** Stage 1 leaves 14 scanned subtype sites on
    2532 whose behavior was not traced: the 12 tier-B sites and the excluded `26793c` and `3c0b14`
    (§7.7). They keep 2532 **while the aperture runs**, which stock SpringBoard never does. The inline
@@ -1484,6 +1491,8 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
 - Face ID unlock, the lock glyph on the lock screen and CoverSheet, and the home-screen and
   lock-screen layouts, with `SBUIIsSystemApertureEnabled` true (§8.4, risk 5).
 - Whether the unhooked `interSensorRegionInWindowSpace` produces a visible artifact (§8.5).
+- A compact island against the status-bar time and battery in the ears (expected overlap, §8.7
+  risk 8).
 - Visual corner radius of the idle and compact island against the notch (M2 polish), and whether the
   compact and expanded island's vertical position follows the hooked metrics (ARCHITECTURE.md
   hypothesis).

@@ -98,7 +98,7 @@ The probe can stay in the repo as a development-only diagnostic.
 Contingency, only with evidence from the device test: remove a misbehaving stage-1 site from the
 allowlist (it then gets stock 2532) if the island still works without it, or add a stage-2 site
 (a tier-B row, RESEARCH.md §8.3 and §8.8) after its own review and a trace of its identity, callers
-and 2556 branch (RESEARCH.md §8.7 promotion rule). A crash traced to a stage-1 site that keeps 2532
+and 2556 branch (RESEARCH.md §8.7 promotion rule). A crash traced to a site that keeps 2532 in stage 1
 is such evidence (RESEARCH.md §8.7 risk 9).
 The first removal candidate is `c5834` (`_completeStartupAfterMainSceneConnect:`), which is
 allowlisted on an untraced island-parity hypothesis (RESEARCH.md §7.7).

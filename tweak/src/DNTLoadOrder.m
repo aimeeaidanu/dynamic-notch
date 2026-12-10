@@ -63,7 +63,8 @@ BOOL DNTLoadOrderAllows(void) {
     }
     DIR *directory = opendir(kDNTTweakInjectDirectory);  // rule 5
     if (!directory) {
-        DNTLogError("load: refusing, TweakInject directory unreadable (errno %{public}d)", errno);
+        int error = errno;  // before the log macro's own calls can change it
+        DNTLogError("load: refusing, TweakInject directory unreadable (errno %{public}d)", error);
         return NO;
     }
     DNTDirectoryScan files = DNTScanDirectory(DNTReadDirectoryEntry, directory, DNTMaxDirectoryEntries);

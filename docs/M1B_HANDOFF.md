@@ -56,7 +56,7 @@ package digests and final head SHA. The owner decisions from the M1a gate are re
 - **Risk 8, option (a):** the privacy-indicator and status-bar overlap is an accepted development
   defect for controlled testing only. No speculative privacy hook. Before normal use or acceptance,
   the camera and microphone indicators must be visible and correct in every state and the time and
-  battery legible. If the first test hides them: stop, disable, and design a separately reviewed fix.
+  battery legible wherever a stock iPhone 14 Pro shows them. If the first test hides them: stop, disable, and design a separately reviewed fix.
 - **Risk 9, option (a):** no further probe run and no IPSW download.
 - **Risk 10:** resolved by moving the persistent attempt record ahead of the native call.
 - **Pill token:** `@finally` adopted (the earlier rejection assumed, without evidence, that nothing in

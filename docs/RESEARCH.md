@@ -1509,7 +1509,8 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
    **Owner decision (M1b): option (a).** The overlap is an accepted, unresolved development defect
    for controlled testing only, not acceptable product behavior. No speculative privacy-class hook
    ships. Before normal use or M1b acceptance, the camera and microphone indicators must be visible
-   and correct in every presentation state, and the time and battery legible. If the first supervised
+   and correct in every presentation state, and the time and battery legible wherever a stock
+   iPhone 14 Pro shows them (an expanded island covers them natively). If the first supervised
    test shows hidden indicators, the experiment stops immediately, the tweak is disabled, and a
    correction is designed and reviewed separately. The indicator checks run before the soak
    (DEVICE_TESTING.md §11.6 standing rule and stage 3, §11.7).
@@ -1598,7 +1599,7 @@ the record (§8.7); disabled by default until armed.
 | File | Role |
 | --- | --- |
 | `DNTTweak.m` | Constructor: the §8.2 order, one log line per refusal. |
-| `DNTRules.h` | Pure C decisions: arming, guard parse/decide/serialize, latch, token, site index, answer table, notch tolerance, load-order names. Compiled by the host test. |
+| `DNTRules.h` | Pure C decisions: arming, guard parse/decide/serialize, latch, token, site index, answer table, notch tolerance, load-order names, the TweakInject directory scan (read errors refuse). Compiled by the host test. |
 | `DNTFingerprints.h` | Pure C tables: S and `SBSEnableJindo` words, the 10 tier-A sites, the three method fingerprints. Compiled by the host test. |
 | `DNTEnvironment.m` | Exact target and arming. |
 | `DNTCrashGuard.m` | Guard file read (step 3) and record (step 6). |
@@ -1634,7 +1635,8 @@ pill's call is the first S call on its thread after `init` entry holds outside t
   and checks the arming truth table, guard parsing, recency, decisions and serialization (including
   a record/record/trip round trip), latch transitions and the token, the site index and the
   answer rule (not ready is 2532 for every input, then named cases; tier B and the untraced sites get
-  2532), the notch tolerance, the load-order names,
+  2532), the notch tolerance, the load-order names, the TweakInject directory scan (end of directory,
+  read errors at the first entry, mid-listing and in place of the end, and the 512-entry bound),
   and the fingerprint tables against run 2: all three S stubs decode to one target, both
   `SBSEnableJindo` stubs agree and differ from S, every tier-A `bl` reaches its image's S stub from
   the derived image bases, and each window's word 5 compares with 2556 or 2796.

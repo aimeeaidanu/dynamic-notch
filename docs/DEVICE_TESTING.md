@@ -476,10 +476,15 @@ every later launch stays stock until the file is deleted. So:
 Stages run in order. A stage's failure stops the test (§11.7) before the next one starts. Record each
 result (pass/fail, screenshots or screen recordings) in the PR or chat.
 
-**Standing rule, every stage.** If the island ever covers or hides the camera or microphone dot, the
-recording indicator, the time or the battery, even briefly and even before stage 3 (a call in stage 2
-lights the microphone dot): **stop immediately**. Create the kill switch, respring, and report (§11.7).
-Do not finish the stage first.
+**Standing rule, every stage.** **Stop immediately** if, at any moment and even before stage 3 (a
+call in stage 2 lights the microphone dot):
+
+- the island covers or hides the camera or microphone dot or the recording indicator, even briefly; or
+- the time or battery is hidden in a state where a stock iPhone 14 Pro shows them, or stays hidden
+  after the island collapses. An expanded island covering them while it is expanded is native
+  behavior, not a stop.
+
+Create the kill switch, respring and report (§11.7). Do not finish the stage first.
 
 **Stage 1. Startup stability**
 
@@ -508,7 +513,9 @@ Keep stage 2 short: exercise each activity once. The long soak comes after the p
       (open Camera, then start a timer and switch apps).
 - [ ] Microphone indicator (orange dot): same, using Voice Memos.
 - [ ] Screen recording indicator behaves as stock.
-- [ ] Status-bar time and battery stay fully legible in every state.
+- [ ] Status-bar time and battery stay fully legible in idle, compact and minimal states, and
+      reappear when an expanded island collapses (an expanded island may cover them, as on a stock
+      iPhone 14 Pro).
 
 If any indicator is hidden, wrong or unreadable: **stop immediately** (kill switch, respring, §11.7).
 Do not start the soak or stage 4.
@@ -563,8 +570,8 @@ Stop the test and turn the tweak off (kill switch, respring) if any of these hap
 Console.app output, `tweak.launches` and any crash log:
 
 - a crash, freeze, respring loop or guard trip you did not cause on purpose;
-- a hidden or wrong camera/microphone indicator, or an illegible time or battery, at any stage
-  (the standing rule in §11.6: stop immediately, without finishing the stage);
+- a hidden or wrong camera/microphone indicator, or a hidden time or battery as defined by the
+  standing rule in §11.6, at any stage (stop immediately, without finishing the stage);
 - Face ID, the lock glyph, emergency calls or calls misbehave;
 - a duplicate pill, a misplaced island, or a visual problem in another app;
 - any `refusing`, `unexpected` or `another caller` line you cannot explain.
@@ -593,8 +600,8 @@ version is not recorded (§1 asks for it). The run-2 report shows Dopamine's ChO
 - Settings shows the **Tweak Injection** switch while the phone is not jailbroken. Off then only saves
   the preference `tweakInjectionEnabled`.
 - Jailbreak reads that preference. When it is off, Jailbreak writes `/var/jb/basebin/.safe_mode`.
-- While that file exists, Dopamine's system hook loads no tweaks (`should_enable_tweaks()` returns
-  false).
+- While that file exists, Dopamine's system hook loads no tweaks (`should_enable_tweaks()`, named
+  `shouldEnableTweaks()` in 2.0, returns false).
 - Turning the switch back on while jailbroken deletes the file and offers a userspace reboot.
 
 If Settings shows a version below 2.0, stop and tell the agent before installing.

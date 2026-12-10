@@ -146,6 +146,11 @@ static void test_latch(void) {
     CHECK(DNTLatchRefuse(&latch) == DNTLatchNo, "refuse during a tentative decision wins");
     CHECK(DNTLatchFinishTentative(&latch, 1) == DNTLatchNo && atomic_load(&latch) == DNTLatchNo, "tentative pass after refuse stays no");
     CHECK(DNTLatchFinishTentative(&latch, 0) == DNTLatchNo && atomic_load(&latch) == DNTLatchNo, "tentative fail after refuse stays no");
+    // Refuse after a tentative deferral (the swap the callback lost to deciding -> undecided) still lands no.
+    atomic_store(&latch, DNTLatchUndecided);
+    DNTLatchBegin(&latch, &current);
+    DNTLatchFinishTentative(&latch, 0);
+    CHECK(DNTLatchRefuse(&latch) == DNTLatchNo && atomic_load(&latch) == DNTLatchNo, "refuse after a deferral -> no");
     atomic_store(&latch, DNTLatchYes);
     CHECK(DNTLatchFinishTentative(&latch, 0) == DNTLatchYes && atomic_load(&latch) == DNTLatchYes, "tentative finish never undoes yes");
 }

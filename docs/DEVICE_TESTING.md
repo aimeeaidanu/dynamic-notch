@@ -423,9 +423,9 @@ latch is decided. Changing them takes effect at the next respring.
    the dylib and plist digests from the PR. (A self-built `.deb` from the reviewed commit has a
    different `.deb` digest but the same payload digests; TOOLCHAIN.md §Reproducibility.)
 2. **Install** as in §3 steps 1–3, but check that Filza shows `com.aimeeaidanu.dynamicnotch` version
-   `0.1.1`. If Filza offers **Respring**, tap **Done** instead. Upgrading over 0.1.0 is the same
-   install; the arm file and `tweak.launches` stay. Check the guard spacing (§11.5) before the next
-   respring, or delete `tweak.launches` first.
+   `0.1.1`. If Filza offers **Respring**, tap **Done** instead. **Upgrading over 0.1.0:** before
+   installing, delete the arm file and `tweak.launches` in Filza so that the §11.3 preconditions hold
+   again, then install over 0.1.0 and continue with steps 3–6 as written.
 3. **Optional inert check.** Respring. Nothing must change, and the guard file must not appear.
    Console.app shows `start: inert, not armed (no arm file)`.
 4. **Arm.** In Filza, go to `/var/mobile/Library/Preferences/`, tap **+** → **Create File**, name it

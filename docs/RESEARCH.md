@@ -1375,8 +1375,10 @@ addition needs no new device run:
     step 9; the notch check passes (§8.5); `SBSEnableJindo()` returns true (a side-effect-free flag
     read, L3 chain §7.3, fingerprinted in §8.3); and, last, `peninsulaSeen` is clear. Finally
     compare-and-swap deciding → yes (all passed) or deciding → no. If that swap fails, the add-image
-    callback has already stored "no" (§8.2 step 8), and "no" stands. So a `DynamicPen*` load during the
-    decision always wins, and neither side can overwrite the other.
+    callback has already stored "no" (§8.2 step 8), and "no" stands. The callback's own swap retries
+    while the latch reads undecided or deciding (needed since 0.1.1, where a tentative decision can
+    move deciding back to undecided), so it always ends in "yes" or "no". So a `DynamicPen*` load
+    during the decision always wins, and neither side can overwrite the other.
   - "No" holds for this SpringBoard lifetime: every site gets 2532, which is stock behavior. After
     "yes" no site falls back, because a later 2532 at the pill site would itself assert (§7.4).
 - **Pill token (defense in depth, C5-2).** `MSHookMessageEx` on
@@ -1433,16 +1435,18 @@ replacement calls the original first and returns it unchanged unless the latch s
 notch check is a condition of "yes", the island never runs with island-phone geometry: if the notch
 cannot be confirmed, the whole tweak stays stock.
 
-- **Notch check**, evaluated once on the main thread while the latch is decided at site `749360`
-  (§8.4):
+- **Notch check**, evaluated on the main thread while the latch is decided at site `749360`, or
+  first at `da298` in 0.1.1 (§8.4; a failure there leaves the latch undecided and `749360` evaluates
+  it again):
   `UIScreen.mainScreen` must respond to `_exclusionArea`, the result must be a
   `UISDisplaySingleRectShape` (`isKindOfClass:`) that responds to `rect`, and the rect must equal
   `N = {{343/3, 0}, {484/3, 101/3}}` (114.333, 0, 161.333, 33.667) within 0.01 pt. These are the
-  getters the probe read (`probe/src/DNPLiveState.m`). Any failure, including nil or an unexpected
-  class, decides the latch "no" (logged once). That the exclusion area is already available when the
-  controller's `init` reaches site `749360` during scene connection is a hypothesis (the probe read it
-  at `didFinishLaunching`); if it is not, the result is a stock launch with a log line, not a
-  half-enabled island.
+  getters the probe read (`probe/src/DNPLiveState.m`). Any failure at `749360`, including nil or an
+  unexpected class, decides the latch "no" (logged once). That the exclusion area is already
+  available when the controller's `init` reaches site `749360` during scene connection was a
+  hypothesis (the probe read it at `didFinishLaunching`); device test 1 supports it by inference,
+  because the 0.1.0 island ran and only `749360` could store "yes" then (§8.10). If it is not
+  available, the result is a stock launch with a log line, not a half-enabled island.
 
 | Method | Replacement value | Evidence |
 | --- | --- | --- |
@@ -1633,7 +1637,8 @@ for the M1b build):
   hook and the shared getter-hook helper used for both metrics).
 
 **Hypotheses still open:** H2 (ElleKit builds no trampoline when the original pointer is `NULL`;
-irrelevant to correctness, §8.4); the exclusion area is available at site `749360` (§8.5); that the
+irrelevant to correctness, §8.4); the exclusion area is available at site `749360` (§8.5; supported
+by inference from device test 1, §8.10) and, if it runs first, at `da298`; that the
 pill's call is the first S call on its thread after `init` entry holds outside the traced flow
 (§7.4). The device test decides them.
 
@@ -1670,11 +1675,11 @@ SpringBoard and nothing in it talks to the camera daemon.
 **Confirmed from existing evidence (L3, run 2 dumps and §7.7):**
 
 1. `-[SpringBoard _enableActivities:]` is the only code that creates the activity observer (the only
-   `SBActivitySystemApertureElementObserver` classref, `da2b0`). Decoded words (the `da298` site
-   window and the `da2b0` classref window): an ivar store and a message to it (+0x84…+0x90, selector
-   not decoded), `bl SBEnableJindo` (+0x94), `cbz w0` (+0x98, to +0x144), `bl S` (+0x9c),
-   `cmp #2796; b.eq` (to +0xb0), `cmp #2556; b.ne` (to +0x144), then the classref and `objc_alloc`
-   (+0xb4, +0xb8). The observer is created once, only if S answers
+   `SBActivitySystemApertureElementObserver` classref, `da2b0`). Decoded words (the `da290`, `da298`
+   and `da2b0` windows): an ivar store and a message to it (+0x84…+0x90, selector not decoded),
+   `bl SBEnableJindo` (+0x94), `cbz w0` (+0x98, to +0x144), `bl S` (+0x9c), `cmp #2796; b.eq` (to
+   +0xb0), `cmp #2556; b.ne` (to +0x144), then the classref and `objc_alloc_init` (+0xb4, +0xb8;
+   stub `0x201f78190`). The observer is created once, only if S answers
    2796 or 2556 **at that moment**; nothing else re-runs the test. Stock run 2 shows the ivar nil.
 2. `SBUIIsSystemApertureEnabled` has no cache (§7.3), so `SBActivityManager`'s per-activity tests
    (`25b980`, `25c08c`) follow the latch after "yes"; they are not a cached decision.
@@ -1702,7 +1707,8 @@ both orders are consistent with the data. No new probe run or IPSW was used (ris
 latch, **tentatively**. On the main thread with the latch undecided, it runs the same checks as
 `749360` (armed, S entry words, notch, `SBSEnableJindo`, no `DynamicPen*`). If all pass it stores
 "yes" and answers 2556, so the observer is created. If any check fails it returns the latch to
-"undecided" (compare-and-swap; an add-image "no" still wins), answers 2532 and logs once, and
+"undecided" (compare-and-swap; an add-image "no" still wins, because the callback retries its swap,
+§8.4), answers 2532 and logs once, and
 `749360` decides exactly as before. Consequences:
 
 - If `_enableActivities:` runs after `749360`, nothing changes (the latch is already "yes").
@@ -1715,8 +1721,8 @@ latch, **tentatively**. On the main thread with the latch undecided, it runs the
 
 A one-time `subtype: first island answer at …` line per allowlisted site was added, so the next
 supervised test shows from Console.app alone which branch ran (a `da298` decision line, a `da298`
-island line after `749360`, or neither). If the timer is still missing and `da298` is answered after
-"yes", hypothesis A is refuted, and B or an untraced tier-B site is next; a further change needs new
+island line after `749360`, or neither). If the timer is still missing although `da298` decided
+"yes" or was answered after "yes", hypothesis A is refuted, and B or an untraced tier-B site is next; a further change needs new
 evidence and a separate review.
 
 ## 9. Sources

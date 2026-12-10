@@ -69,13 +69,13 @@ package digests and final head SHA. The owner decisions from the M1a gate are re
 
 | # | Hypothesis / unknown | Status | How it gets settled |
 | --- | --- | --- | --- |
-| H1 | `UIScreen._exclusionArea` is ready when site `749360` runs during scene connection | Hypothesis | First-launch log. If not, the latch says "no" and the launch is stock |
+| H1 | `UIScreen._exclusionArea` is ready when site `749360` runs during scene connection | Supported by inference from device test 1 (the 0.1.0 island ran, and only `749360` could store "yes"); open for `da298` if it runs first | 0.1.1 log: a `da298` decided or not-decided line |
 | H2 | ElleKit `MSHookFunction` with a `NULL` original builds no trampoline | **Hypothesis** (not inspected; irrelevant to correctness because the trampoline never runs) | The step-9 read-back confirms the patch itself on the device |
 | H3 | `c5834` is needed for island parity | Hypothesis, provisional | Device test; first removal candidate |
 | H4 | The "Arbiter is unexpectedly nil" and second-window assertions fire only on internal errors | Hypothesis | Soak test (risk 9) |
 | H5 | Compact, minimal and expanded layouts all derive from the two hooked metrics | Hypothesis | Stage 2 of the device checklist |
 | H6 | The unhooked `interSensorRegionInWindowSpace` causes no visible artifact | Hypothesis | Stage 5 of the device checklist |
-| H7 | Out-of-process `SBSIsSystemApertureAvailable() == NO` is harmless | Hypothesis; device test 1 keeps it open (§8.10 hypothesis B) | 0.1.1 retest: timer still missing although `da298` answered after "yes" |
+| H7 | Out-of-process `SBSIsSystemApertureAvailable() == NO` is harmless | Hypothesis; device test 1 keeps it open (§8.10 hypothesis B) | 0.1.1 retest: timer still missing although `da298` decided "yes" or answered after "yes" |
 | H8 | `_enableActivities:` ran before the latch, got 2532 and never created `SBActivitySystemApertureElementObserver` | Hypothesis A, leading (§8.10); corrected by the tentative `da298` decision in 0.1.1 | 0.1.1 retest: the `da298` log lines and whether the timer appears |
 | R5 | Allowlisted calls before the latch answer 2532, then 2556 | Expected, logged once per site | Pre-latch log |
 | R8 | The island covers the camera/mic dots or the time and battery | Owner decision (a); **blocking** for acceptance | Stage 3 of the device checklist |

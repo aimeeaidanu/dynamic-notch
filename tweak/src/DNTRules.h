@@ -182,14 +182,15 @@ static inline int DNTLatchFinishTentative(_Atomic int *latch, int passed) {
 }
 
 // Add-image callback: a DynamicPen* image moves undecided or deciding to "no". Returns the state
-// afterwards ("yes" stays yes; the caller only logs then).
+// afterwards, always yes or no ("yes" stays yes; the caller only logs then). A loop, because a
+// tentative decision can move deciding back to undecided between two swaps; each failed swap means
+// the state changed, and undecided/deciding change only through main-thread decisions.
 static inline int DNTLatchRefuse(_Atomic int *latch) {
-    int expected = DNTLatchUndecided;
-    if (atomic_compare_exchange_strong(latch, &expected, DNTLatchNo)) return DNTLatchNo;
-    if (expected == DNTLatchDeciding) {
+    int expected = atomic_load(latch);
+    while (expected == DNTLatchUndecided || expected == DNTLatchDeciding) {
         if (atomic_compare_exchange_strong(latch, &expected, DNTLatchNo)) return DNTLatchNo;
     }
-    return expected;  // yes or no; or a state another thread just stored
+    return expected;
 }
 
 #pragma mark - Pill token (RESEARCH.md §8.4, revised in M1b)

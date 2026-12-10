@@ -44,12 +44,13 @@ The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
   - exact target (iPhone14,7 / 16.4.1 / rootless);
   - kill-switch file;
   - crash guard: refuses on the third hooked launch within 10 minutes and stays off until its file is
-    deleted; clean refusals are not counted;
+    deleted; it decides only after every other check passed, so clean refusals are never counted;
   - fingerprint check of `SBFEffectiveArtworkSubtype`, every allowlisted call site and every hooked
     method against the run-2 words; on any mismatch, install nothing;
   - never coexist with DynamicPeninsula, and log a clear reason. `zDynamicNotch.dylib` sorts after
     DynamicPeninsula's images in byte order, so its `%ctor` runs after they are loaded. It refuses if
-    either is loaded, if its load-order self-check fails, or if any TweakInject dylib sorts after it
+    either is loaded, if its own path is not `/var/jb/usr/lib/TweakInject/zDynamicNotch.dylib`, if its
+    load-order self-check fails, or if any TweakInject dylib sorts after it
     (RESEARCH.md §6.9 option 3, validated in §7.6, final rules in §8.2; the residual risk of a later
     load is for the owner to decide at this gate).
 - **Enable layer**: one `MSHookFunction` hook on `SBFEffectiveArtworkSubtype`, installed in `%ctor`.
@@ -83,7 +84,9 @@ The probe can stay in the repo as a development-only diagnostic.
 - [ ] Now Playing, an incoming or ongoing call, and Emergency SOS are fully usable.
 - [ ] Face ID unlock works and the lock glyph animates correctly, with no duplicate glyph.
 - [ ] Privacy indicators (camera and mic dots, recording indicator) stay visible and correct,
-      including while the island is expanded.
+      including while the island is expanded. **Blocking**: by the plan's geometry an expanded island
+      is expected to cover the classic dots (RESEARCH.md §8.7 risk 8); M1b is not accepted until
+      that is fixed.
 - [ ] No duplicate legacy status-bar pill (call, recording, location) next to the island.
 - [ ] Banners, Notification Center/CoverSheet, Control Center and screenshots behave normally.
 - [ ] Apps' status bars are unchanged (Split layout, no clipped content).
@@ -93,7 +96,9 @@ The probe can stay in the repo as a development-only diagnostic.
 
 Contingency, only with evidence from the device test: remove a misbehaving stage-1 site from the
 allowlist (it then gets stock 2532) if the island still works without it, or add a stage-2 site
-(a tier-B row, RESEARCH.md §8.3 and §8.8) after its own review.
+(a tier-B row, RESEARCH.md §8.3 and §8.8) after its own review and a trace of its 2532 branch.
+The first removal candidate is `c5834` (`_completeStartupAfterMainSceneConnect:`), which is
+allowlisted on an untraced island-parity hypothesis (RESEARCH.md §7.7).
 
 ## M2: polish
 

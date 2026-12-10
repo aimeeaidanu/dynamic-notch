@@ -48,14 +48,15 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
    - Exact target: SpringBoard, `iPhone14,7`, iOS 16.4.1, `/var/jb`.
    - Kill switch: the file `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` disables everything.
    - Crash guard: refuses on the third hooked launch within 10 minutes and then stays off until the
-     owner deletes its file (RESEARCH.md §8.2 step 3). Clean refusals are not counted.
+     owner deletes its file (RESEARCH.md §8.2 steps 3 and 7). It decides and writes only after every
+     other check has passed, so clean refusals are never counted.
    - **Code fingerprint check**: every hooked C function and IMP must match the instruction words
      recorded by the probe on this firmware. On any mismatch, install nothing and log once.
    - Conflict check: stay inert if a DynamicPeninsula image is loaded. The check runs before
      any hook is installed. The dylib name `zDynamicNotch.dylib` sorts after DynamicPeninsula's images
      in byte order, the order ElleKit uses on the device, so `%ctor` sees them (RESEARCH.md §6.9, §7.6).
-     It also refuses if any TweakInject dylib sorts after it, so its hook is installed last
-     (RESEARCH.md §8.2 step 4).
+     It also checks that its own image is `/var/jb/usr/lib/TweakInject/zDynamicNotch.dylib` and refuses
+     if any TweakInject dylib sorts after it, so its hook is installed last (RESEARCH.md §8.2 step 4).
      Pass-through hooks alongside DynamicPeninsula are not approved.
 2. **Enable layer** (final plan: [RESEARCH.md §8.4](RESEARCH.md)): one call-site-scoped hook on
    `SBFEffectiveArtworkSubtype`, the only gate that keeps the aperture off on this device (RESEARCH.md
@@ -110,7 +111,8 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
 | Assertion in unscanned images or later runtime paths | Not found in the scanned creation path. Crash guard for fast loops, kill switch for slow ones (RESEARCH.md §8.7) |
 | Status-bar pill provider asserts if its subtype test fails after the aperture window exists | Allowlisted site plus a thread-local token; latch never falls back after committing (RESEARCH.md §8.4) |
 | Island top corners and notch "ears" do not match | Anchor the island so its top edge sits at y = 0. Tune corner radius and curtain in M2 |
-| Face ID glyph, privacy dots or recording indicator are mispositioned, lost or covered by an expanded island | Their consumers stay on 2532. Explicit M1b acceptance checks, including the dots with an expanded island |
+| Face ID glyph or recording indicator are mispositioned or lost | Their consumers stay on 2532. Explicit M1b acceptance checks |
+| An expanded island covers the classic privacy dots (`SBRecordingIndicatorWindow`, level 1125, under the aperture scene at level 10000002) | **Expected** from the plan's geometry, not just possible. Blocking M1b acceptance item. The owner decides at the M1a gate whether it is a known M1b failure to fix from device evidence or a mitigation to try in M1b (RESEARCH.md §8.7 risk 8) |
 | Banner and CoverSheet positions | Acceptance checks. VisibleIsland's `SBBannerWindow` adjustment is a known reference point |
 | Conflict with DynamicPeninsula | The tweak never installs a hook while it is loaded. The load-order guard runs in `%ctor` before any hook (RESEARCH.md §6.9). A later load of DynamicPeninsula is a residual risk for the owner to decide at the M1a gate. The owner decides whether and when to exclude it (Choicy) |
 | Respring loop | Crash guard, kill switch, Dopamine tweak-injection toggle, hard reboot (see DEVICE_TESTING.md) |

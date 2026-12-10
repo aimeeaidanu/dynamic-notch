@@ -1257,7 +1257,8 @@ inside that call would never have been counted.
    Objective-C hook calls, and compares `MSHookMessageEx`'s reported original against, the exact
    implementation pointer fingerprinted in step 5 (never a fresh `method_getImplementation`), so a
    swizzle between steps 5 and 9 is detected. The first mismatch stops installation: no further hook
-   is installed and S is not hooked. Read S's
+   is installed and S is not hooked; hooks installed before the mismatch never change a value and
+   forward to the verified Apple implementation, so an interposer is bypassed for those methods. Read S's
    first 16 bytes back: they must not equal the §8.3 words (at least one word differs; a one-instruction
    patch changes only the first). Save them for the latch, then publish them with an atomic release
    store of a `ready` flag. While
@@ -1360,7 +1361,8 @@ addition needs no new device run:
     the stock answer, since no aperture exists yet (residual risk §8.7 risk 5). If `749360` is reached
     off the main thread, it gets 2532, nothing is decided, and that is logged.
   - **Decision.** Compare-and-swap undecided → deciding; if that fails, answer from the current state
-    (a reentrant call during the decision sees "deciding" and gets 2532, logged once). Then evaluate,
+    (a reentrant call during the decision sees "deciding" and gets 2532, logged once as a native answer
+    with latch deciding). Then evaluate,
     in order: the tweak is still armed (kill switch absent, arm file present; M1b); S's entry words still equal the words read back in §8.2
     step 9; the notch check passes (§8.5); `SBSEnableJindo()` returns true (a side-effect-free flag
     read, L3 chain §7.3, fingerprinted in §8.3); and, last, `peninsulaSeen` is clear. Finally

@@ -20,7 +20,7 @@ typedef enum {
     DNTArmingKilled,    // kill switch present, or its state unknown
 } DNTArming;
 
-// From two stat() results. The kill switch wins and fails closed: anything but ENOENT counts as
+// From two lstat() results. The kill switch wins and fails closed: anything but ENOENT counts as
 // present. The arm file must exist and be a regular file.
 static inline DNTArming DNTArmingDecide(int killResult, int killErrno, int armResult, int armIsRegular) {
     if (killResult == 0 || killErrno != ENOENT) return DNTArmingKilled;

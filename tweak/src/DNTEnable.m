@@ -34,7 +34,6 @@ enum {
     DNTLoggedTokenMatched = 1u << 17,
     DNTLoggedTokenBusy = 1u << 18,
     DNTLoggedTokenUnused = 1u << 19,
-    DNTLoggedReentrant = 1u << 20,
     DNTLoggedOffMain = 1u << 21,
     DNTLoggedPeninsulaAfterYes = 1u << 22,
 };
@@ -84,12 +83,9 @@ static BOOL DNTDecisionChecks(const char **reason) {
 
 static int DNTDecideLatch(void) {
     int current;
-    if (!DNTLatchBegin(&sLatch, &current)) {
-        if (current == DNTLatchDeciding && DNTFirstTime(DNTLoggedReentrant)) {
-            DNTLog("latch: reentrant call at 749360 during the decision; native answer");
-        }
-        return current;
-    }
+    // Fails only when the add-image callback already moved the latch to "no". A reentrant call during
+    // the decision never gets here: it reads "deciding" and DNTSubtypeAnswer gives the native answer.
+    if (!DNTLatchBegin(&sLatch, &current)) return current;
     const char *reason = "";
     BOOL passed = DNTDecisionChecks(&reason);
     int final = DNTLatchFinish(&sLatch, passed);
@@ -204,8 +200,9 @@ void DNTInstallHooks(const DNTTargets *targets) {
 
     // Stop at the first mismatch: no further hook is installed.
     if (!DNTInstallPillHook(targets) || !DNTInstallGeometryHooks(targets)) {
-        // The hooks already installed stay inert: without `ready` the latch is never decided, and they
-        // call the step-5 verified implementations.
+        // The hooks already installed never change a value (without `ready` the latch is never decided).
+        // They forward to the step-5 verified Apple implementations, so whatever was swizzled in between
+        // is bypassed for those methods: not strictly stock, deliberately the verified code.
         DNTLogError("hooks: an Objective-C hook reported an unexpected original; S not hooked, staying stock");
         return;
     }

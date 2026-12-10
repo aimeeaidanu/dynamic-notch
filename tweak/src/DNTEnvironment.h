@@ -8,7 +8,7 @@
 /// DNPIsExactTarget. On NO, *reason is a static description.
 BOOL DNTIsExactTarget(const char *_Nonnull *_Nonnull reason);
 
-/// Reads the kill switch and the arm file (stat only, nothing is opened or written).
+/// Reads the kill switch and the arm file (lstat only, nothing is opened or written).
 DNTArming DNTReadArming(void);
 
 /// Short description for logs.

@@ -431,8 +431,9 @@ latch is decided. Changing them takes effect at the next respring.
 5. **Start Console.app streaming** (if you have the cable), then **respring** (Dopamine app, §3 step 4).
 6. Unlock and look at the notch. Expected: a black island in the notch, idle, no duplicate pill.
 
-Expected Console.app lines, in this order (offsets may vary in the `subtype:` lines; the geometry
-values are the stock ones the tweak replaced):
+Expected Console.app lines, in this order up to `latch: decided yes`; the last three follow it in any
+order (they depend on when layout runs and the pill is created). Offsets may vary in the `subtype:`
+lines; the geometry values are the stock ones the tweak replaced:
 
 ```
 load: ok (N TweakInject images before ours, M DynamicPen* files on disk, not loaded)
@@ -528,6 +529,12 @@ If any indicator is hidden, wrong or unreadable: **stop here** (§11.7). Do not 
 
 **Stage 6. Safety controls (each exercised once, spaced per §11.5)**
 
+- [ ] Optional, guard file before the first unlock (do this first, while `tweak.launches` from an
+      earlier armed launch still exists, so the read path is exercised): Dopamine → userspace reboot,
+      and do **not** enter the passcode. With Console.app streaming from the connected phone, check that the launch logs
+      `guard: attempt recorded` and no `guard: refusing, guard file unreadable` line. Then unlock. (A
+      userspace reboot may not fully reproduce a cold before-first-unlock state; an unreadable-file
+      refusal would still be a stock launch, so this step is safe either way. Report the result.)
 - [ ] Kill switch: create `com.aimeeaidanu.dynamicnotch.disabled`, respring → stock, no island,
       `start: inert, kill switch present`. Delete it again.
 - [ ] Disarm: remove the arm file, respring → stock, `start: inert, not armed (no arm file)`. Re-create it.
@@ -537,11 +544,6 @@ If any indicator is hidden, wrong or unreadable: **stop here** (§11.7). Do not 
 - [ ] DynamicPeninsula refusal: restore Choicy to the §11.3 screenshots (DynamicPeninsula injected
       again), respring → DynamicPeninsula's island, ours inert, `load: refusing, a DynamicPen* image is
       loaded`. Then exclude DynamicPeninsula again if testing continues, or go to §11.9.
-- [ ] Optional, guard file before the first unlock: Dopamine → userspace reboot, and do **not** enter
-      the passcode. With Console.app streaming from the connected phone, check that the launch logs
-      `guard: attempt recorded` and no `guard: refusing, guard file unreadable` line. Then unlock. (A
-      userspace reboot may not fully reproduce a cold before-first-unlock state; an unreadable-file
-      refusal would still be a stock launch, so this step is safe either way. Report the result.)
 
 M1b is accepted only when every stage passes. Council scores do not replace this checklist.
 

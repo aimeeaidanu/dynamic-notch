@@ -28,32 +28,47 @@ gate before it is passed.
    excluded from SpringBoard first; offline IPSW analysis deferred until shown to be needed).
 4. Decide the minimal gate set. Review gate.
 
-Status: run 1 (with DynamicPeninsula) is analysed in RESEARCH.md §6. It answers the gate and
-caching questions at the code-shape level and confirms the notch rect. Probe 0.0.3 for a clean run 2
-is implemented and verified on the Mac (RESEARCH.md §6.7.1). The supervised run follows
-DEVICE_TESTING.md §7.1 and needs the owner's approval for each device action.
+Status: **complete, pending the M1a review gate.** Run 1 (with DynamicPeninsula) is analysed in
+RESEARCH.md §6, run 2 (clean baseline, probe 0.0.3) in §7. Every step 2 question is answered at L3
+(§7.9), the fingerprints are clean (§8.3), and the minimal gate set is one call-site-scoped
+`SBFEffectiveArtworkSubtype` hook (§8.4). No further diagnostic run is planned.
 
 ## M1b: minimal native island in the notch
 
-New `tweak/` package (`com.aimeeaidanu.dynamicnotch`), SpringBoard only.
+New `tweak/` package (`com.aimeeaidanu.dynamicnotch`, dylib `zDynamicNotch.dylib`), SpringBoard only.
+The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
 
 - **Guard layer**, which runs completely in `%ctor` **before any hook is installed**. If any check
   fails, nothing is installed. Hooks that are installed but pass through while DynamicPeninsula runs
-  are **not approved** (RESEARCH.md §6.8, §6.9).
+  are **not approved** (RESEARCH.md §6.9, §8.2).
   - exact target (iPhone14,7 / 16.4.1 / rootless);
   - kill-switch file;
   - crash counter, which disables the tweak after 2 consecutive unfinished launches;
-  - fingerprint check of each hook target's prologue against the M1a values; on any mismatch, install nothing;
-  - never coexist with DynamicPeninsula, and log a clear reason. The tweak's dylib name sorts after
-    DynamicPeninsula's images, so its `%ctor` runs after they are loaded. It refuses if either is
-    loaded or if its load-order self-check fails (RESEARCH.md §6.9, option 3; the residual risk of a
-    later load is for the owner to decide at this gate).
-- **Enable layer**: the smallest confirmed gate hook, using ElleKit `MSHookFunction` / `%hookf` inside
-  `%ctor`. The hook covers SpringBoard-side gates only. No MobileGestalt writes, and apps keep their
+  - fingerprint check of `SBFEffectiveArtworkSubtype`, every allowlisted call site and every hooked
+    method against the run-2 words; on any mismatch, install nothing;
+  - never coexist with DynamicPeninsula, and log a clear reason. `zDynamicNotch.dylib` sorts after
+    DynamicPeninsula's images in byte order, so its `%ctor` runs after they are loaded. It refuses if
+    either is loaded, if its load-order self-check fails, or if any TweakInject dylib sorts after it
+    (RESEARCH.md §6.9 option 3, validated in §7.6, final rules in §8.2; the residual risk of a later
+    load is for the owner to decide at this gate).
+- **Enable layer**: one `MSHookFunction` hook on `SBFEffectiveArtworkSubtype`, installed in `%ctor`.
+  It returns 2556 only to the 22 allowlisted call sites (matched by return address) and to the pill
+  provider's `init` (thread-local token), behind a once-decided latch. Everyone else gets 2532. No
+  flag-side hook (the Jindo flag is on natively), no MobileGestalt writes, and apps keep their
   current status bar.
-- **Geometry layer**: override `SBUISystemApertureLayoutMetrics` so the idle sensor
-  region matches the notch (about 161.333 × 33.667 pt at y = 0, to be confirmed in M1a), with the minimum
-  inset adjusted to match.
+- **Geometry layer**: `MSHookMessageEx` on `SBUISystemApertureLayoutMetrics`: `sensorRegionSize` =
+  161.333 × 33.667 pt, `minimumScreenEdgeInsets.top` = 0 (other edges unchanged),
+  `interSensorRegionInWindowSpace` inside the notch. The idle island is then exactly the notch rect
+  `{{114.333, 0}, {161.333, 33.667}}`.
+
+Steps:
+
+1. Create `tweak/` (Theos subproject, shared `mk/toolchain.mk`) with the guard, resolution and
+   fingerprint checks, and no hooks yet. Build and verify locally.
+2. Add the enable layer, then the geometry layer, exactly as in RESEARCH.md §8.4–§8.5.
+3. Extend `scripts/verify-package.sh` (or a tweak-specific check) for the tweak package. Council
+   review. Review gate.
+4. Supervised device test (each device action approved by the owner), against the acceptance list.
 
 The probe can stay in the repo as a development-only diagnostic.
 
@@ -63,12 +78,18 @@ The probe can stay in the repo as a development-only diagnostic.
 - [ ] Timer Live Activity shows in compact, minimal and expanded states. Expansion and collapse use the native
       animation and haptics.
 - [ ] Now Playing, an incoming or ongoing call, and Emergency SOS are fully usable.
-- [ ] Face ID unlock works and the lock glyph animates correctly.
-- [ ] Privacy indicators (camera and mic dots, recording indicator) stay visible and correct.
+- [ ] Face ID unlock works and the lock glyph animates correctly, with no duplicate glyph.
+- [ ] Privacy indicators (camera and mic dots, recording indicator) stay visible and correct,
+      including while the island is expanded.
+- [ ] No duplicate legacy status-bar pill (call, recording, location) next to the island.
 - [ ] Banners, Notification Center/CoverSheet, Control Center and screenshots behave normally.
 - [ ] Apps' status bars are unchanged (Split layout, no clipped content).
 - [ ] Kill switch, crash counter and DynamicPeninsula refusal are each tested once.
 - [ ] Rollback per DEVICE_TESTING.md is verified.
+
+Contingency, only with evidence from the device test: remove a misbehaving tier-B site from the
+allowlist (it then gets stock 2532), or add a stage-2 site (RESEARCH.md §8.8) after its own
+review.
 
 ## M2: polish
 

@@ -1,4 +1,4 @@
-// DNPLoadOrder: evidence for the DynamicPeninsula guard design (RESEARCH.md §6.8).
+// DNPLoadOrder: evidence for the DynamicPeninsula guard design (RESEARCH.md §6.9; run-2 results in §7.6).
 //
 // Records, without hooking anything, which images were loaded when the probe's constructor ran and
 // when SpringBoard finished launching, so the report shows:
@@ -16,7 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Reads only dyld image counts/names.
 void DNPRecordConstructorState(void);
 /// Called on the main thread from the didFinishLaunching observer, under the same marker condition.
-/// Reads image counts and UIApplication.connectedScenes.count (a public getter).
+/// Reads image counts, UIApplication.connectedScenes, UIWindowScene.windows and
+/// -isKindOfClass: SBSystemApertureWindow (public getters and a type check only).
 void DNPRecordLaunchState(void);
 /// Logs the recorded state and the load-order consistency check.
 void DNPLogLoadOrder(void);

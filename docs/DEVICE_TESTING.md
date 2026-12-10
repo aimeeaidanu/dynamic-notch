@@ -1,7 +1,8 @@
 # Supervised device testing and recovery
 
 This procedure covers the **read-only diagnostic probe** (`com.aimeeaidanu.dynamicnotch.probe`):
-version 0.0.2 for M1a run 1 (done) and version **0.0.3** for run 2 (§7.1). Agents never run any step that touches the iPhone. The owner runs
+version 0.0.2 for M1a run 1 (done) and version **0.0.3** for run 2 (§7.1; done 2026-12-10, results in
+RESEARCH.md §7). Agents never run any step that touches the iPhone. The owner runs
 every device step, or approves each one explicitly. No SSH is needed: the package goes over by
 AirDrop, Filza installs it, and the report comes back by AirDrop.
 
@@ -200,6 +201,10 @@ covers only the part that was read. If `SBEnableJindo`'s branch stays unresolved
 `SBEnableJindo` itself then stays unresolved.
 
 ### 7.1 Run 2 procedure (probe 0.0.3, DynamicPeninsula excluded by Choicy)
+
+Status: run once on 2026-12-10 and the probe was uninstalled afterwards. The report was a clean
+baseline (RESEARCH.md §7.1). Kept as the reference procedure; no further run is planned. The M1b
+tweak test gets its own procedure at the M1b gate.
 
 The owner runs every step. Each device step needs the owner's approval in the current session. Do
 **not** respring between steps 3 and 6, so that the first respring runs 0.0.3 with the exclusion

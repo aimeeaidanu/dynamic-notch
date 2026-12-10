@@ -1,4 +1,4 @@
-# Research findings (M0, M1a run 1)
+# Research findings (M0, M1a runs 1–2)
 
 Target: iPhone 14 (`iPhone14,7`), iOS 16.4.1 (20E252), Dopamine rootless, arm64e.
 
@@ -19,7 +19,8 @@ Labels used below:
 > about 16.4.1 behaviour is therefore **PROBE** until the device report exists.
 >
 > The first device report (M1a run 1) is analysed in **§6**. Where §6 settles one of the items
-> below, the item points to it.
+> below, the item points to it. The clean baseline (run 2) is analysed in **§7** and is
+> authoritative where it differs. The M1b implementation plan is **§8**.
 
 ## 1. Upstream projects and licenses
 
@@ -93,19 +94,21 @@ No upstream code is reused in this repository.
 - HYPOTHESIS: on 16.4.1, `SBSystemApertureController` creation is gated by
   `SBFEffectiveArtworkSubtype()` as in 18.2. It could instead be gated by `SBSIsSystemApertureAvailable()`
   or `SBEnableJindo()`. **Run 1 (§6.3)**: the subtype comparison inside `-initWithWindowScene:` is
-  read from disassembly (L2, with DynamicPeninsula). That the compared value comes from
-  `SBFEffectiveArtworkSubtype` is still a hypothesis.
+  read from disassembly (L2, with DynamicPeninsula). **Settled by run 2 (§7.3, §7.4, L3)**: the
+  compared value is `SBFEffectiveArtworkSubtype()`.
 - HYPOTHESIS: `SBSEnableJindo`/`SBEnableJindo` are feature-flag checks
   (`os_feature_enabled(SpringBoard, Jindo)`) rather than hardware checks. **Run 1 (§6.2)**: this is
-  supported for `SBSEnableJindo`. The live value of the flag is unknown.
+  supported for `SBSEnableJindo`. **Settled by run 2 (§7.3)**: L3 for both functions, and the flag
+  is on in SpringBoard (L4 inference).
 - HYPOTHESIS: there is no separate "has Dynamic Island" MobileGestalt key; everything derives
   from ArtworkDeviceSubType. **Run 1 (§6.2)**: both caching gate blocks read only
-  `ArtworkTraits` → `ArtworkDeviceSubType`.
+  `ArtworkTraits` → `ArtworkDeviceSubType` (L3 in run 2, §7.3).
 - HYPOTHESIS: because the gates cache their result, hooks must be installed in the tweak
   constructor, before SpringBoard's first call. ElleKit loads tweaks before `UIApplicationMain`,
   so this should hold. **Refined by §6.8**: this applies only to a hook that changes a cached value
   (the global fallback). A call-site-scoped entry hook only has to precede the first
-  aperture-creator call.
+  aperture-creator call. Run 2 (§7.6, F4) shows the creators run before `didFinishLaunching`, so the
+  M1b hooks go in `%ctor` (§8.2).
 - CAVEAT for reading probe dumps: if DynamicPeninsula or another loaded tweak has already hooked a
   gate function or method, the probe reads the tweak's trampoline instead of Apple's code. Reading it is
   safe. The probe flags this itself: `[FOREIGN]` when the function or IMP lies outside Apple images
@@ -139,6 +142,8 @@ No upstream code is reused in this repository.
   - `-_minimumScreenEdgeInset` = 11.333 pt, which feeds `-minimumScreenEdgeInsets` (`NSDirectionalEdgeInsets`) and the top offset
   - `-interSensorRegionInWindowSpace` = a 9 pt gap between the camera and the Face ID sensors
 
+  **Run 2 (§7.5, L3)** confirms these values on 16.4.1 and how they combine.
+
   `SBSystemApertureViewController -minimumSensorRegionFrame`, the curtain view's `sizeThatFits:`
   and `-[SBSystemApertureController defaultIslandFrameInCoordinateSpace:]` all derive from these
   metrics. **This is the single override point for the notch rect.**
@@ -156,7 +161,8 @@ No upstream code is reused in this repository.
   (390 × 844) because no exact 390 × 844 + 2556 entry exists. The exclusion area then stays the real
   notch, so apps keep their normal notch status bar. That is the desired behaviour. `UISDisplayContext.artworkSubtype`
   may still publish 2556 to apps. **Run 1 (§6.4)** has the run-1 `UIScreen` values (with
-  DynamicPeninsula; `_artworkSubtype = 0` stays open until run 2). The effect after a hook is an M1 check.
+  DynamicPeninsula). Run 2 (§7.3) explains `_artworkSubtype = 0`: UIKitCore returns a constant 0. M1b
+  does not change `UISDisplayContext` (§7.7). The effect after a hook is an M1b check.
 
 ## 5. Dopamine, ElleKit and packaging
 
@@ -189,6 +195,10 @@ behavior).
 - The identities of the import stubs these functions call are unresolved (§6.2).
 
 No finding here counts as a hook fingerprint. Fingerprints need the clean run (§6.7).
+
+> [!NOTE]
+> Run 2 (§7) found the same instruction words for every function dumped here (§7.2) and settles
+> the hypotheses and open items of §6.2–§6.6. Where they differ, §7 is authoritative.
 
 ### 6.1 Run validity
 
@@ -399,6 +409,8 @@ compare its result with 2556/2796. None of them carries `[FOREIGN]` or `[HOOKED?
 
 ### 6.6 What run 1 settles for M1a
 
+Superseded by §7.9 (run 2).
+
 | ROADMAP M1a question | Answer from run 1 | Status |
 | --- | --- | --- |
 | Which gate creates `SBSystemApertureController`? | Stub S (subtype ∈ {2556, 2796}) inside `-initWithWindowScene:` and the two creators. Among the dumped methods, only the pill provider needs `SBEnableJindo`. | Shape read (L2); stub identity, the creator and the pill-provider path are open |
@@ -407,7 +419,7 @@ compare its result with 2556/2796. None of them carries `[FOREIGN]` or `[HOOKED?
 | Notch rect and corner radius | `{{114.333, 0}, {161.333, 33.667}}`, 47.33 pt | Confirmed (L4) |
 | Clean hook fingerprints | Not available from a run with DynamicPeninsula | Open, needs run 2 |
 
-### 6.7 Run 2: probe 0.0.3 (implemented; device run pending owner supervision)
+### 6.7 Run 2: probe 0.0.3 (specification; ran 2026-12-10, results in §7)
 
 The owner approved preparing probe 0.0.3 after reviewing run 1. The specification below is kept as
 approved. What 0.0.3 actually does, item by item, is in §6.7.1. Installing it and running it still need
@@ -568,9 +580,9 @@ its chain (§6.8). Any other `[FOREIGN]`/`[HOOKED?]` line keeps the run from cou
 
 #### 6.7.1 What probe 0.0.3 implements
 
-Status: built and verified on the Mac (`scripts/verify-package.sh`, `scripts/test-decode-rules.sh`).
-**Nothing in this subsection has run on the device yet.** Each item names the report lines run 2 is
-expected to produce. Whether they settle the question is decided only from the run-2 report.
+Status: built and verified on the Mac (`scripts/verify-package.sh`, `scripts/test-decode-rules.sh`)
+and run once on the device (run 2). Each item names the report lines it produces. What they settle is
+in §7.
 
 | Item | Implementation | Report lines |
 | --- | --- | --- |
@@ -625,7 +637,9 @@ section is expected to be far below 256 KiB, though run 1 did not measure it), a
 copies both images' class names before its first clock check (a few ms past 180 ms at worst). Both are
 to be fixed in the next probe change, if there is one.
 
-### 6.8 M1b architecture (draft; depends on run 2)
+### 6.8 M1b architecture (draft; superseded by §8)
+
+Kept for the record. §8 replaces it, using the run-2 results (§7).
 
 Run 1 is enough to choose the shape of M1b. It is not enough to start writing hooks, because the
 hook targets need L3 identities and clean fingerprints, and the pill-provider path is open. Proposal:
@@ -793,11 +807,13 @@ before any hook. Nothing here is implemented. M1b starts only after its own revi
   - `DynamicNotchProbe.dylib` comes directly before `DynamicPenUIKit.dylib` and
     `DynamicPeninsula.dylib`, at their sorted positions, and more TweakInject images follow them. So
     both DynamicPeninsula images were loaded inside the injector loop, not by a later `dlopen`.
-- **F3 (pending, run 2).** 0.0.3's load-order section (§6.7.1) tests F1 on the installed ElleKit. It
+- **F3 (run 2 result in §7.6: byte order confirmed, the one inconsistency and one inversion
+  explained).** 0.0.3's load-order section (§6.7.1) tests F1 on the installed ElleKit. It
   checks that TweakInject images sorting before the probe were loaded before the probe's constructor
   and those sorting after it were not. It also lists adjacent inversions, which are expected to be
   explained by dependencies as in F2.
-- **F4 (pending, run 2).** `connectedScenes`/`apertureWindows` at `didFinishLaunching` show whether the
+- **F4 (run 2 result in §7.6: one scene connected at `didFinishLaunching`, so option 1 is too late).**
+  `connectedScenes`/`apertureWindows` at `didFinishLaunching` show whether the
   main scene, and with it the aperture, already exists at that point.
 
 **Option 1: a deferred installation point before aperture init. Not verified, and not proposed.**
@@ -847,14 +863,431 @@ before any hook. Nothing here is implemented. M1b starts only after its own revi
   rule it out beforehand. The add-image callback (§6.8) forces the latch to no before the commit and
   can only log after it. Our hooks would then exist alongside DynamicPeninsula. That residual is for
   the owner to accept or reject at the M1b gate.
-- **Open.** Whether the guard must also consider the other non-Apple image noted in §6.5 (it is named
-  only in the private report). Run 2 shows whether that image still loads when both DynamicPeninsula
-  images are excluded (DEVICE_TESTING.md §7.1).
-- **Evidence still needed:** F3 on the device (`[load] summary`, with every inconsistency and inversion
-  explained), and the M1b supervised test of the refusal with DynamicPeninsula enabled (ROADMAP M1b
-  acceptance).
+- **Run 2 (§7.6):** the other non-Apple image noted in §6.5 still loads with both DynamicPeninsula
+  images excluded. The proposed decision (log, do not refuse) is for the owner at the M1a gate.
+- **Evidence still needed:** the M1b supervised test of the refusal with DynamicPeninsula enabled
+  (ROADMAP M1b acceptance).
 
-## 7. Sources
+## 7. M1a run 2: clean baseline (probe 0.0.3)
+
+The raw report stays in `diagnostics/` (gitignored) and is not committed. Its sha256 is
+`24d28d05ef4101b62ab509420339d07581a654403112cb766f1a07350ee78c42` (3969 lines). Probe 0.0.3 was built
+from `65a7d7b`. The owner installed it, ran it once under DEVICE_TESTING.md §7.1 with both
+DynamicPeninsula images excluded from SpringBoard (Choicy), and uninstalled it afterwards. Evidence levels
+are as in §6 (DEVICE_TESTING.md §8.1). "L3" below means: a clean run, the instruction words written
+here or in the private report, every callee resolved by the probe and, for C functions, an agreeing
+caller.
+
+### 7.1 Validity, timing and cleanliness
+
+- **CONFIRMED (L4)**: the run completed. Summary line: `completed=1 systemApertureWindowPresent=0
+  sectionsMs=146 scanComplete=1 sitesDropped=0 truncatedDumps=1 reportTruncated=0`, report dated
+  `2026-12-10 02:45:14 UTC`.
+  - The one truncated dump is `SBCreateSystemApertureMagiciansView` (512 instructions). No decision
+    below depends on it.
+  - The scan covered every byte (`bytesScanned=8484776/8484776`, `failedChunks=0`), the IMP table
+    is complete (`impTableComplete=1`, 136 classes, 2812 methods) and every site is attributed
+    (`sitesNotAttributed=0`).
+- **CONFIRMED (L4)**: timing, per `[time]` lines (cumulative in parentheses): environment 1.9 ms (2),
+  gate symbols 79.4 ms (81), manifest 1.4 ms (83), focus dumps 5.8 ms (89), aperture class names
+  17.3 ms (106), live state 1.1 ms (107), load order 0.2 ms (107), flag files 0.9 ms (108), call-site
+  scan 37.9 ms (146). The scan started at 108 ms. SpringBoard's 7792 KiB `__text` took 27 ms and
+  SpringBoardUIServices' 493 KiB took 2 ms. 146 ms is inside both the 200 ms optional stop and the
+  250 ms policy. Run 1 took 96 ms with fewer sections.
+- **CONFIRMED (L4)**: clean baseline.
+  - `[load] constructor: imageCount=1124 peninsulaImages=0` and `[load] didFinishLaunching:
+    imageCount=1245 peninsulaImages=0`. Neither `DynamicPeninsula.dylib` nor `DynamicPenUIKit.dylib`
+    appears in the image list.
+  - The report contains no `[FOREIGN]`, `[HOOKED?]` or `[EXCEPTION]` line.
+  - The non-Apple image noted in §6.5 (named only in the private report) **is still loaded**. §7.6
+    covers what that means for the guard.
+- **CONFIRMED (L4)**: the device identity, image counts and `ArtworkTraits.ArtworkDeviceSubType = 2532`
+  match run 1. The manifest again finds 51 of 51 classes and 54 of 56 selectors (the same two missing,
+  §6.1).
+
+### 7.2 Run 1 compared with run 2
+
+- **CONFIRMED (L4)**: all 29 functions dumped in both runs have **identical** instruction words.
+  Among them: `SBFEffectiveArtworkSubtype`, `SBEnableJindo`, `SBSEnableJindo`,
+  `SBSIsSystemApertureAvailable`, `SBUIIsSystemApertureEnabled`, the SBF/SBS/SBH once-blocks,
+  `-[SBSystemApertureController initWithWindowScene:]`, its window and window-scene creators, the
+  pill provider's `init`, the layout-metrics methods, both `UISDisplayContext` methods and
+  `sb_thisDeviceDisplayShape`. Run 1's 160-instruction dumps of
+  `-createHighLevelSystemApertureWindowWithWindowScene:` and `SBCreateSystemApertureMagiciansView`
+  are exact prefixes of run 2's 201 and 512.
+- So DynamicPeninsula did not patch any of these bodies in run 1. Every run-1 L2 reading of them
+  stands. Run 1's live-state values (screen, exclusion rect, 16 windows and no aperture window,
+  `_activitySystemApertureElementObserver` nil) are also the same in run 2: the native aperture is
+  off on this device with or without DynamicPeninsula.
+
+### 7.3 Gates: stubs, caching and the feature flag
+
+| Function | 16.4.1 behavior (resolved) | Cached | Level |
+| --- | --- | --- | --- |
+| `SBEnableJindo` (SpringBoard) | One instruction, `b` (word `1598a677`) to shared-cache stub `0x201f76b10`, which resolves to `SBSEnableJindo`. `[reach] inSharedCache=1 bWindowInsideCache=1` | no | L3 |
+| `SBSEnableJindo` (SBS) | `x0 = "SpringBoard"`, `x1 = "Jindo"`, tail `b` to stub `0x1c5649b00` = `_os_feature_enabled_impl`. Words `b00000e0 911b5000 b0000101 9118e821 145abe07` | no | L3 |
+| `SBSIsSystemApertureAvailable` (SBS) | `dispatch_once`, then the cached byte. Block: `if (_os_feature_enabled_impl("SpringBoard","Jindo")) { sub = [MGCopyAnswer(ArtworkTraits)["ArtworkDeviceSubType"] intValue]; } byte = (sub == 2556 \|\| sub == 2796)` (MGCopyAnswer, CFDictionaryGetValue, `intValue` all resolved) | **yes** | L3 |
+| `SBUIIsSystemApertureEnabled` (SBUI) | In SpringBoard: `sub = SBFEffectiveArtworkSubtype()` (bl at +0x50); if 2796 or 2556, tail-call `SBSEnableJindo` (+0x80), else return 0. Elsewhere: tail-call `SBSIsSystemApertureAvailable` (+0xa0) | **no** | L3 |
+| `SBFEffectiveArtworkSubtype` (SBF) | 17 instructions: `dispatch_once` (predicate `gAllocatedBytes+0x348`), return the cached `int` at `+0x340`. The 37-instruction block stores `[MGCopyAnswer(ArtworkTraits)["ArtworkDeviceSubType"] intValue]` | **yes** | L3 |
+| Stub S (`0x201f76300`, SpringBoard) | Resolves to `SBFEffectiveArtworkSubtype` | n/a | L3 |
+| `-[UIScreen _artworkSubtype]` (UIKitCore) | `mov x0, #0; ret` | n/a | L3 |
+
+- **CONFIRMED (L3)**: run 1's `[HOOKED?]` on `SBEnableJindo` was a false positive (§6.2 hypothesis
+  settled): `SBEnableJindo() { return SBSEnableJindo(); }` through a shared-cache stub, whose whole
+  ±128 MiB `b` window lies inside the shared cache.
+- **CONFIRMED (L4)**: cached values at probe time. `SBFEffectiveArtworkSubtype`: predicate `#-1 (once:
+  done)`, value **2532**. `SBSIsSystemApertureAvailable`: `[gate-state] predicate=#-1 (once: done)
+  cachedResult=#0 sub=#2532 flagInference=true`. So `SBSIsSystemApertureAvailable()` is **NO** in
+  SpringBoard (§6.2 hypothesis settled).
+- **CONFIRMED (L4 inference)**: the **Jindo feature flag is on** in SpringBoard. The block stores
+  `sub` only after `_os_feature_enabled_impl("SpringBoard","Jindo")` returned non-zero, and `sub` is
+  2532. Caveat (council C1, round 3): this assumes `sub` started at 0 (a zero-initialized static, as
+  the code shape implies). The initial value itself is not shown.
+- **Corroboration (L4, files only)**: `/System/Library/FeatureFlags/Domain/SpringBoard.plist` sets
+  `Jindo` and `JindoSim` to `DevelopmentPhase = FeatureComplete`. `/var/preferences/FeatureFlags` does
+  not exist, so no local override applies. Flag precedence is not modeled, so this only supports the
+  inference above.
+- **Explained (L3)**: `UIScreen._artworkSubtype = 0` (§6.4 open item) is a hard-coded 0 in UIKitCore
+  on this firmware, not a value something changed.
+- Consequence: `SBEnableJindo()`, `SBSEnableJindo()` and therefore the pill provider's flag test are
+  **already true** natively. Only the artwork subtype keeps the native aperture off. M1b needs no
+  flag-side hook (§8).
+
+### 7.4 Creator and pill-provider path
+
+All L3: clean dumps, every callee named by the probe's stub and `objc_msgSend$` decoding.
+
+1. `-[SBEmbeddedDisplayWindowSceneDelegate _configureForConnectingWindowScene:windowSceneContext:]`,
+   while the main window scene connects:
+   - +0x244…+0x260: classref `SBSystemApertureController`, `objc_alloc`, `initWithWindowScene:`,
+     `setSystemApertureController:`. This is the only `SBSystemApertureController` classref in
+     SpringBoard (§7.7).
+   - +0x2a0 `createHighLevelWindowSceneWithDisplayConfiguration:`, +0x2ac
+     `createSuperHighLevelCurtainWindowSceneWithDisplayConfiguration:`, +0x2b8
+     `_completeStartupAfterMainSceneConnect:`, then `SBRecordingIndicatorManager`
+     `initWithWindowScene:` (+0x2e0…+0x2fc).
+2. `-[SBSystemApertureController initWithWindowScene:]` builds its state, then at +0x1d8 returns
+   `self` only if `SBFEffectiveArtworkSubtype()` is 2796 or 2556; otherwise nil. With nil, every later
+   message to the controller is a no-op, which is today's stock behavior.
+3. Each creator tests `SBFEffectiveArtworkSubtype()` first: window scene +0x20, curtain window scene
+   +0x20, aperture window +0x2c, curtain window +0x28. The window-scene creator creates the scene
+   "SystemAperture" at level **10000002** (`ldr s` at +0x54).
+4. `-createHighLevelSystemApertureWindowWithWindowScene:` builds the "Jindo Window" and then calls
+   `_configureBacklightEnvironmentSceneProviderIfNecessary` (+0x1ac), `_configureNoticeManagerIfNecessary`
+   (+0x1b4) and `_configureLegacyStatusBarPillElementProviderIfNecessary` (+0x1bc). It also contains
+   two `NSAssertionHandler` paths ("Can't create second system aperture window.", "Arbiter is
+   unexpectedly nil for System Aperture") that native code reaches only on internal errors.
+5. `_configureLegacyStatusBarPillElementProviderIfNecessary`: `if (SBSEnableJindo())` (+0x14) →
+   `objc_alloc_init(SBSystemApertureStatusBarPillElementProvider)` (+0x20/+0x24), `addObserver:`,
+   `activateWithRegistrar:`.
+6. `-[SBSystemApertureStatusBarPillElementProvider init]`: its first call is `bl SBEnableJindo` at +0x20,
+   then `bl S` at **+0x28** (return address +0x2c; §6.8 wrote "+0x2c"), compared with 2556 and 2796.
+   If either test fails it calls `NSAssertionHandler` ("Nope. …"). Nothing else is called between entry
+   and +0x28. On success it observes `SBNowLocatingAppsDidChange` and `SBNowRecordingAppDidChange`.
+7. `_configureNoticeManagerIfNecessary` creates `SBSystemAperturePresentableManager`
+   (`initWithElementRegistrar:`) and installs it as `bannerManager.presentableInterceptor`.
+8. `-[SpringBoard systemApertureControllerForMainDisplay]` only looks up
+   `windowSceneManager.connectedWindowScenes`, the first `isMainDisplayWindowScene`, and its
+   `systemApertureController`. It creates nothing.
+
+So the pill provider is reached exactly through the aperture-window flow (§6.3 hypothesis settled).
+Once the window creator's subtype test passes, the flag test passes natively and the pill `init` runs.
+Its own subtype test at +0x28 must then also pass, or SpringBoard asserts. This is the one crash path
+the enable layer has to cover (§8.4).
+
+### 7.5 Layout constants
+
+All L3 (`SBUISystemApertureLayoutMetrics`, SpringBoardUIServices; constants printed by the probe):
+
+| Method | 16.4.1 body |
+| --- | --- |
+| `-sensorRegionSize` | `{ _deviceNativeScreenSizeIsLargePhone ? 125.333 : 125, 36.667 }` (`fcsel`) |
+| `-_minimumScreenEdgeInset` | `return 11.333;` (3 instructions) |
+| `-minimumScreenEdgeInsets` | all four edges = `[self _minimumScreenEdgeInset]` (`fmov d1/d2/d3, d0`) |
+| `-interSensorRegionInWindowSpace` | `{ x = large ? 232 : 213.333, y = [self _minimumScreenEdgeInset], w = 9, h = 36.667 }` |
+| `-_inertSize` | `b objc_msgSend$sensorRegionSize` (one instruction) |
+| `+sharedInstanceForEmbeddedDisplay` | `dispatch_once` singleton; **no gate call** |
+
+- `-[SBSystemApertureViewController minimumSensorRegionFrame]`: `_layoutMetrics.sensorRegionSize`,
+  `SBRectWithSize`, `UIRectCenteredXInRectScale(view.bounds, displayScale)`, with y from
+  `minimumScreenEdgeInsets.top` (+0xe8, §6.4 hypothesis settled).
+- `-[SBSystemApertureController defaultIslandFrameInCoordinateSpace:]` is
+  `minimumSensorRegionFrame` converted with `convertRect:toCoordinateSpace:`.
+- Consequences for M1b: hook `-minimumScreenEdgeInsets` and change only `.top`. Never hook the scalar
+  `-_minimumScreenEdgeInset`, which also feeds the leading/trailing/bottom edges and the inter-sensor
+  y. `-_inertSize` follows `-sensorRegionSize` without its own hook. The singleton has no gate, so
+  the geometry hooks are reachable.
+- The run-1 screen values are unchanged (§6.4): 390 × 844 pt @3x, `_exclusionArea`
+  `{{114.333, 0}, {161.333, 33.667}}`, `_displayCornerRadius` 47.33, `_peripheryInsets` `{32, 0, 32, 0}`.
+
+### 7.6 DynamicPeninsula guard validation (§6.9)
+
+- **F3 (L4 order, L2 interpretation).** `[load] summary: tweakInjectImages=31 consistentWithByteOrder=29
+  inconsistent=1 adjacentInversions=1`.
+  - **Collation is byte order.** A lowercase file name that sorts after every uppercase one in byte
+    order loads last; names starting with ASCII spaces load first. Under `strcasecmp` or a locale
+    collation the lowercase name would not be last. F1's C-locale expectation holds on the device (L4).
+  - **The one inversion** is a tweak's mask image loaded right after its main image. It is the
+    dependency load already seen in F2 (the main image links it, so dyld lists it next).
+  - **The one inconsistency is an index artifact (L2 inference).** The check compares each image's
+    index in the launch-time list with the image count recorded at the constructor (1124). One image
+    sorting after the probe is listed at index 1123, as if it had been loaded before the constructor.
+    But the probe itself, the newest image when its constructor ran (index 1123), is now at 1122, so
+    one earlier image was unloaded in between and every later index shifted down by one. The image
+    listed directly after the flagged one is its non-TweakInject dependency, which could not have
+    been loaded before the image that needs it. Both fit "loaded before the constructor, shifted by
+    one", not a real out-of-order load. The M1b guard checks the live image list in its own
+    constructor, so this artifact cannot affect it.
+- **F4 (L4).** `didFinishLaunching: connectedScenes=1 apertureWindows=0 msAfterConstructor=2299`.
+  The main scene is already connected at `didFinishLaunching`, so the creator calls of §7.4 have
+  already run by then. Option 1 (deferred installation at that point) is too late, as expected.
+  Hooks go in `%ctor`.
+- **Dylib name.** M1b uses **`zDynamicNotch.dylib`**. `strcmp` against `DynamicPeninsula.dylib` and
+  `strcasecmp` against `DynamicPenUIKit.dylib` are both > 0 (`'z'` > `'D'`/`'d'`), so it sorts after
+  both images under either comparison and loads after them under the observed byte order. It also
+  sorts after every name whose first byte is below `'z'`, which includes the lowercase name that loads
+  last in run 2. Loading late is intended: our `S` hook is then installed last and is the outermost,
+  so `x30` is the real caller (§8.4).
+- **Choicy exclusion works (L4).** `peninsulaImages=0` at both points. Option 2's configuration takes
+  effect.
+- **The other image from §6.5 stays loaded** with both DynamicPeninsula images excluded. In this
+  clean baseline no gate body, creator, layout method or consumer was patched or swizzled (§7.1, §7.2,
+  no `[FOREIGN]`/`[HOOKED?]`). Proposed decision: the guard does **not** refuse on that image; it only
+  logs its presence (without naming it in public logs). This is an owner decision at the gate (§8.7).
+- **Open, unchanged:** the residual risk of a DynamicPeninsula image being opened after our `%ctor`
+  (§6.9). The add-image callback and the latch (§8.4) are the mitigation.
+
+### 7.7 Call sites of the gates
+
+Counts (SpringBoard and SpringBoardUIServices, `sitesDropped=0`): `SBEnableJindo` 32,
+`SBSEnableJindo` 3, `SBSIsSystemApertureAvailable` 1, `SBUIIsSystemApertureEnabled` 12,
+`SBFEffectiveArtworkSubtype` 35, `_os_feature_enabled_impl` ("Jindo") 3, `subtype-compare` 30, classref 3.
+All `SBFEffectiveArtworkSubtype` sites are `bl` instructions through stub S (SpringBoard) or SBUI's
+own stub.
+
+- **Live Activities (L3).** `-[SpringBoard _enableActivities:]` tests `SBEnableJindo()` (+0x94) and
+  `SBFEffectiveArtworkSubtype()` (+0x9c, 2796/2556), and then (+0xb4) loads the only
+  `SBActivitySystemApertureElementObserver` classref. So the activity observer depends on the subtype
+  and the flag, **not** on `SBSIsSystemApertureAvailable` (the §6.8 risk is settled). `SBActivityManager`
+  (`_activityStartedWithContentUpdate:` +0x2cc, `_handleActivityAlert:payloadIdentifier:present:` +0x5c)
+  and `-[SBSystemApertureSceneElement initWithScene:…]` +0x48 test `SBUIIsSystemApertureEnabled`.
+- **Jindo idiom.** Most subtype sites follow `bl SBEnableJindo; cbz; bl S; cmp #2796; b.eq; cmp #2556`,
+  or `_os_feature_enabled_impl("SpringBoard","Jindo"); cbz; bl S; cmp #2556; ccmp #2796; cset`.
+  These are "is this a Dynamic Island device" tests.
+- **Flag-only sites.** `SBSystemApertureViewController` (`initWithWindowScene:`, `viewDidLoad`,
+  `viewWillLayoutSubviews`, `viewDidLayoutSubviews`), `_headsetButtonUp:`,
+  `-[SBSystemAperturePresentableManager willInterceptPresentable:userInfo:]` and the three test
+  recipes' `shouldRegisterTestRecipe` call only `SBEnableJindo`. They already pass natively.
+- `SBSIsSystemApertureAvailable` has one caller in these two images, `SBUIIsSystemApertureEnabled`'s
+  out-of-SpringBoard branch.
+
+**Classification of the 35 `SBFEffectiveArtworkSubtype` sites** (image offset of the `bl`):
+
+| Class | Sites | Reason |
+| --- | --- | --- |
+| **Allow, tier A** (10): attributed aperture code | SpringBoard `749360` (controller `init`+0x1d8), `7494cc` (window scene +0x20), `74956c` (curtain window scene +0x20), `749984` (aperture window +0x2c), `749d90` (curtain window +0x28), `4fe9ec` (pill `init`+0x28), `c5834` (`_completeStartupAfterMainSceneConnect:`+0x284c, idiom), `da298` (`_enableActivities:`+0x9c, idiom), `428fc0` (`SBSystemApertureMeshAnimatedWrapperViewController viewDidLoad`+0x4c, idiom); SBUI `6f18c` (`SBUIIsSystemApertureEnabled`+0x50, makes it true in SpringBoard) | Needed to create and run the aperture, its pill and Live Activities |
+| **Allow, tier B** (12): unattributed Jindo-idiom functions | SpringBoard `65dac`, `324bc0`, `3b4e80`, `457c0c`, `4ab1d8`, `5d0954`, `6c10d4` (inline idiom); `1afcc8` (small idiom helper), `25815c` (S then `SBEnableJindo`), `14dff0`, `47bfbc` (`_os_feature_enabled_impl` Jindo + S); SBUI `15db8` (same) | Each also requires the Jindo flag, so it is island-device behavior a real island phone runs. Purpose unknown (no symbol); the supervised test watches for regressions (§8.8) |
+| **Exclude** (13): keep native 2532 | `16d2c` `isRoundCornerPhone`, `2072f4` `isRoundCornerPad` (device-class ranges, no flag); `2b1570`, `2b1640`, `2b174c` `UISDisplayContext` (published to every app); `1d9664` `SBRecordingIndicatorManager initWithWindowScene:`, `4f1d78`, `4f1e14`, `4f1e60` `SBRecordingIndicatorViewController` (privacy dots; on an island phone they move into the inter-sensor gap, which is not display on a notch); SBUI `1f0dc` `SBUIProudLockIconView fileNameForCurrentDevice`, `63010` `SBUIProudLockContainerViewControllerConfigurationDefault` (Face ID glyph); `26793c` (fn `267928`), `3c0b14` (fn `3c0ae4`) | Privacy, Face ID UI, app-visible state, or subtype tests without the flag and of unknown purpose. The last two are stage-2 candidates (§8.8) |
+
+Callers in images the probe did not scan (SpringBoardHome `SBHScreenTypeForCurrentDevice` = 17,
+CoverSheet `CSDeviceDetermination`, and others) are not in the allowlist and so keep 2532.
+
+### 7.8 Deferred P3 findings
+
+| Finding | Disposition |
+| --- | --- |
+| Analysis council round 5, C5-1 (flag-side latch timing) | Moot: the flag is natively true (§7.3), so M1b hooks nothing on the flag side |
+| C5-2 (pill S site without `x30`) | Kept as defense in depth: the pill token (§8.4); run 2 shows nothing calls S between pill entry and +0x28 (§7.4) |
+| C5-3, C5-4, G2, G3 | Fixed in 0.0.3 (§6.7.1) |
+| Probe council round 2, C2 (silent classref caps) | Moot: 3 slots for 3 classes, and the probe is retired as a device diagnostic |
+| Round 2, C3 (IMP-table name copy before the clock check) | Moot: `impTableComplete=1`, scan finished at 146 ms |
+| Round 3, C1 (`sub` initial value) | Carried as the caveat in §7.3 |
+| Round 3, G1 (`DNPLoadOrder.h` comment) | Fixed: the comment names §6.9/§7.6 and lists every getter `DNPRecordLaunchState` uses |
+
+### 7.9 What run 2 settles for M1a
+
+| ROADMAP M1a question | Answer | Status |
+| --- | --- | --- |
+| Which gate creates `SBSystemApertureController`? | `SBFEffectiveArtworkSubtype()` ∈ {2556, 2796} at `-initWithWindowScene:`+0x1d8 and in all four creators; the Jindo flag (already on) for the pill provider | **L3** |
+| Do gates cache? | `SBFEffectiveArtworkSubtype` and `SBSIsSystemApertureAvailable` (`dispatch_once`); `SBUIIsSystemApertureEnabled`, `SBSEnableJindo`, `SBEnableJindo` do not | **L3** |
+| Layout selectors, encodings, constants | §7.5 | **L3** |
+| Notch rect and corner radius | `{{114.333, 0}, {161.333, 33.667}}`, 47.33 pt | L4 |
+| Clean hook fingerprints | `SBFEffectiveArtworkSubtype` (17 words), the 22 allowlisted sites, the pill `init` and three layout methods (§8.3) | **L3, clean** |
+| Minimal gate set | One call-site-scoped `SBFEffectiveArtworkSubtype` hook (§8) | Decided, pending the M1a gate |
+
+No new diagnostic run is needed for M1b.
+
+## 8. M1b implementation plan
+
+Supersedes the §6.8 draft. Nothing here is implemented. It starts only after the M1a review gate,
+and its device test needs the owner's approval for each device action.
+
+### 8.1 Package
+
+- New Theos subproject `tweak/`, package `com.aimeeaidanu.dynamicnotch`, dylib
+  **`zDynamicNotch.dylib`** (§7.6), filter `com.apple.springboard` only, depends on ElleKit
+  (`MSHookFunction`, `MSHookMessageEx`). Shared settings from `mk/toolchain.mk`; ARC and
+  `-Wall -Wextra -Werror`; no assertions or exceptions.
+- Logging: os_log subsystem `com.aimeeaidanu.dynamicnotch`, one line per decision, no in-image
+  addresses, no third-party tweak names.
+
+### 8.2 `%ctor` order (everything before any hook)
+
+Any failed step logs one reason and returns with nothing installed.
+
+1. Exact target: SpringBoard, `iPhone14,7`, build `20E252`, `/var/jb` (the probe's `DNPIsExactTarget`
+   logic).
+2. Kill switch: `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` exists → stop.
+3. Crash counter: `/var/mobile/Library/Logs/DynamicNotch/tweak.unclean` holds a count. If it is ≥ 2, stop.
+   Otherwise write count + 1. A main-queue block 10 s after `didFinishLaunching` resets it to 0.
+4. DynamicPeninsula guard (§6.9 option 3, validated in §7.6):
+   1. refuse if any loaded image's file name starts with `DynamicPen`;
+   2. refuse if no TweakInject image sorting before `zDynamicNotch.dylib` (byte order) is loaded;
+   3. refuse if a TweakInject image sorting after ours is loaded, unless it directly follows the image
+      that depends on it (the F2/F3 dependency case); refuse when undecidable;
+   4. refuse if any `.dylib` in `/var/jb/usr/lib/TweakInject` sorts after `zDynamicNotch.dylib` in
+      byte order and was not accepted as loaded under rule 3, so that no injected tweak can install a
+      hook on S after ours. Bounded `readdir` (at most 512 entries; refuse when the bound is hit or the
+      directory cannot be read). This is deliberately conservative: it also refuses for a tweak whose
+      filter excludes SpringBoard. In run 2 none of the 29 loaded TweakInject images sorts after
+      `zDynamicNotch.dylib` (checked against the private report); the full on-disk list was not recorded;
+   5. do not refuse on DynamicPeninsula's files on disk or on the other image noted in §7.6; log them.
+5. Resolve and verify (§8.3). Any failure → stop.
+6. Native value: call the original `SBFEffectiveArtworkSubtype()` once (a once-cached, side-effect-free
+   MobileGestalt read, §7.3). Require **2532**; save it.
+7. Install the hooks (§8.4, §8.5), then register a `_dyld_register_func_for_add_image` callback that
+   forces the latch to "no" if a `DynamicPen*` image loads before the latch is decided (after it, log
+   only). dyld also calls it once for every image already loaded; those were checked in step 4.
+
+### 8.3 Resolution and fingerprints
+
+- Image bases: SpringBoard from `dladdr(dlsym(RTLD_DEFAULT, "SBEnableJindo")).dli_fbase`, SBUI from
+  `dladdr(dlsym(RTLD_DEFAULT, "SBUIIsSystemApertureEnabled")).dli_fbase`. `S` from
+  `dlsym(RTLD_DEFAULT, "SBFEffectiveArtworkSubtype")`, which must lie in SpringBoardFoundation.
+- Code reads use `vm_read_overwrite` (never fault). All words must match exactly:
+  - `SBFEffectiveArtworkSubtype`, 17 words: `d503237f a9bf7bfd 910003fd b025c608 f940cd08 b100051f
+    540000a1 b025c608 f940c900 a8c17bfd d65f0fff b025c600 91066000 d028b461 913a2021 940233ef 17fffff7`.
+  - Each allowlisted site: 9 words from site − 0x10 to site + 0x10 (table below), and the `bl` at the
+    site, decoded from its word, must reach a stub that resolves to S (the probe's `DNPDecodeStub`
+    shapes). No absolute address is hard-coded: run 2's addresses (for example stub S at `0x201f76300`)
+    include the shared-cache slide, which changes on a full reboot. The words themselves are
+    PC-relative and do not change.
+  - ObjC hook targets: the IMP must lie in the expected image and its first words must match the
+    run-2 dump: `-[SBSystemApertureStatusBarPillElementProvider init]` (first 16 words,
+    `d503237f d10103ff a90157f6 a9024ff4 a9037bfd 9100c3fd aa0103f4 aa0003f3 940929d4 340000c0
+    95a1ce45 f127f01f 54000220 f12bb01f 540001e0 f008f728`), and the full bodies of
+    `-sensorRegionSize` (15 words), `-minimumScreenEdgeInsets` (9) and `-interSensorRegionInWindowSpace`
+    (25) as printed in the private report, plus their type encodings
+    (`{CGSize=dd}16@0:8`, `{NSDirectionalEdgeInsets=dddd}16@0:8`, `{CGRect=…}16@0:8`).
+- `UIScreen.mainScreen._exclusionArea.rect` must equal `{{114.333, 0}, {161.333, 33.667}}` within
+  0.01 pt (it is read at geometry-hook time, §8.5; a mismatch there means "return the original").
+
+Allowlisted sites (`bl` offset; the hook compares the return address with offset + 4):
+
+| Image | Offset | Words −0x10…+0x10 |
+| --- | --- | --- |
+| SpringBoard | `65dac` | `94293661 1400003a 941b8ce4 34000240 95b43155 f12bb01f 54000060 f127f01f 540001a1` |
+| SpringBoard | `c5834` | `aa1503e2 942a39ce 941a0e42 340002e0 95b2b2b3 f12bb01f 54000060 f127f01f 54000241` |
+| SpringBoard | `da298` | `f8746a60 942a050d 9419bba9 34000560 95b2601a f12bb01f 54000060 f127f01f 540004c1` |
+| SpringBoard | `14dff0` | `90003781 9104b021 95b096c2 340000c0 95b090c4 f127f01f 52815d88 fa481004 1a9f17e0` |
+| SpringBoard | `1afcc8` | `a9bf7bfd 910003fd 9416651d 340000c0 95af098e f127f01f 52815d88 fa481004 1a9f17e0` |
+| SpringBoard | `25815c` | `b4000081 a9417bfd a8c24ff4 d65f0fff 95ac6869 f12bb01f 54000060 f127f01f 54ffff21` |
+| SpringBoard | `324bc0` | `95a93e0c 95a93e07 9410915f 34000220 95a935d0 f12bb01f 54000060 f127f01f 54000181` |
+| SpringBoard | `3b4e80` | `941e6304 95a6fd4b 940e50af 34000280 95a6f520 f12bb01f 54000060 f127f01f 540001e1` |
+| SpringBoard | `428fc0` | `910003e0 95a52ccb 940c805f 34000ba0 95a524d0 f12bb01f 54000060 f127f01f 54000b01` |
+| SpringBoard | `457c0c` | `9404a343 37000260 940bc54c 34000220 95a469bd f12bb01f 54000060 f127f01f 54000181` |
+| SpringBoard | `47bfbc` | `d0001e01 9104b021 95a3decf 340000c0 95a3d8d1 f127f01f 52815d88 fa481004 1a9f07f6` |
+| SpringBoard | `4ab1d8` | `aa1303e0 941a3d85 940a77d9 34000120 95a31c4a f12bb01f 54000060 f127f01f 54000081` |
+| SpringBoard | `4fe9ec` | `aa0103f4 aa0003f3 940929d4 340000c0 95a1ce45 f127f01f 54000220 f12bb01f 540001e0` |
+| SpringBoard | `5d0954` | `14000002 2f00e408 9405e1fa 34000260 959e866b f12bb01f 54000060 f127f01f 540001c1` |
+| SpringBoard | `6c10d4` | `f100091f 540009a2 9402201a 34000a00 959ac48b f12bb01f 54000060 f127f01f 54000961` |
+| SpringBoard | `749360` | `aa1503e0 9598abb7 910163e0 9598abb5 9598a3e8 f12bb01f 52813f88 fa481004 9a9f0288` |
+| SpringBoard | `7494cc` | `910083fd aa0003f3 9598ac07 f90007e0 9598a38d f12bb01f 54000060 f127f01f 54000261` |
+| SpringBoard | `74956c` | `910083fd aa0003f3 9598abdf f90007e0 9598a365 f12bb01f 54000060 f127f01f 54000261` |
+| SpringBoard | `749984` | `aa0103f5 aa0003f3 9598aad9 f90007e0 9598a25f f12bb01f 54000060 f127f01f 54001221` |
+| SpringBoard | `749d90` | `aa0103f4 aa0003f3 9598a9d6 f90007e0 9598a15c f12bb01f 54000060 f127f01f 54000701` |
+| SBUI | `15db8` | `900003a1 913bd021 947a66f4 340000c0 947a65c6 f127f01f 52815d88 fa481004 1a9f17e0` |
+| SBUI | `6f18c` | `aa0003f5 947902ec 947902e3 340001d5 947900d1 f12bb01f 54000060 f127f01f 54000221` |
+
+### 8.4 Enable layer: one call-site-scoped hook
+
+- `MSHookFunction(S, replacement, &unused)`. The replacement **never calls the original**: it
+  returns the saved native 2532 or 2556. This avoids running ElleKit's trampoline, which would have
+  to relocate the `adrp` at S+0xc, and makes reentrancy impossible.
+- Decision per call:
+  1. `ra = ptrauth_strip(__builtin_return_address(0), ptrauth_key_return_address)`.
+  2. If `ra` is an allowlisted site + 4, or the calling thread holds the pill token (below), consult the
+     latch: on "yes" return **2556**, on "no" return 2532.
+  3. Every other caller gets 2532.
+- **Latch.** Decided once, atomically, at the first allowlisted call (or token use), on whichever
+  thread that is. "Yes" requires all of: the kill switch is still absent; no `DynamicPen*` image has
+  loaded since `%ctor`; S's entry words still equal what our install wrote; and `SBSEnableJindo()`
+  returns true (a side-effect-free flag read, L3 chain §7.3). Otherwise "no" for this SpringBoard
+  lifetime: every site gets 2532, which is stock behavior. After "yes" no site falls back, because a
+  later 2532 at the pill site would itself assert (§7.4).
+- **Pill token (defense in depth, C5-2).** `MSHookMessageEx` on
+  `-[SBSystemApertureStatusBarPillElementProvider init]` sets a thread-local one-shot token, calls the
+  original, and clears the token. The first S call on that thread consumes it. Run 2 shows that the
+  pill's own call at +0x28 is the first S call after entry (§7.4). So even if another hook chained in
+  front of ours changed `x30`, the pill gets the same answer as its creator and cannot assert. The
+  `x30` match at `4fe9ec` + 4 is logged as a cross-check.
+- **Why `x30` is the real caller.** `zDynamicNotch.dylib` sorts after every installed TweakInject
+  image and loads after them (§7.6); the guard refuses otherwise (§8.2 step 4). So our patch on S is
+  the last one installed during injection, and the outermost. Every S site is a `bl` through a stub
+  that branches without linking, so `x30` is site + 4.
+- **Not hooked**: `SBEnableJindo`, `SBSEnableJindo` (natively true), `SBSIsSystemApertureAvailable`,
+  `SBUIIsSystemApertureEnabled` (true in SpringBoard via site `6f18c`), MobileGestalt,
+  `sb_thisDeviceDisplayShape`/exclusion area, `UISDisplayContext`, the status-bar providers, the
+  recording indicator and Face ID classes. Apps keep the notch status bar and stock 2532 behavior.
+
+### 8.5 Geometry layer
+
+`MSHookMessageEx` on `SBUISystemApertureLayoutMetrics` (never inline patches). Each replacement calls
+the original first and returns it unchanged unless the latch says "yes" and `_exclusionArea` matches
+the notch rect `N = {{114.333, 0}, {161.333, 33.667}}`:
+
+| Method | Replacement value | Evidence |
+| --- | --- | --- |
+| `-sensorRegionSize` | `{161.333, 33.667}` (`N.size`) | §7.5; `_inertSize` follows |
+| `-minimumScreenEdgeInsets` | `.top = 0`; leading, trailing and bottom keep the original 11.333 | §7.5 |
+| `-interSensorRegionInWindowSpace` | `{N.midX − 4.5, 0, 9, 33.667}` | HYPOTHESIS: keeps the gap inside the notch; its consumers are not identified |
+
+Expected idle island: `minimumSensorRegionFrame` = width 161.333 centered in a 390 pt view (x 114.333),
+y 0, height 33.667, which is exactly `N`.
+
+### 8.6 Failure behavior
+
+- Before the latch: any failed check means stock behavior (2532 everywhere, original geometry).
+- After "yes": nothing falls back. The crash counter and the kill switch are the backstop.
+- No assertion, exception or `abort` anywhere; every unexpected value is logged once and answered
+  with the stock value.
+
+### 8.7 Residual risks (owner decisions at the gate)
+
+1. A `DynamicPen*` image opened after our `%ctor` (§6.9). Mitigated before the latch, log-only after.
+2. A hook on S installed after ours, outside the injector (for example a later `dlopen`). If it
+   chains with a different `x30`, the allowlisted sites get 2532 (stock) and the pill keeps 2556 through
+   the token. If it short-circuits after the latch, the pill could get 2532 and assert. Nothing in run
+   2's configuration does this; the crash counter is the backstop.
+3. The other image noted in §7.6 is not refused.
+4. Out-of-process clients still see `SBSIsSystemApertureAvailable() == NO` (their own once-cache). The
+   island's elements come from SpringBoard, so this is expected to be harmless, but it is unverified.
+
+### 8.8 Device test items (supervised, after the M1b gate)
+
+- An expanded island (scene level 10000002) may cover the classic privacy dots
+  (`SBRecordingIndicatorWindow`, level 1125, kept on 2532). Check with camera and microphone in use.
+- A duplicate legacy status-bar pill or lock glyph.
+- Visual corner radius of the idle and compact island against the notch (M2 polish).
+- Tier B regressions: if one appears, remove that site's row (stock 2532 there) rather than adding
+  new hooks.
+- Stage-2 candidates, only with new evidence: `26793c`, `3c0b14` (subtype-only, purpose unknown) and
+  callers in unscanned images.
+- ElleKit's patch of a shared-cache function whose first four instructions include an `adrp`: the
+  trampoline is never executed, but confirm the patch installs and S's entry words change as expected
+  (logged once).
+
+## 9. Sources
 
 - Header and symbol sources:
   - SDK TBDs: `~/theos/sdks/iPhoneOS16.5.sdk` (iOS 16.4 20E238) and [xybp888/iOS-SDKs](https://github.com/xybp888/iOS-SDKs) (`iPhoneOS16.4.sdk`)

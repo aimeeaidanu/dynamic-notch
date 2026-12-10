@@ -43,7 +43,8 @@ The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
   are **not approved** (RESEARCH.md §6.9, §8.2).
   - exact target (iPhone14,7 / 16.4.1 / rootless);
   - kill-switch file;
-  - crash counter, which disables the tweak after 2 consecutive unfinished launches;
+  - crash guard: refuses on the third hooked launch within 10 minutes and stays off until its file is
+    deleted; clean refusals are not counted;
   - fingerprint check of `SBFEffectiveArtworkSubtype`, every allowlisted call site and every hooked
     method against the run-2 words; on any mismatch, install nothing;
   - never coexist with DynamicPeninsula, and log a clear reason. `zDynamicNotch.dylib` sorts after
@@ -52,13 +53,15 @@ The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
     (RESEARCH.md §6.9 option 3, validated in §7.6, final rules in §8.2; the residual risk of a later
     load is for the owner to decide at this gate).
 - **Enable layer**: one `MSHookFunction` hook on `SBFEffectiveArtworkSubtype`, installed in `%ctor`.
-  It returns 2556 only to the 22 allowlisted call sites (matched by return address) and to the pill
-  provider's `init` (thread-local token), behind a once-decided latch. Everyone else gets 2532. No
+  It returns 2556 only to the 10 stage-1 call sites (matched by return address) and to the pill
+  provider's `init` (thread-local token), behind a once-decided latch. Every other direct caller gets
+  2532; the `SBUIIsSystemApertureEnabled` site makes that function true for all its SpringBoard
+  callers, as on an island phone (RESEARCH.md §8.4). No
   flag-side hook (the Jindo flag is on natively), no MobileGestalt writes, and apps keep their
   current status bar.
 - **Geometry layer**: `MSHookMessageEx` on `SBUISystemApertureLayoutMetrics`: `sensorRegionSize` =
-  161.333 × 33.667 pt, `minimumScreenEdgeInsets.top` = 0 (other edges unchanged),
-  `interSensorRegionInWindowSpace` inside the notch. The idle island is then exactly the notch rect
+  161.333 × 33.667 pt, `minimumScreenEdgeInsets.top` = 0 (other edges unchanged).
+  `interSensorRegionInWindowSpace` is not hooked in stage 1. The idle island is then exactly the notch rect
   `{{114.333, 0}, {161.333, 33.667}}`.
 
 Steps:
@@ -84,12 +87,13 @@ The probe can stay in the repo as a development-only diagnostic.
 - [ ] No duplicate legacy status-bar pill (call, recording, location) next to the island.
 - [ ] Banners, Notification Center/CoverSheet, Control Center and screenshots behave normally.
 - [ ] Apps' status bars are unchanged (Split layout, no clipped content).
-- [ ] Kill switch, crash counter and DynamicPeninsula refusal are each tested once.
+- [ ] Kill switch, crash guard (including recovery when tripped) and DynamicPeninsula refusal are
+      each tested once.
 - [ ] Rollback per DEVICE_TESTING.md is verified.
 
-Contingency, only with evidence from the device test: remove a misbehaving tier-B site from the
-allowlist (it then gets stock 2532), or add a stage-2 site (RESEARCH.md §8.8) after its own
-review.
+Contingency, only with evidence from the device test: remove a misbehaving stage-1 site from the
+allowlist (it then gets stock 2532) if the island still works without it, or add a stage-2 site
+(a tier-B row, RESEARCH.md §8.3 and §8.8) after its own review.
 
 ## M2: polish
 

@@ -47,8 +47,8 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
 1. **Guard layer** (`%ctor`, before anything else):
    - Exact target: SpringBoard, `iPhone14,7`, iOS 16.4.1, `/var/jb`.
    - Kill switch: the file `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` disables everything.
-   - Crash-loop counter: incremented in `%ctor`, cleared a few seconds after a healthy launch,
-     and the tweak disables itself after 2 unclean launches.
+   - Crash guard: refuses on the third hooked launch within 10 minutes and then stays off until the
+     owner deletes its file (RESEARCH.md §8.2 step 3). Clean refusals are not counted.
    - **Code fingerprint check**: every hooked C function and IMP must match the instruction words
      recorded by the probe on this firmware. On any mismatch, install nothing and log once.
    - Conflict check: stay inert if a DynamicPeninsula image is loaded. The check runs before
@@ -62,17 +62,21 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
    §7.3, §7.4; the Jindo feature flag is already on).
    - Installed with ElleKit `MSHookFunction` in `%ctor`, after the guard. The creators run before
      `didFinishLaunching` (RESEARCH.md §7.6, F4).
-   - Returns 2556 only to 22 allowlisted call sites (the aperture controller and its creators, the
-     status-bar pill provider, `_enableActivities:`, `SBUIIsSystemApertureEnabled` and the Jindo-idiom
-     functions), matched by the return address. A thread-local token from a
+   - Returns 2556 only to the 10 stage-1 call sites (the aperture controller and its creators, the
+     status-bar pill provider, `_completeStartupAfterMainSceneConnect:`, `_enableActivities:`, the mesh
+     wrapper's `viewDidLoad` and `SBUIIsSystemApertureEnabled`), matched by the return address. A
+     thread-local token from a
      `-[SBSystemApertureStatusBarPillElementProvider init]` hook covers the pill independently of the
-     return address, because a 2532 there would assert.
-   - Every other caller gets the native 2532: Face ID glyph, recording indicators, `UISDisplayContext`
-     (apps), CoverSheet, home screen.
+     return address, because a 2532 there would assert. Twelve unattributed Jindo-idiom sites are
+     stage-2 candidates, added only with evidence.
+   - Every other direct caller gets the native 2532: Face ID glyph, recording indicators,
+     `UISDisplayContext` (apps), CoverSheet, home screen. Exception by design: the
+     `SBUIIsSystemApertureEnabled` site makes that function true for every caller in SpringBoard, as on
+     an island phone (RESEARCH.md §8.4, residual risk §8.7).
    - A latch, decided once at the first allowlisted call, commits to "island" or "stock" for the
      SpringBoard lifetime.
    - Not hooked: `SBEnableJindo`/`SBSEnableJindo`, `SBSIsSystemApertureAvailable`,
-     `SBUIIsSystemApertureEnabled`, MobileGestalt.
+     `SBUIIsSystemApertureEnabled` itself, MobileGestalt.
 3. **Geometry layer** (RESEARCH.md §7.5, §8.5): `MSHookMessageEx` on `SBUISystemApertureLayoutMetrics`
    so that the island's *minimal* shape is the physical notch. Active only once the latch says
    "island" and `UIScreen._exclusionArea` equals the notch rect:
@@ -80,7 +84,8 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
    - `-minimumScreenEdgeInsets` → `.top = 0`, the other edges unchanged (11.333), so the island grows
      out of the notch rather than floating 11.333 pt below it. The scalar `-_minimumScreenEdgeInset`
      is not hooked, because it also feeds the other edges;
-   - `-interSensorRegionInWindowSpace` → a 9 pt gap centered in the notch (hypothesis).
+   - `-interSensorRegionInWindowSpace` is not hooked in stage 1: its consumers are unknown, so a
+     replacement value would be a guess. The device test watches for artifacts.
 
    Compact, minimal and expanded layouts all derive from these metrics. That gives native
    animations from the notch outwards.
@@ -101,13 +106,14 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
 
 | Risk | Mitigation |
 |---|---|
-| Creation gate is `SBFEffectiveArtworkSubtype`, which pulls in all 2556 consumers | Confirmed (RESEARCH.md §7.3). Handled by the call-site allowlist: each of the 35 consumers in SpringBoard and SpringBoardUIServices is classified (§7.7); unscanned images keep 2532 |
+| Creation gate is `SBFEffectiveArtworkSubtype`, which pulls in all 2556 consumers | Confirmed (RESEARCH.md §7.3). Handled by the call-site allowlist: each of the 35 consumers in SpringBoard and SpringBoardUIServices is classified (§7.7); direct callers in unscanned images keep 2532. `SBUIIsSystemApertureEnabled` becomes true process-wide (§8.4); Face ID and CoverSheet are acceptance checks |
+| Assertion in unscanned images or later runtime paths | Not found in the scanned creation path. Crash guard for fast loops, kill switch for slow ones (RESEARCH.md §8.7) |
 | Status-bar pill provider asserts if its subtype test fails after the aperture window exists | Allowlisted site plus a thread-local token; latch never falls back after committing (RESEARCH.md §8.4) |
 | Island top corners and notch "ears" do not match | Anchor the island so its top edge sits at y = 0. Tune corner radius and curtain in M2 |
 | Face ID glyph, privacy dots or recording indicator are mispositioned, lost or covered by an expanded island | Their consumers stay on 2532. Explicit M1b acceptance checks, including the dots with an expanded island |
 | Banner and CoverSheet positions | Acceptance checks. VisibleIsland's `SBBannerWindow` adjustment is a known reference point |
-| Conflict with DynamicPeninsula | The tweak never installs a hook while it is loaded. The load-order guard runs in `%ctor` before any hook (RESEARCH.md §6.9). A later load of DynamicPeninsula is a residual risk for the owner to decide at the M1b gate. The owner decides whether and when to exclude it (Choicy) |
-| Respring loop | Crash counter, kill switch, Dopamine tweak-injection toggle, hard reboot (see DEVICE_TESTING.md) |
+| Conflict with DynamicPeninsula | The tweak never installs a hook while it is loaded. The load-order guard runs in `%ctor` before any hook (RESEARCH.md §6.9). A later load of DynamicPeninsula is a residual risk for the owner to decide at the M1a gate. The owner decides whether and when to exclude it (Choicy) |
+| Respring loop | Crash guard, kill switch, Dopamine tweak-injection toggle, hard reboot (see DEVICE_TESTING.md) |
 
 ## Repository layout
 

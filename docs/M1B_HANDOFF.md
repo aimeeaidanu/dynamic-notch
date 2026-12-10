@@ -1,7 +1,9 @@
 # DynamicNotch M1b handoff
 
 Status: **M1b stage 1 is implemented** in `tweak/` on the M1b branch and stops at the M1b review
-gate. It has **not** run on the device. The PR description holds the council rounds, test output,
+gate. Supervised device test 1 (0.1.0) ran: arming and resprings were stable, and the notch animated
+and expanded, but a timer showed no Live Activity. 0.1.1 corrects the most likely cause, the
+activity observer timing ([RESEARCH.md §8.10](RESEARCH.md)). The PR description holds the council rounds, test output,
 package digests and final head SHA. The owner decisions from the M1a gate are recorded below and in
 [RESEARCH.md §8.9](RESEARCH.md).
 
@@ -11,7 +13,7 @@ package digests and final head SHA. The owner decisions from the M1a gate are re
 | --- | --- |
 | Base | `main` at `d797a29a28dd072f9ae87f2cb3c0f9bb3b2d1b63` (merge of PR #2) |
 | M1b branch | `m1b/native-island-stage1`, PR into `main`; no merge before the gate |
-| New code | `tweak/` (Theos subproject, package `com.aimeeaidanu.dynamicnotch` 0.1.0, dylib `zDynamicNotch.dylib`, filter `com.apple.springboard`) |
+| New code | `tweak/` (Theos subproject, package `com.aimeeaidanu.dynamicnotch` 0.1.1, dylib `zDynamicNotch.dylib`, filter `com.apple.springboard`) |
 | New scripts | `scripts/verify-tweak-package.sh` (tweak package check), `scripts/test-tweak-rules.sh` (host test of the pure rules and the fingerprint table) |
 | Unchanged | `probe/`, `scripts/verify-package.sh` (still the probe's strict read-only check; it rejects the tweak) |
 | CI | None. Keep it that way (AGENTS.md rule 6) |
@@ -32,7 +34,8 @@ package digests and final head SHA. The owner decisions from the M1a gate are re
   callback → hooks (pill `init`, then the two metrics, then S last) → read-back → `ready`.
 - Enable layer ([§8.4](RESEARCH.md)): one `MSHookFunction(S, replacement, NULL)` that never calls the
   original, matched on the stripped return address against the 10 tier-A sites; a four-state latch
-  decided once at `749360` on the main thread; a pill-`init` token held in a global owner slot and
+  decided at `749360` on the main thread, or tentatively earlier at `da298` (yes only, §8.10); a
+  pill-`init` token held in a global owner slot and
   cleared in `@finally`.
 - Geometry layer ([§8.5](RESEARCH.md)): `sensorRegionSize` → 161.333 × 33.667 pt,
   `minimumScreenEdgeInsets.top` → 0, active only after latch "yes", which requires the measured
@@ -72,7 +75,8 @@ package digests and final head SHA. The owner decisions from the M1a gate are re
 | H4 | The "Arbiter is unexpectedly nil" and second-window assertions fire only on internal errors | Hypothesis | Soak test (risk 9) |
 | H5 | Compact, minimal and expanded layouts all derive from the two hooked metrics | Hypothesis | Stage 2 of the device checklist |
 | H6 | The unhooked `interSensorRegionInWindowSpace` causes no visible artifact | Hypothesis | Stage 5 of the device checklist |
-| H7 | Out-of-process `SBSIsSystemApertureAvailable() == NO` is harmless | Hypothesis | Device test |
+| H7 | Out-of-process `SBSIsSystemApertureAvailable() == NO` is harmless | Hypothesis; device test 1 keeps it open (§8.10 hypothesis B) | 0.1.1 retest: timer still missing although `da298` answered after "yes" |
+| H8 | `_enableActivities:` ran before the latch, got 2532 and never created `SBActivitySystemApertureElementObserver` | Hypothesis A, leading (§8.10); corrected by the tentative `da298` decision in 0.1.1 | 0.1.1 retest: the `da298` log lines and whether the timer appears |
 | R5 | Allowlisted calls before the latch answer 2532, then 2556 | Expected, logged once per site | Pre-latch log |
 | R8 | The island covers the camera/mic dots or the time and battery | Owner decision (a); **blocking** for acceptance | Stage 3 of the device checklist |
 | R9 | 14 untraced sites stay on 2532 while the aperture runs | Owner decision (a) | Soak test; a crash log names the site |
@@ -115,6 +119,8 @@ ladder and rollback. Nothing happens on the phone without the owner's approval f
 ## 8. Next steps
 
 1. Owner review at the M1b gate (PR description: council results, digests, risks).
-2. With the owner's approval for each action: the supervised device test in DEVICE_TESTING.md §11.
-3. From device evidence only: a separately reviewed privacy-indicator correction if needed (risk 8),
+2. Done: supervised device test 1 with 0.1.0 (results in RESEARCH.md §8.10).
+3. With the owner's approval for each action: retest with 0.1.1 per DEVICE_TESTING.md §11, with
+   Console streaming, then the privacy-indicator and Now Playing checks that test 1 did not reach.
+4. From device evidence only: a separately reviewed privacy-indicator correction if needed (risk 8),
    removal of `c5834` if it is implicated, or a stage-2 site after the promotion rule.

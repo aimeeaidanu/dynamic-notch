@@ -39,8 +39,10 @@ New `tweak/` package (`com.aimeeaidanu.dynamicnotch`, dylib `zDynamicNotch.dylib
 The exact plan, with fingerprints and site offsets, is RESEARCH.md §8; the implementation record
 is §8.9.
 
-Status: **stage 1 implemented** (steps 1–3 below), pending council review, the M1b review gate and
-the supervised device test (DEVICE_TESTING.md §11). The package is disabled by default until armed.
+Status: **stage 1 implemented** (steps 1–3 below), pending the M1b review gate. Supervised device
+test 1 (0.1.0) was stable and the notch animated, but a timer showed no Live Activity; 0.1.1
+corrects the activity observer timing (RESEARCH.md §8.10) and awaits the retest
+(DEVICE_TESTING.md §11). The package is disabled by default until armed.
 
 - **Guard layer**, which runs completely in the constructor **before any hook is installed**. If any check
   fails, nothing is installed. Hooks that are installed but pass through while DynamicPeninsula runs

@@ -27,6 +27,7 @@ static _Atomic int sLatch = DNTLatchUndecided;
 static atomic_bool sPeninsulaSeen;
 static _Atomic uintptr_t sPillToken;      // 0 or the owning pthread_t (DNTRules.h)
 static _Atomic uint32_t sLogged;          // log-once bits, below
+static _Atomic uint32_t sLoggedIsland;    // bit i: first island answer at site i (diagnostic)
 
 enum {
     DNTLoggedSiteBits = (1u << DNTStage1SiteCount) - 1,  // bit i: pre-latch/stock answer at site i
@@ -34,6 +35,7 @@ enum {
     DNTLoggedTokenMatched = 1u << 17,
     DNTLoggedTokenBusy = 1u << 18,
     DNTLoggedTokenUnused = 1u << 19,
+    DNTLoggedDeferred = 1u << 20,        // tentative decision at da298 left the latch undecided
     DNTLoggedOffMain = 1u << 21,
     DNTLoggedPeninsulaAfterYes = 1u << 22,
 };
@@ -56,7 +58,7 @@ static const char *DNTLatchName(int state) {
     return "?";
 }
 
-#pragma mark - Latch decision (site 749360, main thread)
+#pragma mark - Latch decision (site 749360, or tentatively da298; main thread)
 
 static BOOL DNTDecisionChecks(const char **reason) {
     if (DNTReadArming() != DNTArmingArmed) {
@@ -81,20 +83,40 @@ static BOOL DNTDecisionChecks(const char **reason) {
     return YES;
 }
 
-static int DNTDecideLatch(void) {
+// Site 749360 stores "yes" or "no". Tentative (site da298): only "yes" is stored; a failed check
+// returns the latch to undecided, so site 749360 then decides exactly as before (RESEARCH.md §8.10).
+static int DNTDecideLatch(int site, BOOL tentative) {
     int current;
     // Fails only when the add-image callback already moved the latch to "no". A reentrant call during
     // the decision never gets here: it reads "deciding" and DNTSubtypeAnswer gives the native answer.
     if (!DNTLatchBegin(&sLatch, &current)) return current;
     const char *reason = "";
     BOOL passed = DNTDecisionChecks(&reason);
-    int final = DNTLatchFinish(&sLatch, passed);
-    DNTLog("latch: decided %{public}s at SB+0x749360 (%{public}s)", DNTLatchName(final),
-           final == DNTLatchNo && passed ? "a DynamicPen* image loaded during the decision" : reason);
+    int final = tentative ? DNTLatchFinishTentative(&sLatch, passed) : DNTLatchFinish(&sLatch, passed);
+    if (final == DNTLatchUndecided) {
+        if (DNTFirstTime(DNTLoggedDeferred)) {
+            DNTLog("latch: not decided at %{public}s+0x%{public}x (%{public}s); left to SB+0x749360",
+                   DNTSiteImage(site), DNTSiteOffset(site), reason);
+        }
+        return final;
+    }
+    // A tentative decision ends in "no" only when the add-image callback stored it.
+    DNTLog("latch: decided %{public}s at %{public}s+0x%{public}x (%{public}s)", DNTLatchName(final),
+           DNTSiteImage(site), DNTSiteOffset(site),
+           final == DNTLatchNo && (passed || tentative) ? "a DynamicPen* image loaded during the decision" : reason);
     return final;
 }
 
 #pragma mark - SBFEffectiveArtworkSubtype replacement
+
+// Diagnostic for device tests: shows which allowlisted sites ran after "yes" (for example whether
+// da298 ran after the decision). The load keeps the fetch_or off the common path.
+static void DNTLogIslandAnswer(int site) {
+    uint32_t bit = 1u << site;
+    if (atomic_load(&sLoggedIsland) & bit) return;
+    if (atomic_fetch_or(&sLoggedIsland, bit) & bit) return;
+    DNTLog("subtype: first island answer at %{public}s+0x%{public}x", DNTSiteImage(site), DNTSiteOffset(site));
+}
 
 static void DNTLogNativeAnswer(int site, int hadToken, int latch, int mainThread) {
     if (site == DNTDecisionSite && !mainThread) {
@@ -124,9 +146,12 @@ static long DNTSubtypeReplacement(void) {
     }
     switch (DNTSubtypeAnswer(ready, site, hadToken, latch, mainThread)) {
         case DNTAnswerIsland:
+            if (site >= 0) DNTLogIslandAnswer(site);
             return DNTSubtypeIsland;
         case DNTAnswerDecide:
-            return DNTDecideLatch() == DNTLatchYes ? DNTSubtypeIsland : DNTSubtypeNative;
+            return DNTDecideLatch(site, NO) == DNTLatchYes ? DNTSubtypeIsland : DNTSubtypeNative;
+        case DNTAnswerTryDecide:
+            return DNTDecideLatch(site, YES) == DNTLatchYes ? DNTSubtypeIsland : DNTSubtypeNative;
         case DNTAnswerNative:
             if (site >= 0 || hadToken) DNTLogNativeAnswer(site, hadToken, latch, mainThread);
             return DNTSubtypeNative;
@@ -216,5 +241,5 @@ void DNTInstallHooks(const DNTTargets *targets) {
     }
     memcpy(sPatchedEntry, entry, sizeof(sPatchedEntry));
     atomic_store_explicit(&sReady, true, memory_order_release);
-    DNTLog("hooks: installed; ready (latch undecided until SB+0x749360)");
+    DNTLog("hooks: installed; ready (latch undecided until SB+0xda298 or SB+0x749360)");
 }

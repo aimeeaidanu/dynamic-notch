@@ -83,6 +83,9 @@ M1a and contains:
      commits to "island" or "stock" for the SpringBoard lifetime. It has a "deciding" state against
      reentrancy and changes only by compare-and-swap, so a DynamicPeninsula load during the decision
      wins. "Island" requires the notch check, so the island never runs with island-phone geometry.
+     Since 0.1.1 the activity-observer site in `-[SpringBoard _enableActivities:]` (`da298`) may
+     decide earlier, but only "island": a failed check there leaves the latch undecided for
+     `749360` (RESEARCH.md §8.10).
    - Not hooked: `SBEnableJindo`/`SBSEnableJindo`, `SBSIsSystemApertureAvailable`,
      `SBUIIsSystemApertureEnabled` itself, MobileGestalt.
 3. **Geometry layer** (RESEARCH.md §7.5, §8.5): `MSHookMessageEx` on `SBUISystemApertureLayoutMetrics`

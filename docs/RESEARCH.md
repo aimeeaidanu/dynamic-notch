@@ -1354,15 +1354,20 @@ addition needs no new device run:
   4. Every other caller gets 2532.
 - **Latch.** One atomic with four states: undecided, deciding, yes, no (sequentially consistent loads
   and compare-and-swaps; a plain store is never used).
-  - **Trigger.** It is decided only at site `749360` (`-[SBSystemApertureController
+  - **Trigger.** It is decided at site `749360` (`-[SBSystemApertureController
     initWithWindowScene:]` +0x1d8), on the main thread (`pthread_main_np()`), after `ready` is set
     (§8.2 step 9). In the traced flow this is the first aperture site: the controller is created at
     `_configureForConnectingWindowScene:…` +0x244…+0x260, before the creators, the pill and
     `_completeStartupAfterMainSceneConnect:` (§7.4), and the main window scene is connecting, so
-    `UIScreen` is expected to be set up (hypothesis, §8.5). Every allowlisted call before that (on any thread, including `6f18c` and
-    `da298`) gets 2532 without deciding and is logged once per site with its offset and thread; this is
-    the stock answer, since no aperture exists yet (residual risk §8.7 risk 5). If `749360` is reached
-    off the main thread, it gets 2532, nothing is decided, and that is logged.
+    `UIScreen` is expected to be set up (hypothesis, §8.5). Every other allowlisted call before that (on
+    any thread, including `6f18c`) gets 2532 without deciding and is logged once per site with its
+    offset and thread; this is the stock answer, since no aperture exists yet (residual risk §8.7
+    risk 5). If `749360` is reached off the main thread, it gets 2532, nothing is decided, and that is
+    logged.
+  - **Tentative trigger (0.1.1, §8.10).** Site `da298` (`-[SpringBoard _enableActivities:]` +0x9c),
+    if reached on the main thread while the latch is undecided, runs the same decision but stores only
+    "yes": if a check fails, the latch goes back from deciding to undecided (compare-and-swap) and
+    `749360` decides later exactly as above. Off the main thread `da298` gets 2532, as before.
   - **Decision.** Compare-and-swap undecided → deciding; if that fails, answer from the current state
     (a reentrant call during the decision sees "deciding" and gets 2532, logged once as a native answer
     with latch deciding). Then evaluate,
@@ -1477,6 +1482,7 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
 3. The other image noted in §7.6 is not refused.
 4. Out-of-process clients still see `SBSIsSystemApertureAvailable() == NO` (their own once-cache). The
    island's elements come from SpringBoard, so this is expected to be harmless, but it is unverified.
+   Device test 1 (no timer activity) keeps it open as hypothesis B (§8.10).
 5. `SBUIIsSystemApertureEnabled()` becomes true for every caller in SpringBoard (§8.4), including seven
    unattributed callers and callers in unscanned images. "Keeps 2532" holds only for direct callers
    of S. Before the latch is decided (from `ready` at the end of `%ctor` to site `749360`, up to about
@@ -1484,6 +1490,8 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
    answer 2556. Neither stock SpringBoard nor an island phone flips this answer within one process; a
    caller that caches the early NO would disagree with the running aperture. Each such pre-latch call
    is logged once per site (§8.4), so the device test shows whether it happens.
+   `-[SpringBoard _enableActivities:]` is such a caller (one-shot observer creation at `da298`); since
+   0.1.1 that site may decide the latch tentatively (§8.10).
 6. Unscanned images and later runtime paths. The scan covered SpringBoard and SBUI, and the trace
    covered the creation path. Code in other images still gets 2532 from S (and NO from
    `SBSIsSystemApertureAvailable`) while the aperture runs, and later events (a Live Activity starting,
@@ -1633,7 +1641,8 @@ pill's call is the first S call on its thread after `init` entry holds outside t
 
 - `scripts/test-tweak-rules.sh` compiles `DNTRules.h` and `DNTFingerprints.h` with the host compiler
   and checks the arming truth table, guard parsing, recency, decisions and serialization (including
-  a record/record/trip round trip), latch transitions and the token, the site index and the
+  a record/record/trip round trip), latch transitions (including the tentative `da298` decision:
+  only `749360` and `da298` can decide) and the token, the site index and the
   answer rule (not ready is 2532 for every input, then named cases; tier B and the untraced sites get
   2532), the notch tolerance, the load-order names, the TweakInject directory scan (end of directory,
   read errors at the first entry, mid-listing and in place of the end, and the 512-entry bound),
@@ -1647,6 +1656,68 @@ pill's call is the first S call on its thread after `init` entry holds outside t
   imports, and that the excluded scopes (`interSensorRegion`, MobileGestalt, recording indicator,
   ProudLock, `UISDisplayContext`) do not appear. `scripts/verify-package.sh` stays the probe's strict
   read-only check and rejects the tweak.
+
+### 8.10 Device test 1: missing timer activity (0.1.1 correction)
+
+**Owner-reported results (0.1.0, first supervised test).** Install and arming worked; two intentional
+armed resprings worked; no unexpected respring and no SpringBoard crash report. Sleep Focus animated
+the island, and tapping the notch gave a haptic and expanded it. Starting a timer produced **no**
+visible activity in the island. Privacy indicators and Now Playing were not reached. Console.app was
+not captured, so the §11.4 log lines from that launch are not available. Two `appleh13camerad`
+analytics reports exist; **hypothesis**: unrelated, because the tweak's filter injects only into
+SpringBoard and nothing in it talks to the camera daemon.
+
+**Confirmed from existing evidence (L3, run 2 dumps and §7.7):**
+
+1. `-[SpringBoard _enableActivities:]` is the only code that creates the activity observer (the only
+   `SBActivitySystemApertureElementObserver` classref, `da2b0`). Decoded words (the `da298` site
+   window and the `da2b0` classref window): an ivar store and a message to it (+0x84…+0x90, selector
+   not decoded), `bl SBEnableJindo` (+0x94), `cbz w0` (+0x98, to +0x144), `bl S` (+0x9c),
+   `cmp #2796; b.eq` (to +0xb0), `cmp #2556; b.ne` (to +0x144), then the classref and `objc_alloc`
+   (+0xb4, +0xb8). The observer is created once, only if S answers
+   2796 or 2556 **at that moment**; nothing else re-runs the test. Stock run 2 shows the ivar nil.
+2. `SBUIIsSystemApertureEnabled` has no cache (§7.3), so `SBActivityManager`'s per-activity tests
+   (`25b980`, `25c08c`) follow the latch after "yes"; they are not a cached decision.
+3. Up to 0.1.0 the latch was decided only at `749360`, and every allowlisted call before it,
+   `da298` included, got 2532 (§8.4).
+4. The SpringBoard-internal aperture works (latch "yes": the Focus element and tap-to-expand ran),
+   which rules out a stock launch.
+
+**Not established (the ordering):** whether `_enableActivities:` runs before or after
+`-[SBSystemApertureController initWithWindowScene:]`. Its caller is not in any run-2 dump, and the
+main scene was already connected when the probe ran at `didFinishLaunching` (`connectedScenes=1`), so
+both orders are consistent with the data. No new probe run or IPSW was used (risk 9 decision).
+
+**Hypotheses for the missing activity, in order of evidence:**
+
+- **A (leading).** `_enableActivities:` runs before `749360`, receives 2532 at `da298`, skips the
+  observer for this SpringBoard lifetime, and Live Activities never reach the island while
+  SpringBoard's own elements do. It matches every observation and §8.7 risk 5 predicted this kind
+  of cached early NO. It is not proven, because the order is unknown.
+- **B.** Out-of-process clients still see `SBSIsSystemApertureAvailable() == NO` (§8.7 risk 4) and
+  withhold island content. No dumped code shows such a gate, and fixing it would need injection
+  outside SpringBoard, which is out of scope.
+
+**Correction (0.1.1), smallest change that removes A without new reach:** `da298` may also decide the
+latch, **tentatively**. On the main thread with the latch undecided, it runs the same checks as
+`749360` (armed, S entry words, notch, `SBSEnableJindo`, no `DynamicPen*`). If all pass it stores
+"yes" and answers 2556, so the observer is created. If any check fails it returns the latch to
+"undecided" (compare-and-swap; an add-image "no" still wins), answers 2532 and logs once, and
+`749360` decides exactly as before. Consequences:
+
+- If `_enableActivities:` runs after `749360`, nothing changes (the latch is already "yes").
+- If it runs before and the checks pass, "yes" is stored earlier. The allowlisted sites reached
+  between `da298` and `749360` (for example SBUI `6f18c`) then get 2556 earlier, as on an iPhone 14
+  Pro; no new site is allowlisted and tier B stays excluded.
+- If it runs before and a check fails (for example the exclusion area is not ready yet, §8.5), the
+  launch behaves as 0.1.0 did.
+- Off the main thread `da298` keeps the native answer (logged once), as before.
+
+A one-time `subtype: first island answer at …` line per allowlisted site was added, so the next
+supervised test shows from Console.app alone which branch ran (a `da298` decision line, a `da298`
+island line after `749360`, or neither). If the timer is still missing and `da298` is answered after
+"yes", hypothesis A is refuted, and B or an untraced tier-B site is next; a further change needs new
+evidence and a separate review.
 
 ## 9. Sources
 

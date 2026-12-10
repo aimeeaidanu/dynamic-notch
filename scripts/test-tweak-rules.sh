@@ -130,6 +130,24 @@ static void test_latch(void) {
     CHECK(DNTLatchRefuse(&latch) == DNTLatchNo, "refuse before decision -> no");
     CHECK(!DNTLatchBegin(&latch, &current) && current == DNTLatchNo, "begin after refuse sees no");
     CHECK(DNTLatchRefuse(&latch) == DNTLatchNo, "refuse is idempotent");
+
+    // Tentative decision (site da298): yes or back to undecided, never "no" by itself.
+    atomic_store(&latch, DNTLatchUndecided);
+    DNTLatchBegin(&latch, &current);
+    CHECK(DNTLatchFinishTentative(&latch, 1) == DNTLatchYes && atomic_load(&latch) == DNTLatchYes, "tentative pass -> yes");
+    atomic_store(&latch, DNTLatchUndecided);
+    DNTLatchBegin(&latch, &current);
+    CHECK(DNTLatchFinishTentative(&latch, 0) == DNTLatchUndecided && atomic_load(&latch) == DNTLatchUndecided,
+          "tentative fail -> undecided");
+    CHECK(DNTLatchBegin(&latch, &current) && current == DNTLatchDeciding, "749360 can still decide after a deferral");
+    CHECK(DNTLatchFinish(&latch, 0) == DNTLatchNo, "749360 then stores no");
+    atomic_store(&latch, DNTLatchUndecided);
+    DNTLatchBegin(&latch, &current);
+    CHECK(DNTLatchRefuse(&latch) == DNTLatchNo, "refuse during a tentative decision wins");
+    CHECK(DNTLatchFinishTentative(&latch, 1) == DNTLatchNo && atomic_load(&latch) == DNTLatchNo, "tentative pass after refuse stays no");
+    CHECK(DNTLatchFinishTentative(&latch, 0) == DNTLatchNo && atomic_load(&latch) == DNTLatchNo, "tentative fail after refuse stays no");
+    atomic_store(&latch, DNTLatchYes);
+    CHECK(DNTLatchFinishTentative(&latch, 0) == DNTLatchYes && atomic_load(&latch) == DNTLatchYes, "tentative finish never undoes yes");
 }
 
 static void test_token(void) {
@@ -187,6 +205,20 @@ static void test_answers(void) {
     CHECK(DNTSubtypeAnswer(1, 1, 0, DNTLatchUndecided, 1) == DNTAnswerNative, "other site before the decision -> native");
     CHECK(DNTSubtypeAnswer(1, DNTDecisionSite, 0, DNTLatchDeciding, 1) == DNTAnswerNative, "reentrant decision -> native");
     CHECK(DNTSubtypeAnswer(1, DNTDecisionSite, 0, DNTLatchNo, 1) == DNTAnswerNative, "latch no -> native, never re-decided");
+    CHECK(DNTSubtypeAnswer(1, DNTActivitySite, 0, DNTLatchUndecided, 1) == DNTAnswerTryDecide, "da298, main, undecided -> tentative decision");
+    CHECK(DNTSubtypeAnswer(1, DNTActivitySite, 1, DNTLatchUndecided, 1) == DNTAnswerTryDecide, "da298 with a token -> tentative decision");
+    CHECK(DNTSubtypeAnswer(1, DNTActivitySite, 0, DNTLatchUndecided, 0) == DNTAnswerNative, "da298 off main -> native");
+    CHECK(DNTSubtypeAnswer(1, DNTActivitySite, 0, DNTLatchDeciding, 1) == DNTAnswerNative, "da298 during a decision -> native");
+    CHECK(DNTSubtypeAnswer(1, DNTActivitySite, 0, DNTLatchYes, 0) == DNTAnswerIsland, "da298 after yes -> island");
+    CHECK(DNTSubtypeAnswer(1, DNTActivitySite, 0, DNTLatchNo, 1) == DNTAnswerNative, "da298 after no -> native");
+    // Only 749360 and da298 can start a decision.
+    for (int site = -1; site < DNTStage1SiteCount; site++) {
+        if (site == DNTDecisionSite || site == DNTActivitySite) continue;
+        for (int token = 0; token < 2; token++) {
+            CHECK(DNTSubtypeAnswer(1, site, token, DNTLatchUndecided, 1) == DNTAnswerNative,
+                  "site %d token %d undecided, main -> native (no decision)", site, token);
+        }
+    }
 }
 
 static void test_notch(void) {
@@ -324,6 +356,8 @@ static void test_stubs(void) {
     }
     CHECK(sbSites == 9 && sbuiSites == 1, "tier A: 9 SpringBoard sites and 1 SpringBoardUIServices site");
     CHECK(kDNTSites[DNTDecisionSite].offset == 0x749360 && kDNTSites[DNTPillSiteIndex].offset == 0x4fe9ec, "decision and pill indices");
+    CHECK(kDNTSites[DNTActivitySite].offset == 0x0da298 && kDNTSites[DNTActivitySite].image == DNTImageSpringBoard,
+          "activity index is SpringBoard da298");
     CHECK(kDNTPillInitOffset + 0x28 == kDNTSites[DNTPillSiteIndex].offset, "pill init + 0x28 is its S call");
     CHECK(DNTWordsEqual(&kDNTPillInitWords[6], kDNTSites[DNTPillSiteIndex].words, 9), "pill init words contain the 4fe9ec window");
     // Stage-2 SBUI 15db8 (excluded) reaches the same SBUI S stub: cross-checks the derived SBUI base.

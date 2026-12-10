@@ -171,6 +171,16 @@ static inline int DNTLatchFinish(_Atomic int *latch, int passed) {
     return expected;
 }
 
+// Ends a tentative decision (site da298, RESEARCH.md §8.10): "yes" if every check passed, otherwise
+// back to undecided, so that site 749360 decides exactly as before. Returns the state afterwards:
+// yes, undecided, or "no" if the add-image callback stored it during the decision (its swap won).
+static inline int DNTLatchFinishTentative(_Atomic int *latch, int passed) {
+    int expected = DNTLatchDeciding;
+    int desired = passed ? DNTLatchYes : DNTLatchUndecided;
+    if (atomic_compare_exchange_strong(latch, &expected, desired)) return desired;
+    return expected;
+}
+
 // Add-image callback: a DynamicPen* image moves undecided or deciding to "no". Returns the state
 // afterwards ("yes" stays yes; the caller only logs then).
 static inline int DNTLatchRefuse(_Atomic int *latch) {
@@ -199,7 +209,9 @@ static inline int DNTTokenConsume(_Atomic uintptr_t *token, uintptr_t self) {
 
 #pragma mark - Call sites and answers
 
-enum { DNTStage1SiteCount = 10, DNTDecisionSite = 0 };
+// DNTActivitySite is da298 in -[SpringBoard _enableActivities:], the one-shot creation of the activity
+// observer (RESEARCH.md §8.10).
+enum { DNTStage1SiteCount = 10, DNTDecisionSite = 0, DNTActivitySite = 7 };
 
 // Index of the stage-1 site whose return address (site + 4) equals ra, or -1.
 static inline int DNTSiteIndex(const uintptr_t returns[DNTStage1SiteCount], uintptr_t ra) {
@@ -214,6 +226,8 @@ typedef enum {
     DNTAnswerNative = 0,  // return 2532
     DNTAnswerIsland,      // return 2556
     DNTAnswerDecide,      // decide the latch now (site 749360 on the main thread), then answer from it
+    DNTAnswerTryDecide,   // site da298 before the decision, main thread: "yes" only if every check passes,
+                          // otherwise leave it undecided for 749360; then answer from it
 } DNTAnswer;
 
 // The S replacement's decision for one call, after the token was consumed unconditionally.
@@ -222,6 +236,7 @@ static inline DNTAnswer DNTSubtypeAnswer(int ready, int site, int hadToken, int 
     if (site < 0 && !hadToken) return DNTAnswerNative;
     if (latch == DNTLatchYes) return DNTAnswerIsland;
     if (latch == DNTLatchUndecided && site == DNTDecisionSite && mainThread) return DNTAnswerDecide;
+    if (latch == DNTLatchUndecided && site == DNTActivitySite && mainThread) return DNTAnswerTryDecide;
     return DNTAnswerNative;
 }
 

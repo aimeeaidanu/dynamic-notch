@@ -353,7 +353,7 @@ Fill the "Observed" column from the `Screen` section and record the result in RE
 
 ## 11. M1b tweak (stage 1)
 
-The tweak is `com.aimeeaidanu.dynamicnotch` 0.1.0. It installs one file into SpringBoard,
+The tweak is `com.aimeeaidanu.dynamicnotch` 0.1.1. It installs one file into SpringBoard,
 `zDynamicNotch.dylib`, with the filter `com.apple.springboard`. The design is in RESEARCH.md §8 and
 ARCHITECTURE.md. The owner runs every step and approves each device action (install, arm, respring,
 remove) in the current session. Agents never touch the phone.
@@ -365,7 +365,7 @@ remove) in the current session. Agents never touch the phone.
 | Activates only in SpringBoard on iPhone14,7, iOS 16.4.1 (20E252), with `/var/jb`. | Change MobileGestalt, caches, system files or the Jindo flag (`SBSEnableJindo` stays native). |
 | Does nothing until it is **armed** (§11.4). Installed and unarmed means inert. | Hook privacy indicators, the recording indicator, ProudLock, `UISDisplayContext` or `interSensorRegionInWindowSpace`. |
 | When armed, refuses to start if any fingerprint, call target, load-order rule or the native value 2532 differs, and logs one reason. | Hook anything in other processes. App-visible display geometry stays stock. |
-| Returns the Dynamic Island subtype (2556) from `SBFEffectiveArtworkSubtype` at ten verified SpringBoard call sites (tier A), once the latch at SB+0x749360 has passed its checks. All other callers get the native 2532. | Refuse, unhook or fight DynamicPeninsula live. With DynamicPeninsula loaded it stays inert (§11.6 stage 6). |
+| Returns the Dynamic Island subtype (2556) from `SBFEffectiveArtworkSubtype` at ten verified SpringBoard call sites (tier A), once the latch has passed its checks (at SB+0x749360, or earlier at SB+0xda298 if every check already passes there). All other callers get the native 2532. | Refuse, unhook or fight DynamicPeninsula live. With DynamicPeninsula loaded it stays inert (§11.6 stage 6). |
 | Sizes the island to the measured notch (`sensorRegionSize` → 161.333 × 33.667 pt, `minimumScreenEdgeInsets.top` → 0). | Run maintainer scripts or respring by itself. |
 | Counts armed launches in `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` and launches stock after the third within ten minutes. | Clear that file on success. Three deliberate resprings within ten minutes also trip it (§11.5). |
 
@@ -415,15 +415,17 @@ latch is decided. Changing them takes effect at the next respring.
    rebuild:
 
    ```sh
-   shasum -a 256 diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.0_iphoneos-arm64.deb
-   scripts/verify-tweak-package.sh diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.0_iphoneos-arm64.deb
+   shasum -a 256 diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.1_iphoneos-arm64.deb
+   scripts/verify-tweak-package.sh diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.1_iphoneos-arm64.deb
    ```
 
    The first must print the `.deb` digest from the PR. The second must print `ALL CHECKS PASSED` and
    the dylib and plist digests from the PR. (A self-built `.deb` from the reviewed commit has a
    different `.deb` digest but the same payload digests; TOOLCHAIN.md §Reproducibility.)
 2. **Install** as in §3 steps 1–3, but check that Filza shows `com.aimeeaidanu.dynamicnotch` version
-   `0.1.0`. If Filza offers **Respring**, tap **Done** instead.
+   `0.1.1`. If Filza offers **Respring**, tap **Done** instead. Upgrading over 0.1.0 is the same
+   install; the arm file and `tweak.launches` stay. Check the guard spacing (§11.5) before the next
+   respring, or delete `tweak.launches` first.
 3. **Optional inert check.** Respring. Nothing must change, and the guard file must not appear.
    Console.app shows `start: inert, not armed (no arm file)`.
 4. **Arm.** In Filza, go to `/var/mobile/Library/Preferences/`, tap **+** → **Create File**, name it
@@ -431,22 +433,29 @@ latch is decided. Changing them takes effect at the next respring.
 5. **Start Console.app streaming** (if you have the cable), then **respring** (Dopamine app, §3 step 4).
 6. Unlock and look at the notch. Expected: a black island in the notch, idle, no duplicate pill.
 
-Expected Console.app lines, in this order up to `latch: decided yes`; the last three follow it in any
+Expected Console.app lines, in this order up to `latch: decided yes`; the lines after it follow in any
 order (they depend on when layout runs and the pill is created). Offsets may vary in the `subtype:`
-lines; the geometry values are the stock ones the tweak replaced:
+lines; the geometry values are the stock ones the tweak replaced. The latch line names SB+0xda298 or
+SB+0x749360 (RESEARCH.md §8.10); copy it into the report either way:
 
 ```
 load: ok (N TweakInject images before ours, M DynamicPen* files on disk, not loaded)
 resolve: ok (S, SBSEnableJindo, 10 stage-1 sites, 3 methods)
 guard: attempt recorded (1 stored launch times)
 start: native SBFEffectiveArtworkSubtype() = 2532
-hooks: installed; ready (latch undecided until SB+0x749360)
+hooks: installed; ready (latch undecided until SB+0xda298 or SB+0x749360)
 subtype: native answer at SB+0x… (latch undecided, main thread)      zero or more, before the latch
-latch: decided yes at SB+0x749360 (all checks passed)
+latch: not decided at SB+0xda298 (…); left to SB+0x749360            only if a check failed there
+latch: decided yes at SB+0xda298 (all checks passed)                 or ... at SB+0x749360
 geometry: sensorRegionSize … x … -> notch
 geometry: minimumScreenEdgeInsets.top … -> 0
 subtype: pill token consumed at SB+0x4fe9ec (expected)
+subtype: first island answer at SB+0x…                               one per site that runs after yes
 ```
+
+For the activity check (stage 2, timer), the deciding information is whether a `da298` line appears:
+`decided yes at SB+0xda298`, `first island answer at SB+0xda298`, `not decided at SB+0xda298`, or
+none of them.
 
 Any `refusing`, `latch: decided no`, `unexpected`, `another caller` or `token` error line means the tweak
 stayed stock or saw something new: note it, send the Console.app output, and do not respring again
@@ -498,8 +507,9 @@ Create the kill switch, respring and report (§11.7). Do not finish the stage fi
 **Stage 2. Native activity behavior**
 
 - [ ] Idle: the island sits in the notch, aligned with it, with no visible gap or offset, and only one pill.
-- [ ] Timer (Clock app): compact view, minimal view next to a second activity, and long-press for the
-      expanded view. Animations look native and haptics fire.
+- [ ] Timer (Clock app): start it, then go to the Home Screen. Compact view, minimal view next to a
+      second activity, and long-press for the expanded view. If nothing appears in the island, note
+      whether the timer shows on the Lock Screen. Animations look native and haptics fire.
 - [ ] Now Playing (Music or Podcasts): compact, expanded and controls.
 - [ ] Incoming and outgoing call (or FaceTime): compact and expanded, answer and hang up work.
 - [ ] Tap and swipe on the island open or dismiss it as on an iPhone 14 Pro.

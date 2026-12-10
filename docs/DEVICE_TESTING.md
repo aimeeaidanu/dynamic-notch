@@ -1,5 +1,8 @@
 # Supervised device testing and recovery
 
+§0–§10 cover the probe. **§11 covers the M1b tweak** (`com.aimeeaidanu.dynamicnotch`, stage 1), which
+hooks SpringBoard and has its own procedure, stop conditions and recovery.
+
 This procedure covers the **read-only diagnostic probe** (`com.aimeeaidanu.dynamicnotch.probe`):
 version 0.0.2 for M1a run 1 (done) and version **0.0.3** for run 2 (§7.1; done 2026-12-10, results in
 RESEARCH.md §7). Agents never run any step that touches the iPhone. The owner runs
@@ -342,3 +345,284 @@ Fill the "Observed" column from the `Screen` section and record the result in RE
 - Run `gmake do` / `gmake install`. The repo blocks this unless `DN_ALLOW_DEVICE_INSTALL=1` is set,
   and agents must never set it.
 - Share the raw report publicly without reviewing it.
+- Install, arm or respring with the M1b tweak without the owner's approval for that specific action,
+  or keep using it normally before §11.6's acceptance checklist has passed.
+- Re-enable DynamicPeninsula in Choicy while the tweak is armed, except for the one deliberate
+  refusal check in §11.6 stage 6.
+- Work around a privacy-indicator problem on the device (§11.7). It needs a separately reviewed fix.
+
+## 11. M1b tweak (stage 1)
+
+The tweak is `com.aimeeaidanu.dynamicnotch` 0.1.1. It installs one file into SpringBoard,
+`zDynamicNotch.dylib`, with the filter `com.apple.springboard`. The design is in RESEARCH.md §8 and
+ARCHITECTURE.md. The owner runs every step and approves each device action (install, arm, respring,
+remove) in the current session. Agents never touch the phone.
+
+### 11.1 What it does and does not do
+
+| Does | Does not |
+| --- | --- |
+| Activates only in SpringBoard on iPhone14,7, iOS 16.4.1 (20E252), with `/var/jb`. | Change MobileGestalt, caches, system files or the Jindo flag (`SBSEnableJindo` stays native). |
+| Does nothing until it is **armed** (§11.4). Installed and unarmed means inert. | Hook privacy indicators, the recording indicator, ProudLock, `UISDisplayContext` or `interSensorRegionInWindowSpace`. |
+| When armed, refuses to start if any fingerprint, call target, load-order rule or the native value 2532 differs, and logs one reason. | Hook anything in other processes. App-visible display geometry stays stock. |
+| Returns the Dynamic Island subtype (2556) from `SBFEffectiveArtworkSubtype` at ten verified SpringBoard call sites (tier A), once the latch has passed its checks (at SB+0x749360, or earlier at SB+0xda298 if every check already passes there). All other callers get the native 2532. | Refuse, unhook or fight DynamicPeninsula live. With DynamicPeninsula loaded it stays inert (§11.6 stage 6). |
+| Sizes the island to the measured notch (`sensorRegionSize` → 161.333 × 33.667 pt, `minimumScreenEdgeInsets.top` → 0). | Run maintainer scripts or respring by itself. |
+| Counts armed launches in `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` and launches stock after the third within ten minutes. | Clear that file on success. Three deliberate resprings within ten minutes also trip it (§11.5). |
+
+Known side effect, accepted for supervised testing only: once the latch says yes, `SBUIIsSystemApertureEnabled`
+returns yes for every SpringBoard caller, not only the ten sites (RESEARCH.md §8.7 risk 5).
+§11.6 stage 5 checks for regressions.
+
+Known open defect, accepted for controlled testing only: the camera/microphone indicators and the
+status bar may overlap the island (RESEARCH.md §8.7 risk 8). §11.7 says what to do if they do.
+
+### 11.2 Files on the phone
+
+| Path | Who writes it | Meaning |
+| --- | --- | --- |
+| `/var/jb/Library/MobileSubstrate/DynamicLibraries/zDynamicNotch.dylib` and `.plist` | the package | The tweak. On Dopamine this directory is a link to `/var/jb/usr/lib/TweakInject/`. |
+| `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` | owner | Empty regular file. Without it the tweak stays inert. |
+| `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` | owner | Kill switch. Any file (or an unreadable state) beats the arm file. |
+| `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` | tweak | Crash guard: one or two launch times, or `tripped`. Delete it to clear the guard. |
+
+The arm file and the kill switch are read at SpringBoard launch (constructor) and again once, when the
+latch is decided. Changing them takes effect at the next respring.
+
+### 11.3 Preconditions (owner)
+
+- [ ] Approval for this session, recorded in the PR or chat, for each action you will take.
+- [ ] Everything in §1 except the run-1 and probe-folder items: device and jailbreak, Filza and Sileo,
+      Dopamine version recorded (2.0 or later, §11.8 note), Sileo **Installed** screenshots, battery,
+      hard reboot known, Tweak Injection toggle known, recent backup.
+- [ ] The probe is not installed (Sileo).
+- [ ] **DynamicPeninsula is excluded from SpringBoard in Choicy**, exactly as in §7.1 steps 2 and 4:
+      screenshot Choicy's SpringBoard page first, then stop only `DynamicPeninsula.dylib` and
+      `DynamicPenUIKit.dylib` from injecting. In allow-list mode, also check after installing that
+      `zDynamicNotch` is **on**. Do not respring yet. (With DynamicPeninsula loaded the tweak refuses
+      to start; that is a safety rule, not a bug.)
+- [ ] `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` does not exist (Filza). Other files in
+      that folder (old probe markers) do not matter.
+- [ ] Neither `com.aimeeaidanu.dynamicnotch.armed` nor `.disabled` exists in
+      `/var/mobile/Library/Preferences/`.
+- [ ] Recommended: a cable and Console.app on the Mac, streaming **before** each respring, with the
+      filter `subsystem:com.aimeeaidanu.dynamicnotch`. All tweak lines are public. Without a cable the
+      only signals are what you see and the contents of `tweak.launches`.
+- [ ] Keep a stopwatch or the clock in view: armed resprings count toward the guard (§11.5).
+
+### 11.4 Install, arm, first launch (owner)
+
+1. **Mac: check the package.** The agent copied the reviewed build to `diagnostics/release/`. Do not
+   rebuild:
+
+   ```sh
+   shasum -a 256 diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.1_iphoneos-arm64.deb
+   scripts/verify-tweak-package.sh diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.1_iphoneos-arm64.deb
+   ```
+
+   The first must print the `.deb` digest from the PR. The second must print `ALL CHECKS PASSED` and
+   the dylib and plist digests from the PR. (A self-built `.deb` from the reviewed commit has a
+   different `.deb` digest but the same payload digests; TOOLCHAIN.md §Reproducibility.)
+2. **Install** as in §3 steps 1–3, but check that Filza shows `com.aimeeaidanu.dynamicnotch` version
+   `0.1.1`. If Filza offers **Respring**, tap **Done** instead. **Upgrading over 0.1.0:** before
+   installing, delete the arm file and `tweak.launches` in Filza so that the §11.3 preconditions hold
+   again, then install over 0.1.0 and continue with steps 3–6 as written.
+3. **Optional inert check.** Respring. Nothing must change, and the guard file must not appear.
+   Console.app shows `start: inert, not armed (no arm file)`.
+4. **Arm.** In Filza, go to `/var/mobile/Library/Preferences/`, tap **+** → **Create File**, name it
+   `com.aimeeaidanu.dynamicnotch.armed`, leave it empty.
+5. **Start Console.app streaming** (if you have the cable), then **respring** (Dopamine app, §3 step 4).
+6. Unlock and look at the notch. Expected: a black island in the notch, idle, no duplicate pill.
+
+Expected Console.app lines, in this order up to `latch: decided yes`; the lines after it follow in any
+order (they depend on when layout runs and the pill is created). Offsets may vary in the `subtype:`
+lines; the geometry values are the stock ones the tweak replaced. The latch line names SB+0xda298 or
+SB+0x749360 (RESEARCH.md §8.10); copy it into the report either way:
+
+```
+load: ok (N TweakInject images before ours, M DynamicPen* files on disk, not loaded)
+resolve: ok (S, SBSEnableJindo, 10 stage-1 sites, 3 methods)
+guard: attempt recorded (1 stored launch times)
+start: native SBFEffectiveArtworkSubtype() = 2532
+hooks: installed; ready (latch undecided until SB+0xda298 or SB+0x749360)
+subtype: native answer at SB+0x… (latch undecided, main thread)      zero or more, before the latch
+latch: not decided at SB+0xda298 (…); left to SB+0x749360            only if a check failed there
+latch: decided yes at SB+0xda298 (all checks passed)                 or ... at SB+0x749360
+geometry: sensorRegionSize … x … -> notch
+geometry: minimumScreenEdgeInsets.top … -> 0
+subtype: pill token consumed at SB+0x4fe9ec (expected)
+subtype: first island answer at SB+0x…                               one per site that runs after yes
+```
+
+For the activity check (stage 2, timer), the deciding information is whether a `da298` line appears:
+`decided yes at SB+0xda298`, `first island answer at SB+0xda298`, `not decided at SB+0xda298`, or
+none of them.
+
+Any `refusing`, `latch: decided no`, `unexpected`, `another caller` or `token` error line means the tweak
+stayed stock or saw something new: note it, send the Console.app output, and do not respring again
+until the agent has looked at it. Pre-latch `subtype: native answer` lines are expected and are
+diagnostic data. A pre-latch line at `SB+0xc5834` is noted specially: that site is the first removal
+candidate if startup misbehaves (RESEARCH.md §8.7).
+
+### 11.5 Crash guard and resprings
+
+Every armed SpringBoard launch that gets past the read-only checks writes its time into
+`tweak.launches` **before** the tweak calls any SpringBoard code. The file keeps the last two times.
+When a launch finds two times within the last ten minutes, it writes `tripped` and launches stock;
+every later launch stays stock until the file is deleted. So:
+
+- A crash loop stops by itself on the third armed launch. Dopamine's own watchdog may act first (§6).
+- **Three deliberate armed resprings within ten minutes also trip it.** Space armed resprings at least
+  six minutes apart (the third launch trips when both stored times are at most 600 s old), or accept
+  the trip and delete the file afterwards.
+- Any content other than one or two time lines or `tripped` (for example an empty file) counts as
+  malformed: the tweak refuses without writing, and logs `guard: refusing, guard file malformed`.
+- To clear a trip after you know why it happened: delete `tweak.launches` in Filza, then respring.
+- Without a cable, `tweak.launches` is your log: `tripped` means the guard fired; two times close
+  together after one respring mean an extra launch (a crash) happened.
+
+### 11.6 Staged acceptance checklist (owner, with the agent)
+
+Stages run in order. A stage's failure stops the test (§11.7) before the next one starts. Record each
+result (pass/fail, screenshots or screen recordings) in the PR or chat.
+
+**Standing rule, every stage.** **Stop immediately** if, at any moment and even before stage 3 (a
+call in stage 2 lights the microphone dot):
+
+- the island covers or hides the camera or microphone dot or the recording indicator, even briefly; or
+- the time or battery is hidden in a state where a stock iPhone 14 Pro shows them, or stays hidden
+  after the island collapses. An expanded island covering them while it is expanded is native
+  behavior, not a stop.
+
+Create the kill switch, respring and report (§11.7). Do not finish the stage first.
+
+**Stage 1. Startup stability**
+
+- [ ] SpringBoard launches once per respring: no crash, freeze, respring loop or safe mode.
+- [ ] `tweak.launches` gains exactly one new time per armed respring (it keeps the last two) and never
+      reads `tripped`.
+- [ ] No new `SpringBoard-*.ips` in Analytics Data.
+- [ ] Console.app (if used) shows the §11.4 lines and no `refusing` line.
+- [ ] Lock and unlock work, the Home Screen responds, apps open.
+
+**Stage 2. Native activity behavior**
+
+- [ ] Idle: the island sits in the notch, aligned with it, with no visible gap or offset, and only one pill.
+- [ ] Timer (Clock app): start it, then go to the Home Screen. Compact view, minimal view next to a
+      second activity, and long-press for the expanded view. If nothing appears in the island, note
+      whether the timer shows on the Lock Screen. Animations look native and haptics fire.
+- [ ] Now Playing (Music or Podcasts): compact, expanded and controls.
+- [ ] Incoming and outgoing call (or FaceTime): compact and expanded, answer and hang up work.
+- [ ] Tap and swipe on the island open or dismiss it as on an iPhone 14 Pro.
+- [ ] Island transitions while rotating into landscape apps and back.
+
+Keep stage 2 short: exercise each activity once. The long soak comes after the privacy checks.
+
+**Stage 3. Privacy indicators and status bar (blocking), then the soak**
+
+- [ ] Camera indicator (green dot): visible and correct in idle, compact, minimal and expanded states
+      (open Camera, then start a timer and switch apps).
+- [ ] Microphone indicator (orange dot): same, using Voice Memos.
+- [ ] Screen recording indicator behaves as stock.
+- [ ] Status-bar time and battery stay fully legible in idle, compact and minimal states, and
+      reappear when an expanded island collapses (an expanded island may cover them, as on a stock
+      iPhone 14 Pro).
+
+If any indicator is hidden, wrong or unreadable: **stop immediately** (kill switch, respring, §11.7).
+Do not start the soak or stage 4.
+
+- [ ] Soak, only after every item above has passed: at least 10 minutes of normal use with a timer or
+      Now Playing running. The island never resizes back to stock or disappears (RESEARCH.md §8.7
+      risk 9). Keep watching the indicators, time and battery; the standing rule applies.
+
+**Stage 4. Face ID**
+
+- [ ] Face ID unlock works from the lock screen and in apps.
+- [ ] The lock glyph appears and animates as stock; no duplicate or misplaced glyph.
+- [ ] CoverSheet (pull down from the top) works and looks right.
+
+**Stage 5. System integration**
+
+- [ ] Notification banners appear below the island and can be opened and dismissed.
+- [ ] Control Center and Notification Center open from their corners.
+- [ ] Screenshots work; the island is not captured oddly.
+- [ ] App status bars (Safari, Settings, a full-screen video) look right; note any artifact around the
+      notch edges (`interSensorRegionInWindowSpace` is deliberately not hooked).
+- [ ] Emergency SOS screen: press and hold Side + a volume button only until the slider screen
+      appears, release, then tap **Cancel**. Never slide and never keep holding (that starts the
+      countdown call). The screen must show and dismiss normally.
+- [ ] `SBUIIsSystemApertureEnabled` regression checks: Lock Screen, Home Screen, App Switcher, Siri,
+      volume HUD, AirPods/Bluetooth connection banner, Focus change banner, and charging indicator all
+      look and behave as stock apart from the island.
+
+**Stage 6. Safety controls (each exercised once, spaced per §11.5)**
+
+- [ ] Optional, guard file before the first unlock (do this first, while `tweak.launches` from an
+      earlier armed launch still exists, so the read path is exercised): Dopamine → userspace reboot,
+      and do **not** enter the passcode. With Console.app streaming from the connected phone, check that the launch logs
+      `guard: attempt recorded` and no `guard: refusing, guard file unreadable` line. Then unlock. (A
+      userspace reboot may not fully reproduce a cold before-first-unlock state; an unreadable-file
+      refusal would still be a stock launch, so this step is safe either way. Report the result.)
+- [ ] Kill switch: create `com.aimeeaidanu.dynamicnotch.disabled`, respring → stock, no island,
+      `start: inert, kill switch present`. Delete it again.
+- [ ] Disarm: remove the arm file, respring → stock, `start: inert, not armed (no arm file)`. Re-create it.
+- [ ] Crash guard: replace the contents of `tweak.launches` with `tripped` (Filza text editor),
+      respring → stock, and `guard: refusing, tripped …` (or `… malformed …` if the editor dropped
+      the final newline; both are stock launches). Delete the file.
+- [ ] DynamicPeninsula refusal: restore Choicy to the §11.3 screenshots (DynamicPeninsula injected
+      again), respring → DynamicPeninsula's island, ours inert, `load: refusing, a DynamicPen* image is
+      loaded`. Then exclude DynamicPeninsula again if testing continues, or go to §11.9.
+
+M1b is accepted only when every stage passes. Council scores do not replace this checklist.
+
+### 11.7 Stop conditions
+
+Stop the test and turn the tweak off (kill switch, respring) if any of these happens, then send the
+Console.app output, `tweak.launches` and any crash log:
+
+- a crash, freeze, respring loop or guard trip you did not cause on purpose;
+- a hidden or wrong camera/microphone indicator, or a hidden time or battery as defined by the
+  standing rule in §11.6, at any stage (stop immediately, without finishing the stage);
+- Face ID, the lock glyph, emergency calls or calls misbehave;
+- a duplicate pill, a misplaced island, or a visual problem in another app;
+- any `refusing`, `unexpected` or `another caller` line you cannot explain.
+
+A privacy-indicator problem is a blocker: it gets a separately reviewed correction, never a workaround
+on the phone.
+
+### 11.8 Recovery ladder
+
+Stop at the first step that works.
+
+| # | Situation | Action |
+| --- | --- | --- |
+| 1 | The tweak misbehaves but the phone is usable | Create `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` in Filza, respring. |
+| 2 | SpringBoard crashes repeatedly | Wait: the third armed launch within ten minutes writes `tripped` and launches stock. Then do step 1 and remove the package (§11.9). |
+| 3 | You cannot reach Filza | Remove the arm file or create the kill switch from NewTerm or Filza as soon as you can; otherwise continue below. |
+| 4 | Still crashing | Dopamine app → disable **Tweak Injection** → userspace reboot → remove the package → re-enable Tweak Injection → userspace reboot (§6 step 3). |
+| 5 | Safe-mode respring loop | §6 step 4. |
+| 6 | Device unusable or frozen | Hard reboot (§6 step 5). The phone boots stock, not jailbroken. **Before** tapping Jailbreak, open Dopamine → Settings and turn **Tweak Injection** off. Then tap Jailbreak: no tweak loads, so the armed tweak cannot either. Create the kill switch (step 1), remove the package and the arm file (§11.9), then Dopamine → Settings → Tweak Injection on → **Reboot Now** (userspace reboot). Only if the switch is missing (not expected on Dopamine 2.0 or later; note below): jailbreak and go straight to step 4. The crash guard still trips on the third armed launch within ten minutes. |
+
+Step 6 was checked against Dopamine's public source, not on the phone. The owner's exact Dopamine
+version is not recorded (§1 asks for it). The run-2 report shows Dopamine's ChOma library loaded from
+`/var/jb/basebin`, and only Dopamine 2.0 and later ship it (the 1.x branch has none). In releases 2.0,
+2.4.9 and 3.0.13, and on the 2.x and 3.x branch heads:
+
+- Settings shows the **Tweak Injection** switch while the phone is not jailbroken. Off then only saves
+  the preference `tweakInjectionEnabled`.
+- Jailbreak reads that preference. When it is off, Jailbreak writes `/var/jb/basebin/.safe_mode`.
+- While that file exists, Dopamine's system hook loads no tweaks (`should_enable_tweaks()`, named
+  `shouldEnableTweaks()` in 2.0, returns false).
+- Turning the switch back on while jailbroken deletes the file and offers a userspace reboot.
+
+If Settings shows a version below 2.0, stop and tell the agent before installing.
+
+### 11.9 Rollback (owner)
+
+1. Create the kill switch (§11.8 step 1) if the tweak is still active.
+2. Sileo → **Installed** → **DynamicNotch** → **Remove** → confirm. (NewTerm:
+   `sudo dpkg -r com.aimeeaidanu.dynamicnotch`.)
+3. In Filza delete `com.aimeeaidanu.dynamicnotch.armed` and `.disabled` from
+   `/var/mobile/Library/Preferences/`, and `tweak.launches` from `/var/mobile/Library/Logs/DynamicNotch/`.
+4. Restore Choicy to the §11.3 screenshots.
+5. Respring. Check that DynamicPeninsula works again (start a timer).
+6. Compare Sileo's Installed tab with the §11.3 screenshots: they must match (DynamicNotch is gone).

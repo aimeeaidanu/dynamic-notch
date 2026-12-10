@@ -1,0 +1,59 @@
+#import "DNTEnvironment.h"
+#import <sys/stat.h>
+#import <sys/sysctl.h>
+#import <unistd.h>
+
+static const char kDNTKillSwitchPath[] = "/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled";
+static const char kDNTArmPath[] = "/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed";
+
+// sysctl string equality; NO if it cannot be read or does not fit.
+static BOOL DNTSysctlEquals(const char *name, const char *expected) {
+    char buffer[64] = {0};
+    size_t size = sizeof(buffer) - 1;
+    if (sysctlbyname(name, buffer, &size, NULL, 0) != 0) return NO;
+    return strcmp(buffer, expected) == 0;
+}
+
+BOOL DNTIsExactTarget(const char **reason) {
+    if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"]) {
+        *reason = "process is not SpringBoard";
+        return NO;
+    }
+    if (!DNTSysctlEquals("hw.machine", "iPhone14,7")) {
+        *reason = "device is not iPhone14,7";
+        return NO;
+    }
+    NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
+    if (v.majorVersion != 16 || v.minorVersion != 4 || v.patchVersion != 1) {
+        *reason = "iOS version is not 16.4.1";
+        return NO;
+    }
+    if (!DNTSysctlEquals("kern.osversion", "20E252")) {  // also excludes Rapid Security Response 16.4.1 (a)
+        *reason = "build is not 20E252";
+        return NO;
+    }
+    if (access("/var/jb", F_OK) != 0) {
+        *reason = "/var/jb missing (not a rootless jailbreak)";
+        return NO;
+    }
+    return YES;
+}
+
+DNTArming DNTReadArming(void) {
+    // lstat: a symlink (even a dangling one) at the kill-switch path counts as present, and only a
+    // regular file, not a symlink, arms.
+    struct stat st;
+    int killResult = lstat(kDNTKillSwitchPath, &st);
+    int killErrno = killResult == 0 ? 0 : errno;
+    int armResult = lstat(kDNTArmPath, &st);
+    return DNTArmingDecide(killResult, killErrno, armResult, armResult == 0 && S_ISREG(st.st_mode));
+}
+
+const char *DNTArmingName(DNTArming arming) {
+    switch (arming) {
+        case DNTArmingArmed: return "armed";
+        case DNTArmingNotArmed: return "not armed (no arm file)";
+        case DNTArmingKilled: return "kill switch present";
+    }
+    return "unknown";
+}

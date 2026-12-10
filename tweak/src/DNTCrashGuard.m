@@ -1,0 +1,87 @@
+#import "DNTCrashGuard.h"
+#import "DNTLog.h"
+#import <fcntl.h>
+#import <sys/stat.h>
+#import <time.h>
+#import <unistd.h>
+
+static const char kDNTGuardDirectory[] = "/var/mobile/Library/Logs/DynamicNotch";
+static const char kDNTGuardPath[] = "/var/mobile/Library/Logs/DynamicNotch/tweak.launches";
+
+BOOL DNTCrashGuardCheck(DNTGuardState *history) {
+    *history = (DNTGuardState){ DNTGuardNone, 0, { 0, 0 } };
+    // O_NOFOLLOW: a symlink is refused (ELOOP). O_NONBLOCK: a FIFO cannot block the open.
+    int fd = open(kDNTGuardPath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        if (errno == ENOENT) return YES;  // no history
+        DNTLogError("guard: refusing, guard file unreadable (errno %{public}d); delete it to clear", errno);
+        return NO;
+    }
+    struct stat st;
+    char buffer[DNTGuardMaxBytes + 1];
+    size_t length = 0;
+    BOOL readable = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= DNTGuardMaxBytes;
+    while (readable && length < sizeof(buffer)) {
+        ssize_t got = read(fd, buffer + length, sizeof(buffer) - length);
+        if (got < 0 && errno == EINTR) continue;
+        if (got < 0) readable = NO;
+        if (got <= 0) break;
+        length += (size_t)got;
+    }
+    close(fd);
+    if (!readable || length > DNTGuardMaxBytes) {
+        DNTLogError("guard: refusing, guard file is not a small regular file; delete it to clear");
+        return NO;
+    }
+    *history = DNTGuardParse(buffer, length);
+    if (history->kind == DNTGuardTripped) {
+        DNTLogError("guard: refusing, tripped (3 attempted launches within 10 minutes); delete it to clear");
+        return NO;
+    }
+    if (history->kind != DNTGuardTimes) {
+        DNTLogError("guard: refusing, guard file malformed (%{public}zu bytes); delete it to clear", length);
+        return NO;
+    }
+    return YES;
+}
+
+BOOL DNTCrashGuardRecordAttempt(const DNTGuardState *history) {
+    DNTGuardState next;
+    DNTGuardAction action = DNTGuardDecide(history, (int64_t)time(NULL), &next);
+    if (action == DNTGuardRefuse) {
+        DNTLogError("guard: refusing, unexpected history state");
+        return NO;
+    }
+    if (mkdir(kDNTGuardDirectory, 0755) != 0 && errno != EEXIST) {
+        DNTLogError("guard: refusing, cannot create log directory (errno %{public}d)", errno);
+        return NO;
+    }
+    struct stat st;
+    if (lstat(kDNTGuardDirectory, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        DNTLogError("guard: refusing, log directory is not a directory");
+        return NO;
+    }
+    char buffer[DNTGuardMaxBytes];
+    size_t length = DNTGuardSerialize(&next, buffer, sizeof(buffer));
+    if (length == 0) {
+        DNTLogError("guard: refusing, cannot encode the launch record");
+        return NO;
+    }
+    // Atomic replace (temporary file + rename). Protection class D keeps the file readable when
+    // SpringBoard starts before the first unlock.
+    NSError *error = nil;
+    NSData *data = [NSData dataWithBytes:buffer length:length];
+    if (![data writeToFile:@(kDNTGuardPath)
+                   options:NSDataWritingAtomic | NSDataWritingFileProtectionNone
+                     error:&error]) {
+        DNTLogError("guard: refusing, cannot write guard file (%{public}@ %{public}ld)", error.domain,
+                    (long)error.code);
+        return NO;
+    }
+    if (action == DNTGuardTrip) {
+        DNTLogError("guard: tripped now (third attempted launch within 10 minutes); stock launch");
+        return NO;
+    }
+    DNTLog("guard: attempt recorded (%{public}d stored launch times)", next.count);
+    return YES;
+}

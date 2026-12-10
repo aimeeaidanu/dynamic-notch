@@ -1,0 +1,57 @@
+// DNTFingerprints.h: the code fingerprints and stage-1 call sites (RESEARCH.md §7.7, §8.3). Run-2
+// words; those run 1 also dumped (S, SBSEnableJindo, pill init, sensorRegionSize) are identical there.
+// Pure C data, so scripts/test-tweak-rules.sh checks this exact table on
+// the Mac (every site's bl reaches the run-2 SBFEffectiveArtworkSubtype stub).
+#pragma once
+
+#include <stdint.h>
+
+#include "DNTRules.h"
+
+static const uint32_t kDNTSubtypeWords[17] = {
+    0xd503237f, 0xa9bf7bfd, 0x910003fd, 0xb025c608, 0xf940cd08, 0xb100051f, 0x540000a1, 0xb025c608, 0xf940c900,
+    0xa8c17bfd, 0xd65f0fff, 0xb025c600, 0x91066000, 0xd028b461, 0x913a2021, 0x940233ef, 0x17fffff7,
+};
+
+static const uint32_t kDNTEnableJindoWords[5] = { 0xb00000e0, 0x911b5000, 0xb0000101, 0x9118e821, 0x145abe07 };
+
+typedef enum { DNTImageSpringBoard = 0, DNTImageUIServices } DNTImage;
+
+typedef struct {
+    DNTImage image;
+    uint32_t offset;     // of the `bl`; the return address is offset + 4
+    uint32_t words[9];   // offset - 0x10 ... offset + 0x10; words[4] is the bl
+} DNTSite;
+
+// Stage 1 = tier A only (§7.7). Index 0 is the decision site; DNTPillSiteIndex is 4fe9ec.
+enum { DNTPillSiteIndex = 5 };
+
+static const DNTSite kDNTSites[DNTStage1SiteCount] = {
+    { DNTImageSpringBoard, 0x749360, { 0xaa1503e0, 0x9598abb7, 0x910163e0, 0x9598abb5, 0x9598a3e8, 0xf12bb01f, 0x52813f88, 0xfa481004, 0x9a9f0288 } },
+    { DNTImageSpringBoard, 0x7494cc, { 0x910083fd, 0xaa0003f3, 0x9598ac07, 0xf90007e0, 0x9598a38d, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000261 } },
+    { DNTImageSpringBoard, 0x74956c, { 0x910083fd, 0xaa0003f3, 0x9598abdf, 0xf90007e0, 0x9598a365, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000261 } },
+    { DNTImageSpringBoard, 0x749984, { 0xaa0103f5, 0xaa0003f3, 0x9598aad9, 0xf90007e0, 0x9598a25f, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54001221 } },
+    { DNTImageSpringBoard, 0x749d90, { 0xaa0103f4, 0xaa0003f3, 0x9598a9d6, 0xf90007e0, 0x9598a15c, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000701 } },
+    { DNTImageSpringBoard, 0x4fe9ec, { 0xaa0103f4, 0xaa0003f3, 0x940929d4, 0x340000c0, 0x95a1ce45, 0xf127f01f, 0x54000220, 0xf12bb01f, 0x540001e0 } },
+    { DNTImageSpringBoard, 0x0c5834, { 0xaa1503e2, 0x942a39ce, 0x941a0e42, 0x340002e0, 0x95b2b2b3, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000241 } },
+    { DNTImageSpringBoard, 0x0da298, { 0xf8746a60, 0x942a050d, 0x9419bba9, 0x34000560, 0x95b2601a, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x540004c1 } },
+    { DNTImageSpringBoard, 0x428fc0, { 0x910003e0, 0x95a52ccb, 0x940c805f, 0x34000ba0, 0x95a524d0, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000b01 } },
+    { DNTImageUIServices,  0x06f18c, { 0xaa0003f5, 0x947902ec, 0x947902e3, 0x340001d5, 0x947900d1, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000221 } },
+};
+
+// -[SBSystemApertureStatusBarPillElementProvider init] starts 0x28 before its S call at 4fe9ec.
+static const uint32_t kDNTPillInitOffset = 0x4fe9c4;
+
+static const uint32_t kDNTPillInitWords[16] = {
+    0xd503237f, 0xd10103ff, 0xa90157f6, 0xa9024ff4, 0xa9037bfd, 0x9100c3fd, 0xaa0103f4, 0xaa0003f3,
+    0x940929d4, 0x340000c0, 0x95a1ce45, 0xf127f01f, 0x54000220, 0xf12bb01f, 0x540001e0, 0xf008f728,
+};
+
+static const uint32_t kDNTSensorRegionSizeWords[15] = {
+    0xd503237f, 0xa9bf7bfd, 0x910003fd, 0x94794fb4, 0x9401798f, 0x7100001f, 0xb0000168, 0xfd43b100,
+    0xb0000168, 0xfd43b501, 0x1e601c20, 0xb0000168, 0xfd43b901, 0xa8c17bfd, 0xd65f0fff,
+};
+
+static const uint32_t kDNTMinimumScreenEdgeInsetsWords[9] = {
+    0xd503237f, 0xa9bf7bfd, 0x910003fd, 0x94017de9, 0x1e604001, 0x1e604002, 0x1e604003, 0xa8c17bfd, 0xd65f0fff,
+};

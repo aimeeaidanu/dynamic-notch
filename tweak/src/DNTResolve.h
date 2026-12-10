@@ -1,0 +1,37 @@
+// DNTResolve: resolves and fingerprints every hook target and call site (RESEARCH.md §8.3).
+// Read-only: code is read with vm_read_overwrite, nothing is called.
+#pragma once
+
+#import <Foundation/Foundation.h>
+#import <objc/runtime.h>
+#import "DNTRules.h"
+
+typedef struct {
+    void *_Nullable subtypeSymbol;      // SBFEffectiveArtworkSubtype as dlsym returned it (signed)
+    uintptr_t subtypeAddress;           // the same, stripped (reads and comparisons only)
+    void *_Nullable enableJindoSymbol;  // SBSEnableJindo, signed
+    uintptr_t siteReturns[DNTStage1SiteCount];  // site + 4, in DNTSiteOffset order
+    Class _Nullable pillClass;
+    Method _Nullable pillInit;          // -[SBSystemApertureStatusBarPillElementProvider init]
+    Class _Nullable metricsClass;
+    Method _Nullable sensorRegionSize;  // -[SBUISystemApertureLayoutMetrics sensorRegionSize]
+    Method _Nullable minimumScreenEdgeInsets;
+    // The implementations exactly as fingerprinted (signed, from method_getImplementation). Step 9
+    // calls these and compares the hook's reported original against them, never a fresh read.
+    IMP _Nullable pillInitIMP;
+    IMP _Nullable sensorRegionSizeIMP;
+    IMP _Nullable minimumScreenEdgeInsetsIMP;
+} DNTTargets;
+
+/// Fills *targets. NO (logged once with the failing item) on any mismatch.
+BOOL DNTResolveTargets(DNTTargets *_Nonnull targets);
+
+/// Image-relative offset and image tag ("SB" or "SBUI") of stage-1 site `index`, for logs.
+uint32_t DNTSiteOffset(int index);
+const char *_Nonnull DNTSiteImage(int index);
+
+/// vm_read_overwrite; NO instead of a fault.
+BOOL DNTRead(uintptr_t address, void *_Nonnull buffer, size_t length);
+
+/// ptrauth_strip(pointer, ptrauth_key_asia).
+uintptr_t DNTStrip(const void *_Nullable pointer);

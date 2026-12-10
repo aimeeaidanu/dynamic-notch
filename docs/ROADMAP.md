@@ -28,7 +28,7 @@ gate before it is passed.
    excluded from SpringBoard first; offline IPSW analysis deferred until shown to be needed).
 4. Decide the minimal gate set. Review gate.
 
-Status: **complete, pending the M1a review gate.** Run 1 (with DynamicPeninsula) is analysed in
+Status: **complete** (merged at the M1a review gate). Run 1 (with DynamicPeninsula) is analysed in
 RESEARCH.md §6, run 2 (clean baseline, probe 0.0.3) in §7. Every step 2 question is answered at L3
 (§7.9), the fingerprints are clean (§8.3), and the minimal gate set is one call-site-scoped
 `SBFEffectiveArtworkSubtype` hook (§8.4). No further diagnostic run is planned.
@@ -36,15 +36,22 @@ RESEARCH.md §6, run 2 (clean baseline, probe 0.0.3) in §7. Every step 2 questi
 ## M1b: minimal native island in the notch
 
 New `tweak/` package (`com.aimeeaidanu.dynamicnotch`, dylib `zDynamicNotch.dylib`), SpringBoard only.
-The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
+The exact plan, with fingerprints and site offsets, is RESEARCH.md §8; the implementation record
+is §8.9.
 
-- **Guard layer**, which runs completely in `%ctor` **before any hook is installed**. If any check
+Status: **stage 1 implemented** (steps 1–3 below), pending the M1b review gate. Supervised device
+test 1 (0.1.0) was stable and the notch animated, but a timer showed no Live Activity; 0.1.1
+corrects the activity observer timing (RESEARCH.md §8.10) and awaits the retest
+(DEVICE_TESTING.md §11). The package is disabled by default until armed.
+
+- **Guard layer**, which runs completely in the constructor **before any hook is installed**. If any check
   fails, nothing is installed. Hooks that are installed but pass through while DynamicPeninsula runs
   are **not approved** (RESEARCH.md §6.9, §8.2).
   - exact target (iPhone14,7 / 16.4.1 / rootless);
-  - kill-switch file;
-  - crash guard: refuses on the third hooked launch within 10 minutes and stays off until its file is
-    deleted; it decides only after every other check passed, so clean refusals are never counted;
+  - arming: an arm file is required and the kill-switch file overrides it;
+  - crash guard: refuses on the third attempted launch within 10 minutes and stays off until its file is
+    deleted; it records the attempt after the read-only checks and before the first call into
+    SpringBoard code, so clean refusals are never counted (RESEARCH.md §8.7 risk 10);
   - fingerprint check of `SBFEffectiveArtworkSubtype`, every allowlisted call site and every hooked
     method against the run-2 words; on any mismatch, install nothing;
   - never coexist with DynamicPeninsula, and log a clear reason. `zDynamicNotch.dylib` sorts after
@@ -53,10 +60,10 @@ The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
     comparison), if its
     load-order self-check fails, or if any TweakInject dylib sorts after it
     (RESEARCH.md §6.9 option 3, validated in §7.6, final rules in §8.2; the residual risk of a later
-    load is for the owner to decide at this gate).
-- **Enable layer**: one `MSHookFunction` hook on `SBFEffectiveArtworkSubtype`, installed in `%ctor`.
+    load was accepted by the owner for supervised testing only).
+- **Enable layer**: one `MSHookFunction` hook on `SBFEffectiveArtworkSubtype`, installed in the constructor.
   It returns 2556 only to the 10 stage-1 call sites (matched by return address) and to the pill
-  provider's `init` (thread-local token), behind a once-decided latch. Every other direct caller gets
+  provider's `init` (a one-shot token owned by the calling thread), behind a once-decided latch. Every other direct caller gets
   2532; the `SBUIIsSystemApertureEnabled` site makes that function true for all its SpringBoard
   callers, as on an island phone (RESEARCH.md §8.4). No
   flag-side hook (the Jindo flag is on natively), no MobileGestalt writes, and apps keep their
@@ -69,11 +76,13 @@ The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
 Steps:
 
 1. Create `tweak/` (Theos subproject, shared `mk/toolchain.mk`) with the guard, resolution and
-   fingerprint checks, and no hooks yet. Build and verify locally.
-2. Add the enable layer, then the geometry layer, exactly as in RESEARCH.md §8.4–§8.5.
-3. Extend `scripts/verify-package.sh` (or a tweak-specific check) for the tweak package. Council
+   fingerprint checks, and no hooks yet. Build and verify locally. **Done.**
+2. Add the enable layer, then the geometry layer, exactly as in RESEARCH.md §8.4–§8.5. **Done.**
+3. A tweak-specific package check, `scripts/verify-tweak-package.sh` (`verify-package.sh` stays the
+   probe's strict read-only check), and the host test `scripts/test-tweak-rules.sh`. **Done.** Council
    review. Review gate.
-4. Supervised device test (each device action approved by the owner), against the acceptance list.
+4. Supervised device test (each device action approved by the owner), against the acceptance list,
+   in the staged order of DEVICE_TESTING.md §11.6.
 
 The probe can stay in the repo as a development-only diagnostic.
 

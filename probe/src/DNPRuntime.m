@@ -284,3 +284,7 @@ void DNPLogApertureClassNames(void) {
         for (NSString *name in matches) DNPLogDetail(@"   %@", name);
     }
 }
+
+NSArray<NSString *> *DNPManifestClassNames(void) {
+    return DNPManifest().allKeys;
+}

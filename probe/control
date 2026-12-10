@@ -1,6 +1,6 @@
 Package: com.aimeeaidanu.dynamicnotch.probe
 Name: DynamicNotch Probe
-Version: 0.0.1
+Version: 0.0.3
 Architecture: iphoneos-arm64
 Description: Read-only System Aperture diagnostic for SpringBoard (iPhone14,7, iOS 16.4.1 only). Installs no hooks and changes no state; writes a report to /var/mobile/Library/Logs/DynamicNotch.
 Maintainer: Aidan Chen

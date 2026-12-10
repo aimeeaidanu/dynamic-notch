@@ -23,4 +23,9 @@ BOOL DNPIsAppleImage(const char *_Nullable path, const struct mach_header *_Null
 /// loaded into SpringBoard (to spot DynamicPeninsula or other island/notch tweaks).
 void DNPLogEnvironment(void);
 
+/// Jindo/aperture/island keys from the SpringBoard feature-flag plists: the system default under
+/// /System/Library/FeatureFlags and any overrides under /var/preferences/FeatureFlags. Files are
+/// only read (each at most 1 MiB). Skipped when the optional time budget is spent.
+void DNPLogFeatureFlagFiles(void);
+
 NS_ASSUME_NONNULL_END

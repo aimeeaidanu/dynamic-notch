@@ -3,7 +3,7 @@
 Each milestone ends at a review gate. Nothing that changes behavior ships until the
 gate before it is passed.
 
-## M0: feasibility and probe (this PR)
+## M0: feasibility and probe (merged)
 
 - Toolchain, research, architecture decision (option C in [ARCHITECTURE.md](ARCHITECTURE.md)).
 - Read-only SpringBoard probe; package builds and verifies locally.
@@ -24,25 +24,56 @@ gate before it is passed.
 3. Record the **confirmed** signatures, together with a byte fingerprint of each hooked function prologue, in
    RESEARCH.md. Mark each one confirmed or hypothesis. A fingerprint only counts if it comes from a
    clean baseline: no DynamicPeninsula image and no `[FOREIGN]`/`[HOOKED?]` flag for that function.
-   Getting one needs a separate owner approval (DEVICE_TESTING.md §7; offline IPSW analysis preferred).
+   Getting one needs a separate owner approval (DEVICE_TESTING.md §7: run 2 with only DynamicPeninsula
+   excluded from SpringBoard first; offline IPSW analysis deferred until shown to be needed).
 4. Decide the minimal gate set. Review gate.
+
+Status: **complete, pending the M1a review gate.** Run 1 (with DynamicPeninsula) is analysed in
+RESEARCH.md §6, run 2 (clean baseline, probe 0.0.3) in §7. Every step 2 question is answered at L3
+(§7.9), the fingerprints are clean (§8.3), and the minimal gate set is one call-site-scoped
+`SBFEffectiveArtworkSubtype` hook (§8.4). No further diagnostic run is planned.
 
 ## M1b: minimal native island in the notch
 
-New `tweak/` package (`com.aimeeaidanu.dynamicnotch`), SpringBoard only.
+New `tweak/` package (`com.aimeeaidanu.dynamicnotch`, dylib `zDynamicNotch.dylib`), SpringBoard only.
+The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
 
-- **Guard layer**, which runs before any hook is installed:
+- **Guard layer**, which runs completely in `%ctor` **before any hook is installed**. If any check
+  fails, nothing is installed. Hooks that are installed but pass through while DynamicPeninsula runs
+  are **not approved** (RESEARCH.md §6.9, §8.2).
   - exact target (iPhone14,7 / 16.4.1 / rootless);
   - kill-switch file;
-  - crash counter, which disables the tweak after 2 consecutive unfinished launches;
-  - fingerprint check of each hook target's prologue against the M1a values; on any mismatch, install nothing;
-  - refuse to activate while DynamicPeninsula is loaded, and log a clear reason.
-- **Enable layer**: the smallest confirmed gate hook, using ElleKit `MSHookFunction` / `%hookf` inside
-  `%ctor`. The hook covers SpringBoard-side gates only. No MobileGestalt writes, and apps keep their
+  - crash guard: refuses on the third hooked launch within 10 minutes and stays off until its file is
+    deleted; it decides only after every other check passed, so clean refusals are never counted;
+  - fingerprint check of `SBFEffectiveArtworkSubtype`, every allowlisted call site and every hooked
+    method against the run-2 words; on any mismatch, install nothing;
+  - never coexist with DynamicPeninsula, and log a clear reason. `zDynamicNotch.dylib` sorts after
+    DynamicPeninsula's images in byte order, so its `%ctor` runs after they are loaded. It refuses if
+    either is loaded, if its own image is not the installed `zDynamicNotch.dylib` (`realpath`
+    comparison), if its
+    load-order self-check fails, or if any TweakInject dylib sorts after it
+    (RESEARCH.md §6.9 option 3, validated in §7.6, final rules in §8.2; the residual risk of a later
+    load is for the owner to decide at this gate).
+- **Enable layer**: one `MSHookFunction` hook on `SBFEffectiveArtworkSubtype`, installed in `%ctor`.
+  It returns 2556 only to the 10 stage-1 call sites (matched by return address) and to the pill
+  provider's `init` (thread-local token), behind a once-decided latch. Every other direct caller gets
+  2532; the `SBUIIsSystemApertureEnabled` site makes that function true for all its SpringBoard
+  callers, as on an island phone (RESEARCH.md §8.4). No
+  flag-side hook (the Jindo flag is on natively), no MobileGestalt writes, and apps keep their
   current status bar.
-- **Geometry layer**: override `SBUISystemApertureLayoutMetrics` so the idle sensor
-  region matches the notch (about 161.333 × 33.667 pt at y = 0, to be confirmed in M1a), with the minimum
-  inset adjusted to match.
+- **Geometry layer**: `MSHookMessageEx` on `SBUISystemApertureLayoutMetrics`: `sensorRegionSize` =
+  161.333 × 33.667 pt, `minimumScreenEdgeInsets.top` = 0 (other edges unchanged).
+  `interSensorRegionInWindowSpace` is not hooked in stage 1. The idle island is then exactly the notch rect
+  `{{114.333, 0}, {161.333, 33.667}}`.
+
+Steps:
+
+1. Create `tweak/` (Theos subproject, shared `mk/toolchain.mk`) with the guard, resolution and
+   fingerprint checks, and no hooks yet. Build and verify locally.
+2. Add the enable layer, then the geometry layer, exactly as in RESEARCH.md §8.4–§8.5.
+3. Extend `scripts/verify-package.sh` (or a tweak-specific check) for the tweak package. Council
+   review. Review gate.
+4. Supervised device test (each device action approved by the owner), against the acceptance list.
 
 The probe can stay in the repo as a development-only diagnostic.
 
@@ -52,12 +83,25 @@ The probe can stay in the repo as a development-only diagnostic.
 - [ ] Timer Live Activity shows in compact, minimal and expanded states. Expansion and collapse use the native
       animation and haptics.
 - [ ] Now Playing, an incoming or ongoing call, and Emergency SOS are fully usable.
-- [ ] Face ID unlock works and the lock glyph animates correctly.
-- [ ] Privacy indicators (camera and mic dots, recording indicator) stay visible and correct.
+- [ ] Face ID unlock works and the lock glyph animates correctly, with no duplicate glyph.
+- [ ] Privacy indicators (camera and mic dots, recording indicator) stay visible and correct,
+      including while the island is expanded. **Blocking**: by the plan's geometry an expanded island
+      is expected to cover the classic dots (RESEARCH.md §8.7 risk 8); M1b is not accepted until
+      that is fixed.
+- [ ] No duplicate legacy status-bar pill (call, recording, location) next to the island.
 - [ ] Banners, Notification Center/CoverSheet, Control Center and screenshots behave normally.
 - [ ] Apps' status bars are unchanged (Split layout, no clipped content).
-- [ ] Kill switch, crash counter and DynamicPeninsula refusal are each tested once.
+- [ ] Kill switch, crash guard (including recovery when tripped) and DynamicPeninsula refusal are
+      each tested once.
 - [ ] Rollback per DEVICE_TESTING.md is verified.
+
+Contingency, only with evidence from the device test: remove a misbehaving stage-1 site from the
+allowlist (it then gets stock 2532) if the island still works without it, or add a stage-2 site
+(a tier-B row, RESEARCH.md §8.3 and §8.8) after its own review and a trace of its identity, callers
+and 2556 branch (RESEARCH.md §8.7 promotion rule). A crash traced to a site that keeps 2532 in stage 1
+is such evidence (RESEARCH.md §8.7 risk 9).
+The first removal candidate is `c5834` (`_completeStartupAfterMainSceneConnect:`), which is
+allowlisted on an untraced island-parity hypothesis (RESEARCH.md §7.7).
 
 ## M2: polish
 

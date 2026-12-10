@@ -95,6 +95,10 @@ void DNPLogDetail(NSString *format, ...) {
     DNPAppend(line);
 }
 
+BOOL DNPLogWasTruncated(void) {
+    return sTruncated;
+}
+
 BOOL DNPLogWriteReport(void) {
     NSString *dir = DNPLogDirectory();
     NSError *error = nil;

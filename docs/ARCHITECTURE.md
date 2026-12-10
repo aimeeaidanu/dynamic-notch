@@ -41,35 +41,60 @@ evidence and its confidence levels are in [RESEARCH.md](RESEARCH.md).
 
 ## Recommended architecture (smallest viable)
 
-A single SpringBoard-only tweak package, `com.aimeeaidanu.dynamicnotch`, arrives in M1. It is
-**not** part of M0 and contains:
+A single SpringBoard-only tweak package, `com.aimeeaidanu.dynamicnotch` (dylib `zDynamicNotch.dylib`),
+arrives in M1b. It is **not** part of M0 or M1a and contains:
 
 1. **Guard layer** (`%ctor`, before anything else):
    - Exact target: SpringBoard, `iPhone14,7`, iOS 16.4.1, `/var/jb`.
    - Kill switch: the file `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` disables everything.
-   - Crash-loop counter: incremented in `%ctor`, cleared a few seconds after a healthy launch,
-     and the tweak disables itself after 2 unclean launches.
+   - Crash guard: refuses on the third hooked launch within 10 minutes and then stays off until the
+     owner deletes its file (RESEARCH.md §8.2 steps 3 and 7). It decides and writes only after every
+     other check has passed, so clean refusals are never counted.
    - **Code fingerprint check**: every hooked C function and IMP must match the instruction words
      recorded by the probe on this firmware. On any mismatch, install nothing and log once.
-   - Conflict check: stay inert if DynamicPeninsula or another island tweak is loaded (same image scan as the probe).
-2. **Enable layer**: the *narrowest* gate hook that makes `SBSystemApertureController` come up.
-   The preferred order is to keep the side effects small:
-   1. hook only the gate(s) that controller and window creation consult (`SBSIsSystemApertureAvailable` /
-      `SBUIIsSystemApertureEnabled` / `SBSEnableJindo`, depending on what the probe shows);
-   2. only if creation is gated on `SBFEffectiveArtworkSubtype()` itself (as in iOS 18.2), hook it to
-      return 2556 and then review each 2556 consumer (Face ID glyph, recording indicators,
-      CoverSheet, legacy pill) individually.
+   - Conflict check: stay inert if a DynamicPeninsula image is loaded. The check runs before
+     any hook is installed. The dylib name `zDynamicNotch.dylib` sorts after DynamicPeninsula's images
+     in byte order, the order ElleKit uses on the device, so `%ctor` sees them (RESEARCH.md §6.9, §7.6).
+     It also checks that its own image is the installed `zDynamicNotch.dylib` (`realpath` comparison,
+     since `/var/jb` is a symlink) and refuses
+     if any TweakInject dylib sorts after it, so its hook is installed last (RESEARCH.md §8.2 step 4).
+     Pass-through hooks alongside DynamicPeninsula are not approved.
+2. **Enable layer** (final plan: [RESEARCH.md §8.4](RESEARCH.md)): one call-site-scoped hook on
+   `SBFEffectiveArtworkSubtype`, the only gate that keeps the aperture off on this device (RESEARCH.md
+   §7.3, §7.4; the Jindo feature flag is already on).
+   - Installed with ElleKit `MSHookFunction` in `%ctor`, after the guard. The creators run before
+     `didFinishLaunching` (RESEARCH.md §7.6, F4).
+   - Returns 2556 only to the 10 stage-1 call sites (the aperture controller and its creators, the
+     status-bar pill provider, `_completeStartupAfterMainSceneConnect:`, `_enableActivities:`, the mesh
+     wrapper's `viewDidLoad` and `SBUIIsSystemApertureEnabled`), matched by the return address. A
+     thread-local token from a
+     `-[SBSystemApertureStatusBarPillElementProvider init]` hook covers the pill independently of the
+     return address, because a 2532 there would assert. Twelve unattributed Jindo-idiom sites are
+     stage-2 candidates, added only with evidence.
+   - Every other direct caller gets the native 2532: Face ID glyph, recording indicators,
+     `UISDisplayContext` (apps), CoverSheet, home screen. Exception by design: the
+     `SBUIIsSystemApertureEnabled` site makes that function true for every caller in SpringBoard, as on
+     an island phone (RESEARCH.md §8.4, residual risk §8.7).
+   - A latch, decided once on the main thread at the controller's own subtype test (site `749360`),
+     commits to "island" or "stock" for the SpringBoard lifetime. It has a "deciding" state against
+     reentrancy and changes only by compare-and-swap, so a DynamicPeninsula load during the decision
+     wins. "Island" requires the notch check, so the island never runs with island-phone geometry.
+   - Not hooked: `SBEnableJindo`/`SBSEnableJindo`, `SBSIsSystemApertureAvailable`,
+     `SBUIIsSystemApertureEnabled` itself, MobileGestalt.
+3. **Geometry layer** (RESEARCH.md §7.5, §8.5): `MSHookMessageEx` on `SBUISystemApertureLayoutMetrics`
+   so that the island's *minimal* shape is the physical notch. Active only once the latch says
+   "island" and `UIScreen._exclusionArea` equals the notch rect:
+   - `-sensorRegionSize` → the notch size, 161.333 × 33.667 pt (native 125 × 36.667);
+   - `-minimumScreenEdgeInsets` → `.top = 0`, the other edges unchanged (11.333), so the island grows
+     out of the notch rather than floating 11.333 pt below it. The scalar `-_minimumScreenEdgeInset`
+     is not hooked, because it also feeds the other edges;
+   - `-interSensorRegionInWindowSpace` is not hooked in stage 1: its consumers are unknown, so a
+     replacement value would be a guess. The device test watches for artifacts.
 
-   Hooks use ElleKit's `MSHookFunction` and are installed in `%ctor`, because the gates cache with `dispatch_once`.
-3. **Geometry layer**: override `SBUISystemApertureLayoutMetrics` so that the island's *minimal*
-   shape is the physical notch:
-   - `-sensorRegionSize` → the notch size (161.333 × 33.667 pt, measured by the probe);
-   - `-minimumScreenEdgeInsets` / `-_minimumScreenEdgeInset` → a top inset of 0 so the island grows
-     out of the notch rather than floating 11.333 pt below it;
-   - `-interSensorRegionInWindowSpace` → kept inside the notch.
-
-   Compact, minimal and expanded layouts all derive from these metrics. That gives native
-   animations from the notch outwards.
+   **HYPOTHESIS**: compact, minimal and expanded layouts all derive from these metrics, which would
+   give native animations from the notch outwards. Not established: the unhooked
+   `-interSensorRegionInWindowSpace` and scalar `-_minimumScreenEdgeInset` feed other geometry. The
+   M1b device test checks it (RESEARCH.md §8.8).
 4. **Untouched on purpose**:
    - the exclusion area and the apps' status bar (the notch layout is already correct for the hardware);
    - MobileGestalt;
@@ -87,19 +112,22 @@ A single SpringBoard-only tweak package, `com.aimeeaidanu.dynamicnotch`, arrives
 
 | Risk | Mitigation |
 |---|---|
-| Creation gate is `SBFEffectiveArtworkSubtype`, which pulls in all 2556 consumers | Probe disassembly decides. If unavoidable, handle each consumer explicitly |
-| Island top corners and notch "ears" do not match | Anchor the island so its top edge sits at or above y = 0. Tune corner radius and curtain in M2 |
-| Face ID glyph, privacy dots or recording indicator are mispositioned or lost | These are explicit M1 acceptance checks. Fall back to stock behaviour for any consumer that misbehaves |
+| Creation gate is `SBFEffectiveArtworkSubtype`, which pulls in all 2556 consumers | Confirmed (RESEARCH.md §7.3). Handled by the call-site allowlist: each of the 35 consumers in SpringBoard and SpringBoardUIServices is classified (§7.7); direct callers in unscanned images keep 2532. `SBUIIsSystemApertureEnabled` becomes true process-wide (§8.4); Face ID and CoverSheet are acceptance checks |
+| Assertion in unscanned images, later runtime paths, or the 14 scanned sites that keep 2532 untraced while the aperture runs | Not found in the scanned creation path; the untraced sites are an owner decision at the M1a gate. Crash guard for fast loops, kill switch for slow ones (RESEARCH.md §8.7 risks 6 and 9) |
+| Status-bar pill provider asserts if its subtype test fails after the aperture window exists | Allowlisted site plus a thread-local token; latch never falls back after committing (RESEARCH.md §8.4) |
+| Island top corners and notch "ears" do not match | Anchor the island so its top edge sits at y = 0. Tune corner radius and curtain in M2 |
+| Face ID glyph or recording indicator are mispositioned or lost | Their consumers stay on 2532. Explicit M1b acceptance checks |
+| An expanded island covers the classic privacy dots (`SBRecordingIndicatorWindow`, level 1125, under the aperture scene at level 10000002) | **Expected** from the plan's geometry, not just possible. Blocking M1b acceptance item. The owner decides at the M1a gate whether it is a known M1b failure to fix from device evidence or a mitigation to try in M1b (RESEARCH.md §8.7 risk 8) |
 | Banner and CoverSheet positions | Acceptance checks. VisibleIsland's `SBBannerWindow` adjustment is a known reference point |
-| Conflict with DynamicPeninsula | The tweak refuses to load while it is present. The owner decides whether and when to disable it |
-| Respring loop | Crash counter, kill switch, Dopamine tweak-injection toggle, hard reboot (see DEVICE_TESTING.md) |
+| Conflict with DynamicPeninsula | The tweak never installs a hook while it is loaded. The load-order guard runs in `%ctor` before any hook (RESEARCH.md §6.9). A later load of DynamicPeninsula is a residual risk for the owner to decide at the M1a gate. The owner decides whether and when to exclude it (Choicy) |
+| Respring loop | Crash guard, kill switch, Dopamine tweak-injection toggle, hard reboot (see DEVICE_TESTING.md) |
 
 ## Repository layout
 
 ```
 mk/toolchain.mk   shared Theos configuration (target, CLT overrides, install safety rail)
 probe/            M0: read-only diagnostic dylib (no hooks)
-tweak/            M1+: the DynamicNotch tweak (not yet created)
+tweak/            M1b: the DynamicNotch tweak (not yet created; plan in RESEARCH.md §8)
 scripts/          verify-package.sh, disasm-words.sh
 docs/             this file, RESEARCH, TOOLCHAIN, DEVICE_TESTING, ROADMAP
 ```
@@ -114,9 +142,15 @@ only once, until `probe.done` is deleted (uninstalling does not delete it). It r
 | Module | What it records |
 |---|---|
 | `DNPEnvironment` | `hw.machine`/`hw.model`/build, `/var/jb`, read-only `MGCopyAnswer` values (ProductType, BuildVersion, ArtworkDeviceSubType, ArtworkTraits, …), and every non-system image loaded in SpringBoard, with island/notch tweaks flagged |
-| `DNPSymbols` | For each candidate gate function and gate-consuming method: presence, then up to 160 instructions read with `vm_read_overwrite`. It decodes calls (with stub resolution), ADRP-based CFString/C-string/symbol references, `cmp`/`mov` of artwork subtypes, and follows `dispatch_once` global blocks one level deep. It flags code that is not Apple's (`[FOREIGN]`, `[HOOKED?]`). Nothing is called |
+| `DNPSymbols` | For each candidate gate function and gate-consuming method: presence, then up to 512 instructions read with `vm_read_overwrite`. It decodes calls (with import, shared-cache and `objc_msgSend$` stub resolution), ADRP-based references, loads and stores with their current values, `cmp`/`mov` of artwork subtypes, and follows `dispatch_once` global blocks one level deep. It reads the cached SBS gate state (fingerprint-checked) and flags code that is not Apple's (`[FOREIGN]`, `[HOOKED?]`). Nothing is called |
 | `DNPRuntime` | Presence and type encodings of every selector M1 would hook (found without messaging the class), full dumps of the focus classes, and aperture-related class names per framework image |
 | `DNPLiveState` | Screen bounds/scale, `_displayCornerRadius`, `_peripheryInsets`, `_artworkSubtype`, `_exclusionArea.rect`; windows per scene; the aperture window's view tree (if any); aperture-related ivars on SpringBoard and its scenes, as declared type plus `set`/`nil` (the pointer is read, never dereferenced or logged). Only whitelisted public getters and type-verified private getters are messaged (see `DNPLiveState.h`) |
+| `DNPLoadOrder` (0.0.3) | Image counts at the constructor and at launch (taken only when no probe marker file exists), scene and aperture-window counts at launch, and the TweakInject load order compared with ElleKit's expected order (DynamicPeninsula guard evidence) |
+| `DNPScan` (0.0.3) | Bounded call-site scan of SpringBoard (then SpringBoardUIServices, after a complete SpringBoard scan and if the 160 ms scan stop has not passed) for calls to the known gate functions, artwork-subtype compares and classrefs, with exact attribution and surrounding words. Scans stop at 160 ms, attribution at 180 ms (cooperative, RESEARCH.md §6.7.1); capped sites are counted as `sitesDropped=`, unattributed ones as `sitesNotAttributed=` |
+
+Shared helpers: `DNPBudget` (monotonic run clock and the two stop thresholds), `DNPCode` (bounded
+code reads, image sections, and a memoized `dladdr`, `DNPDladdr`, freed at the end of the run) and
+`DNPDecodeRules.h` (pure instruction decoders, unit-tested by `scripts/test-decode-rules.sh`).
 
 Output goes to `/var/mobile/Library/Logs/DynamicNotch/probe-report.txt` (capped at 4 MiB of UTF-8,
 written atomically once at the end). os_log subsystem `com.aimeeaidanu.dynamicnotch.probe` gets public

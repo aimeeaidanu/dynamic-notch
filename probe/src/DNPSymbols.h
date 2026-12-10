@@ -8,6 +8,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-void DNPLogGateSymbols(void);
+/// Also logs the static gate-state reads (dispatch_once predicates and cached results, read only
+/// after the code around them matches a run-1 fingerprint). Returns the number of function dumps
+/// that hit the instruction cap.
+unsigned DNPLogGateSymbols(void);
 
 NS_ASSUME_NONNULL_END

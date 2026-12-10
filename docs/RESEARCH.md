@@ -933,7 +933,7 @@ caller.
 | --- | --- | --- | --- |
 | `SBEnableJindo` (SpringBoard) | One instruction, `b` (word `1598a677`) to shared-cache stub `0x201f76b10`, which resolves to `SBSEnableJindo`. `[reach] inSharedCache=1 bWindowInsideCache=1` | no | L3 |
 | `SBSEnableJindo` (SBS) | `x0 = "SpringBoard"`, `x1 = "Jindo"`, tail `b` to stub `0x1c5649b00` = `_os_feature_enabled_impl`. Words `b00000e0 911b5000 b0000101 9118e821 145abe07` | no | L3 |
-| `SBSIsSystemApertureAvailable` (SBS) | `dispatch_once`, then the cached byte. Block: `if (_os_feature_enabled_impl("SpringBoard","Jindo")) { sub = [MGCopyAnswer(ArtworkTraits)["ArtworkDeviceSubType"] intValue]; } byte = (sub == 2556 \|\| sub == 2796)` (MGCopyAnswer, CFDictionaryGetValue, `intValue` all resolved) | **yes** | L3 |
+| `SBSIsSystemApertureAvailable` (SBS) | `dispatch_once`, then the cached byte. Block: `if (_os_feature_enabled_impl("SpringBoard","Jindo")) { sub = [MGCopyAnswer(ArtworkTraits)["ArtworkDeviceSubType"] intValue]; byte = (sub == 2556 \|\| sub == 2796); }` (the `strb` at +0x94 is inside the flag test: `cbz w0` at +0x28 skips to +0x98; MGCopyAnswer, CFDictionaryGetValue, `intValue` all resolved) | **yes** | L3 |
 | `SBUIIsSystemApertureEnabled` (SBUI) | In SpringBoard: `sub = SBFEffectiveArtworkSubtype()` (bl at +0x50); if 2796 or 2556, tail-call `SBSEnableJindo` (+0x80), else return 0. Elsewhere: tail-call `SBSIsSystemApertureAvailable` (+0xa0) | **no** | L3 |
 | `SBFEffectiveArtworkSubtype` (SBF) | 17 instructions: `dispatch_once` (predicate `gAllocatedBytes+0x348`), return the cached value at `+0x340` as a 64-bit integer (`ldr x0`; every caller compares all of `x0`). The 37-instruction block stores `[MGCopyAnswer(ArtworkTraits)["ArtworkDeviceSubType"] intValue]` | **yes** | L3 |
 | Stub S (`0x201f76300`, SpringBoard) | Resolves to `SBFEffectiveArtworkSubtype` | n/a | L3 |
@@ -983,9 +983,12 @@ All L3: clean dumps, every callee named by the probe's stub and `objc_msgSend$` 
    `_configureBacklightEnvironmentSceneProviderIfNecessary` (+0x1ac), `_configureNoticeManagerIfNecessary`
    (+0x1b4) and `_configureLegacyStatusBarPillElementProviderIfNecessary` (+0x1bc). It also contains
    two `NSAssertionHandler` paths ("Can't create second system aperture window.", "Arbiter is
-   unexpectedly nil for System Aperture") that native code reaches only on internal errors.
-   `-createSuperHighLevelCurtainWithWindowScene:` has a third one of the same kind at +0x144 ("Can't
-   create second curtain window.").
+   unexpectedly nil for System Aperture"). **HYPOTHESIS**: native code reaches them only on internal
+   errors. The second fires when `[[window associatedWindowScene] traitsArbiter]` is nil after
+   `acquireParticipantWithRole:delegate:` (+0x144…+0x170); how the aperture scene's `traitsArbiter` is
+   created was not traced, so a subtype test on that path that stays on 2532 cannot be ruled out
+   (§8.7 risk 9). `-createSuperHighLevelCurtainWithWindowScene:` has a third one of the same kind at
+   +0x144 ("Can't create second curtain window.").
 5. `_configureLegacyStatusBarPillElementProviderIfNecessary`: `if (SBSEnableJindo())` (+0x14) →
    `objc_alloc_init(SBSystemApertureStatusBarPillElementProvider)` (+0x20/+0x24), `addObserver:`,
    `activateWithRegistrar:`.
@@ -1001,8 +1004,9 @@ All L3: clean dumps, every callee named by the probe's stub and `objc_msgSend$` 
 
 So the pill provider is reached exactly through the aperture-window flow (§6.3 hypothesis settled).
 Once the window creator's subtype test passes, the flag test passes natively and the pill `init` runs.
-Its own subtype test at +0x28 must then also pass, or SpringBoard asserts. This is the only crash path
-found along the creation path in the scanned images, and the enable layer covers it (§8.4). It shows
+Its own subtype test at +0x28 must then also pass, or SpringBoard asserts. This is the only **traced**
+crash path along the creation path in the scanned images (item 4's assertions are a hypothesis), and
+the enable layer covers it (§8.4). It shows
 the pattern to fear: a site that keeps 2532 while the aperture runs. Untraced sites of that kind
 (tier B and two excluded sites, §8.7 risk 9), unscanned images and later runtime paths (§8.7 risk 6)
 are residual risks.
@@ -1018,7 +1022,7 @@ All L3 (`SBUISystemApertureLayoutMetrics`, SpringBoardUIServices; constants prin
 | `-minimumScreenEdgeInsets` | all four edges = `[self _minimumScreenEdgeInset]` (`fmov d1/d2/d3, d0`) |
 | `-interSensorRegionInWindowSpace` | `{ x = large ? 232 : 213.333, y = [self _minimumScreenEdgeInset], w = 9, h = 36.667 }` |
 | `-_inertSize` | `b objc_msgSend$sensorRegionSize` (one instruction) |
-| `+sharedInstanceForEmbeddedDisplay` | `dispatch_once` singleton; the outer method is L3. Its 14-instruction `dispatch_once` block is a stack block that the probe does not dump, but the complete SBUI scan finds no direct call to a known gate in it |
+| `+sharedInstanceForEmbeddedDisplay` | `dispatch_once` singleton; the outer method is L3. Its `dispatch_once` block (at most 14 instructions: the gap before the next method) is a stack block that the probe does not dump, but the complete SBUI scan finds no direct call to a known gate in it |
 
 - `-[SBSystemApertureViewController minimumSensorRegionFrame]`: `_layoutMetrics.sensorRegionSize`,
   `SBRectWithSize`, `UIRectCenteredXInRectScale(view.bounds, displayScale)`, with y from
@@ -1101,7 +1105,7 @@ own stub.
 | Class | Sites | Reason |
 | --- | --- | --- |
 | **Allow, tier A** (10): attributed aperture code | SpringBoard `749360` (controller `init`+0x1d8), `7494cc` (window scene +0x20), `74956c` (curtain window scene +0x20), `749984` (aperture window +0x2c), `749d90` (curtain window +0x28), `4fe9ec` (pill `init`+0x28), `c5834` (`_completeStartupAfterMainSceneConnect:`+0x284c, idiom), `da298` (`_enableActivities:`+0x9c, idiom), `428fc0` (`SBSystemApertureMeshAnimatedWrapperViewController viewDidLoad`+0x4c, idiom); SBUI `6f18c` (`SBUIIsSystemApertureEnabled`+0x50, makes it true in SpringBoard) | Needed to create and run the aperture, its pill and Live Activities. Exception: what `c5834`'s branch does was not traced (9 words only); it is included as an island-phone parity **hypothesis**, because a generic startup step that runs on island phones should run here too. It is the first candidate for removal under the ROADMAP contingency |
-| **Stage 2, tier B** (12): unattributed Jindo-idiom functions; **not** in the stage-1 allowlist | SpringBoard `65dac`, `324bc0`, `3b4e80`, `457c0c`, `4ab1d8`, `5d0954`, `6c10d4` (inline idiom); `1afcc8` (small idiom helper), `25815c` (S then `SBEnableJindo`), `14dff0`, `47bfbc` (`_os_feature_enabled_impl` Jindo + S); SBUI `15db8` (same) | Purpose unknown (no symbol). The Jindo-flag precondition does not set them apart: the excluded recording-indicator sites use the same idiom. `1afcc8`, `14dff0` and SBUI `15db8` are boolean helpers whose callers were not enumerated, so their reach is unbounded. **Unverified**: only the 9 words around each site are known. Stage 1 does not allowlist them, so they keep 2532 **while the aperture runs**, a combination stock SpringBoard never reaches; an assertion on that path (the pill `init` pattern) cannot be ruled out. This is a stage-1 risk (§8.7 risk 9). Only `25815c`'s window shows its 2532 path, which branches back to the function's `retab` at site − 4. Promotion needs evidence (§8.8) |
+| **Stage 2, tier B** (12): unattributed Jindo-idiom functions; **not** in the stage-1 allowlist | SpringBoard `65dac`, `324bc0`, `3b4e80`, `457c0c`, `4ab1d8`, `5d0954`, `6c10d4` (inline idiom); `1afcc8` (small idiom helper), `25815c` (S then `SBEnableJindo`), `14dff0`, `47bfbc` (`_os_feature_enabled_impl` Jindo + S); SBUI `15db8` (same) | Purpose unknown (no symbol). The Jindo-flag precondition does not set them apart: the excluded recording-indicator sites use the same idiom. `1afcc8`, `14dff0` and SBUI `15db8` are boolean helpers whose callers were not enumerated, so their reach is unbounded. **Unverified**: only the 9 words around each site are known. Stage 1 does not allowlist them, so they keep 2532 **while the aperture runs**, a combination stock SpringBoard never reaches; an assertion on that path (the pill `init` pattern) cannot be ruled out. This is a stage-1 risk (§8.7 risk 9). Only `25815c`'s window shows its 2532 path, which branches back (`b.ne` at site + 0x10) to the function's epilogue at site − 0xc, ending in `retab` at site − 4. Promotion needs evidence (§8.8) |
 | **Exclude** (13): keep native 2532 | `16d2c` `isRoundCornerPhone` (device-class ranges, no flag), `2072f4` `isRoundCornerPad` (after another call, S compared with the iPad subtypes 2732 and 2388; no flag); `2b1570`, `2b1640`, `2b174c` `UISDisplayContext` (published to every app); `1d9664` `SBRecordingIndicatorManager initWithWindowScene:`, `4f1d78`, `4f1e14`, `4f1e60` `SBRecordingIndicatorViewController` (privacy dots; on an island phone they move into the inter-sensor gap, which is not display on a notch); SBUI `1f0dc` `SBUIProudLockIconView fileNameForCurrentDevice`, `63010` `SBUIProudLockContainerViewControllerConfigurationDefault` (Face ID glyph); `26793c` (fn `267928`), `3c0b14` (fn `3c0ae4`) | Privacy, Face ID UI, app-visible state, or subtype tests without the flag and of unknown purpose. The last two are stage-2 candidates (§8.8) |
 
 Direct callers of S in images the probe did not scan (SpringBoardHome `SBHScreenTypeForCurrentDevice`
@@ -1145,7 +1149,9 @@ for a `ready` flag, the pill token is consumed unconditionally, and the privacy-
 expected, blocking item (§8.7 risk 8). Revised after round 3: the own-path check uses `realpath`,
 the latch is decided on the main thread and includes the notch check, a `DynamicPen*` image seen by
 the add-image callback stops installation, and the untraced 2532 paths are a stage-1 risk (§8.7
-risk 9).
+risk 9). Revised after round 4: the latch is decided only at site `749360` (the controller's `init`),
+has a "deciding" state against reentrancy, and changes state only by compare-and-swap, so the
+add-image callback and the main thread cannot overwrite each other.
 
 ### 8.1 Package
 
@@ -1167,8 +1173,9 @@ step 7 writes (the launch record or the `tripped` marker).
    logic).
 2. Kill switch: `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` exists → stop.
 3. Crash guard, read-only check. The file `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` holds
-   either `tripped` or the wall-clock times (`time(NULL)`, decimal) of the last two launches in which
-   the hooks were installed, **in the order they were written** (step 7). Stop if the file exists but
+   either `tripped` or the wall-clock times (`time(NULL)`, decimal, one per line) of the last one or
+   two launches in which the hooks were installed (one after the first such launch, two after that),
+   **in the order they were written** (step 7). Stop if the file exists but
    is unreadable or malformed, or contains `tripped`. Nothing is written here, so a clean refusal in
    steps 4–6 never counts toward the guard. A missing file means no history. Deleting the file clears
    every refusal state (tripped, malformed, unreadable).
@@ -1209,17 +1216,19 @@ step 7 writes (the launch record or the `tripped` marker).
    `/var/mobile/Library/Logs/DynamicNotch/` (0755) if missing. A stored time `t` is recent when the
    signed difference `now − t` is at most 600 s, so a time in the future (clock set back) also counts
    as recent; a backwards clock step can therefore trip the guard early, which is the fail-safe
-   direction. If both stored times are recent, this would be the third hooked launch within 10 minutes:
+   direction. If two times are stored and both are recent, this would be the third hooked launch within 10 minutes:
    atomically write `tripped` and stop. A tripped guard stays tripped until the owner deletes the file.
-   Otherwise atomically write the **later-written** stored time followed by `now` (write order, never
-   the numerically larger value), with data protection class D (`NSFileProtectionNone`) so that the
+   Otherwise atomically write the **later-written** stored time, if any, followed by `now` (write order,
+   never the numerically larger value), with data protection class D (`NSFileProtectionNone`) so that the
    file stays readable when SpringBoard starts before the first unlock. If any write fails, stop.
-8. Register a `_dyld_register_func_for_add_image` callback that forces the latch to "no" if a
-   `DynamicPen*` image loads before the latch is decided (after that, log only). dyld also calls it
+8. Register a `_dyld_register_func_for_add_image` callback. On a `DynamicPen*` image it sets the atomic
+   `peninsulaSeen` flag and then moves the latch from "undecided" or "deciding" to "no" by
+   compare-and-swap (§8.4); if the latch is already "yes" it only logs. The callback can run on any
+   thread that calls `dlopen`. dyld also calls it
    once for every image already loaded; those were checked in step 4. Registering it before any hook
    leaves no window in which an image load goes unchecked.
-9. Install the hooks, unless step 8's callback has already seen a `DynamicPen*` image (one loaded
-   between step 4 and step 8 by another thread); then stop with nothing installed. First the
+9. Install the hooks, unless `peninsulaSeen` is already set (a `DynamicPen*` image loaded between
+   step 4 and step 8 by another thread); then stop with nothing installed. First the
    Objective-C hooks (§8.4 pill token, §8.5 geometry), then `MSHookFunction(S, …)` last. Read S's
    first 16 bytes back: they must not equal the §8.3 words (at least one word differs; a one-instruction
    patch changes only the first). Save them for the latch, then publish them with an atomic release
@@ -1296,7 +1305,8 @@ addition needs no new device run:
   saved native 2532 or 2556. Passing `NULL` for the original pointer (the Substrate API allows it)
   avoids building an unused trampoline, which would have to relocate the `adrp` at S+0xc; whether
   ElleKit then skips the trampoline is confirmed during implementation. Never calling the original
-  also makes reentrancy impossible.
+  rules out reentrancy through S itself; reentrancy through the latch decision, which runs Objective-C
+  code, is handled by the latch's "deciding" state (below).
 - Decision per call:
   1. `ra = ptrauth_strip(__builtin_return_address(0), ptrauth_key_return_address)`.
   2. Read and clear the calling thread's pill token (below) **unconditionally**, before the `ra`
@@ -1304,20 +1314,31 @@ addition needs no new device run:
      `is_stage1(ra) || consume_pill_token()` would leave the token set at the pill's own call (which
      matches `4fe9ec` + 4) and hand it to a later, unallowlisted S call on that thread.
   3. If `matched || had_token` (the 10 tier-A rows of §8.3, or the token), consult the latch: on
-     "yes" return **2556**, on "no" return 2532. When `had_token` is set, log whether `ra` was
+     "yes" return **2556**; on "no", "undecided" or "deciding" return 2532, except that the decision
+     itself is made at site `749360` (below). When `had_token` is set, log whether `ra` was
      `4fe9ec` + 4 (the cross-check below).
   4. Every other caller gets 2532.
-- **Latch.** Decided once, **on the main thread only** (`pthread_main_np()`), at the first allowlisted
-  call (or token use) there after `ready` is set (§8.2 step 9). Until it is decided, allowlisted calls
-  on other threads get 2532 without deciding. That is stock behavior, because the aperture does not
-  exist yet: its controller and creators are tier-A sites reached on the main thread in the traced flow
-  (§7.4). With a single deciding thread, no caller ever waits for or races another's decision; the
-  decided value is published with a release store and read with an acquire load. "Yes" requires all
-  of: the kill switch is still absent; no `DynamicPen*` image has loaded since `%ctor`; S's entry
-  words still equal the words read back in §8.2 step 9; the notch check passes (§8.5); and
-  `SBSEnableJindo()` returns true (a side-effect-free flag read, L3 chain §7.3, fingerprinted in §8.3).
-  Otherwise "no" for this SpringBoard lifetime: every site gets 2532, which is stock behavior. After
-  "yes" no site falls back, because a later 2532 at the pill site would itself assert (§7.4).
+- **Latch.** One atomic with four states: undecided, deciding, yes, no (sequentially consistent loads
+  and compare-and-swaps; a plain store is never used).
+  - **Trigger.** It is decided only at site `749360` (`-[SBSystemApertureController
+    initWithWindowScene:]` +0x1d8), on the main thread (`pthread_main_np()`), after `ready` is set
+    (§8.2 step 9). In the traced flow this is the first aperture site: the controller is created at
+    `_configureForConnectingWindowScene:…` +0x244…+0x260, before the creators, the pill and
+    `_completeStartupAfterMainSceneConnect:` (§7.4), and the main window scene is connecting, so
+    `UIScreen` is expected to be set up (hypothesis, §8.5). Every allowlisted call before that (on any thread, including `6f18c` and
+    `da298`) gets 2532 without deciding and is logged once per site with its offset and thread; this is
+    the stock answer, since no aperture exists yet (residual risk §8.7 risk 5). If `749360` is reached
+    off the main thread, it gets 2532, nothing is decided, and that is logged.
+  - **Decision.** Compare-and-swap undecided → deciding; if that fails, answer from the current state
+    (a reentrant call during the decision sees "deciding" and gets 2532, logged once). Then evaluate,
+    in order: the kill switch is still absent; S's entry words still equal the words read back in §8.2
+    step 9; the notch check passes (§8.5); `SBSEnableJindo()` returns true (a side-effect-free flag
+    read, L3 chain §7.3, fingerprinted in §8.3); and, last, `peninsulaSeen` is clear. Finally
+    compare-and-swap deciding → yes (all passed) or deciding → no. If that swap fails, the add-image
+    callback has already stored "no" (§8.2 step 8), and "no" stands. So a `DynamicPen*` load during the
+    decision always wins, and neither side can overwrite the other.
+  - "No" holds for this SpringBoard lifetime: every site gets 2532, which is stock behavior. After
+    "yes" no site falls back, because a later 2532 at the pill site would itself assert (§7.4).
 - **Pill token (defense in depth, C5-2).** `MSHookMessageEx` on
   `-[SBSystemApertureStatusBarPillElementProvider init]` sets a thread-local one-shot token, calls the
   original, and clears the token when it returns. The first S call on that thread consumes it. Run 2
@@ -1358,7 +1379,8 @@ replacement calls the original first and returns it unchanged unless the latch s
 notch check is a condition of "yes", the island never runs with island-phone geometry: if the notch
 cannot be confirmed, the whole tweak stays stock.
 
-- **Notch check**, evaluated once on the main thread while the latch is decided (§8.4):
+- **Notch check**, evaluated once on the main thread while the latch is decided at site `749360`
+  (§8.4):
   `UIScreen.mainScreen` must respond to `_exclusionArea`, the result must be a
   `UISDisplaySingleRectShape` (`isKindOfClass:`) that responds to `rect`, and the rect must equal
   `N = {{343/3, 0}, {484/3, 101/3}}` (114.333, 0, 161.333, 33.667) within 0.01 pt. These are the
@@ -1405,7 +1427,11 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
    island's elements come from SpringBoard, so this is expected to be harmless, but it is unverified.
 5. `SBUIIsSystemApertureEnabled()` becomes true for every caller in SpringBoard (§8.4), including seven
    unattributed callers and callers in unscanned images. "Keeps 2532" holds only for direct callers
-   of S.
+   of S. Before the latch is decided (from `ready` at the end of `%ctor` to site `749360`, up to about
+   2 s in run 2's timing), the allowlisted sites, `6f18c` included, answer 2532, and after "yes" they
+   answer 2556. Neither stock SpringBoard nor an island phone flips this answer within one process; a
+   caller that caches the early NO would disagree with the running aperture. Each such pre-latch call
+   is logged once per site (§8.4), so the device test shows whether it happens.
 6. Unscanned images and later runtime paths. The scan covered SpringBoard and SBUI, and the trace
    covered the creation path. Code in other images still gets 2532 from S (and NO from
    `SBSIsSystemApertureAvailable`) while the aperture runs, and later events (a Live Activity starting,
@@ -1442,6 +1468,12 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
    **Promotion rule** (stage 2, any site): trace the function's identity and callers and its **2556**
    branch (what enabling the site does) before adding it; for a helper, also its callers. A crash traced
    to a site's 2532 path is evidence for promoting it, after that trace.
+10. **Step 6 runs before the crash guard counts a launch.** `%ctor` calls S once (§8.2 step 6), which
+    may run its once-block (`MGCopyAnswer`, `-intValue`) inside the dyld initializer. Neither probe run
+    called a gate, so this is unobserved. A crash or hang there happens before step 7, so the crash
+    guard never counts it; recovery is a reboot, which leaves Dopamine's injection off until the
+    owner re-jailbreaks and removes the package. Low likelihood: the block is a plain MobileGestalt
+    read. Checked on the first hooked launch (§8.8).
 
 ### 8.8 Device test items (supervised, after the M1b gate)
 
@@ -1452,7 +1484,9 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
 - Face ID unlock, the lock glyph on the lock screen and CoverSheet, and the home-screen and
   lock-screen layouts, with `SBUIIsSystemApertureEnabled` true (§8.4, risk 5).
 - Whether the unhooked `interSensorRegionInWindowSpace` produces a visible artifact (§8.5).
-- Visual corner radius of the idle and compact island against the notch (M2 polish).
+- Visual corner radius of the idle and compact island against the notch (M2 polish), and whether the
+  compact and expanded island's vertical position follows the hooked metrics (ARCHITECTURE.md
+  hypothesis).
 - Stage 2, each only with evidence (for example a missing island behavior, or a crash traced to a
   site's 2532 path) and after the §8.7 promotion rule (identity, callers, 2556 branch): the 12 tier-B
   sites, `26793c`, `3c0b14`, callers in unscanned images, and a hook on
@@ -1463,6 +1497,9 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
   trampoline is never executed, but confirm the patch installs and S's entry words change (§8.2 step 9).
 - The crash guard and the kill switch, each exercised once, including recovery from a tripped guard
   and a guard file that survives a respring before the first unlock.
+- First hooked launch: the step-6 log line appears (§8.7 risk 10), the latch is decided at `749360`
+  with the notch check passing (§8.5), and the pre-latch log lists every allowlisted call made before
+  it (§8.7 risk 5).
 
 ## 9. Sources
 

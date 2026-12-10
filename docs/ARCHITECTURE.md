@@ -75,9 +75,10 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
      `UISDisplayContext` (apps), CoverSheet, home screen. Exception by design: the
      `SBUIIsSystemApertureEnabled` site makes that function true for every caller in SpringBoard, as on
      an island phone (RESEARCH.md §8.4, residual risk §8.7).
-   - A latch, decided once on the main thread at the first allowlisted call, commits to "island" or
-     "stock" for the SpringBoard lifetime. "Island" requires the notch check, so the island never runs
-     with island-phone geometry.
+   - A latch, decided once on the main thread at the controller's own subtype test (site `749360`),
+     commits to "island" or "stock" for the SpringBoard lifetime. It has a "deciding" state against
+     reentrancy and changes only by compare-and-swap, so a DynamicPeninsula load during the decision
+     wins. "Island" requires the notch check, so the island never runs with island-phone geometry.
    - Not hooked: `SBEnableJindo`/`SBSEnableJindo`, `SBSIsSystemApertureAvailable`,
      `SBUIIsSystemApertureEnabled` itself, MobileGestalt.
 3. **Geometry layer** (RESEARCH.md §7.5, §8.5): `MSHookMessageEx` on `SBUISystemApertureLayoutMetrics`
@@ -90,8 +91,10 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
    - `-interSensorRegionInWindowSpace` is not hooked in stage 1: its consumers are unknown, so a
      replacement value would be a guess. The device test watches for artifacts.
 
-   Compact, minimal and expanded layouts all derive from these metrics. That gives native
-   animations from the notch outwards.
+   **HYPOTHESIS**: compact, minimal and expanded layouts all derive from these metrics, which would
+   give native animations from the notch outwards. Not established: the unhooked
+   `-interSensorRegionInWindowSpace` and scalar `-_minimumScreenEdgeInset` feed other geometry. The
+   M1b device test checks it (RESEARCH.md §8.8).
 4. **Untouched on purpose**:
    - the exclusion area and the apps' status bar (the notch layout is already correct for the hardware);
    - MobileGestalt;

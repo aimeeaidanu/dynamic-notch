@@ -22,6 +22,18 @@ static BOOL DNTIsInstalledImage(void) {
     return strcmp(own, installed) == 0;
 }
 
+// DNTDirectoryReader over readdir(). readdir() returns NULL both at the end and on error; only
+// errno, cleared before the call, tells them apart.
+static const char *DNTReadDirectoryEntry(void *context, int *error) {
+    errno = 0;
+    struct dirent *entry = readdir((DIR *)context);
+    if (!entry) {
+        *error = errno;
+        return NULL;
+    }
+    return entry->d_name;
+}
+
 BOOL DNTLoadOrderAllows(void) {
     DNTLoadedScan scan = { 0, 0, 0 };
     uint32_t count = _dyld_image_count();
@@ -54,29 +66,23 @@ BOOL DNTLoadOrderAllows(void) {
         DNTLogError("load: refusing, TweakInject directory unreadable (errno %{public}d)", errno);
         return NO;
     }
-    int entries = 0, after = 0, peninsulaFiles = 0;
-    BOOL bounded = YES;
-    struct dirent *entry;
-    while ((entry = readdir(directory))) {
-        if (++entries > DNTMaxDirectoryEntries) {
-            bounded = NO;
-            break;
-        }
-        if (DNTDirectoryEntrySortsAfter(entry->d_name)) after++;
-        if (DNTIsPeninsulaName(entry->d_name)) peninsulaFiles++;
-    }
+    DNTDirectoryScan files = DNTScanDirectory(DNTReadDirectoryEntry, directory, DNTMaxDirectoryEntries);
     closedir(directory);
-    if (!bounded) {
+    if (files.status == DNTDirectoryScanReadError) {
+        DNTLogError("load: refusing, TweakInject directory read failed (errno %{public}d)", files.error);
+        return NO;
+    }
+    if (files.status != DNTDirectoryScanComplete) {
         DNTLogError("load: refusing, more than %{public}d TweakInject entries", DNTMaxDirectoryEntries);
         return NO;
     }
-    if (after != 0) {
-        DNTLogError("load: refusing, %{public}d TweakInject dylib(s) on disk sort after ours", after);
+    if (files.after != 0) {
+        DNTLogError("load: refusing, %{public}d TweakInject dylib(s) on disk sort after ours", files.after);
         return NO;
     }
     // Rule 6: DynamicPen* files that are installed but not loaded (excluded from SpringBoard) are
     // allowed. The add-image callback (step 8) still refuses one that loads later.
     DNTLog("load: ok (%{public}d TweakInject images before ours, %{public}d DynamicPen* files on disk, not loaded)",
-           scan.before, peninsulaFiles);
+           scan.before, files.peninsulaFiles);
     return YES;
 }

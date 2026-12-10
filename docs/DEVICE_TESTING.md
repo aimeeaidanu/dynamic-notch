@@ -392,8 +392,8 @@ latch is decided. Changing them takes effect at the next respring.
 
 - [ ] Approval for this session, recorded in the PR or chat, for each action you will take.
 - [ ] Everything in §1 except the run-1 and probe-folder items: device and jailbreak, Filza and Sileo,
-      Dopamine version recorded, Sileo **Installed** screenshots, battery, hard reboot known, Tweak
-      Injection toggle known, recent backup.
+      Dopamine version recorded (2.0 or later, §11.8 note), Sileo **Installed** screenshots, battery,
+      hard reboot known, Tweak Injection toggle known, recent backup.
 - [ ] The probe is not installed (Sileo).
 - [ ] **DynamicPeninsula is excluded from SpringBoard in Choicy**, exactly as in §7.1 steps 2 and 4:
       screenshot Choicy's SpringBoard page first, then stop only `DynamicPeninsula.dylib` and
@@ -476,6 +476,11 @@ every later launch stays stock until the file is deleted. So:
 Stages run in order. A stage's failure stops the test (§11.7) before the next one starts. Record each
 result (pass/fail, screenshots or screen recordings) in the PR or chat.
 
+**Standing rule, every stage.** If the island ever covers or hides the camera or microphone dot, the
+recording indicator, the time or the battery, even briefly and even before stage 3 (a call in stage 2
+lights the microphone dot): **stop immediately**. Create the kill switch, respring, and report (§11.7).
+Do not finish the stage first.
+
 **Stage 1. Startup stability**
 
 - [ ] SpringBoard launches once per respring: no crash, freeze, respring loop or safe mode.
@@ -494,10 +499,10 @@ result (pass/fail, screenshots or screen recordings) in the PR or chat.
 - [ ] Incoming and outgoing call (or FaceTime): compact and expanded, answer and hang up work.
 - [ ] Tap and swipe on the island open or dismiss it as on an iPhone 14 Pro.
 - [ ] Island transitions while rotating into landscape apps and back.
-- [ ] Multi-minute soak (at least 10 minutes of normal use): the island never resizes back to stock
-      or disappears (RESEARCH.md §8.7 risk 9).
 
-**Stage 3. Privacy indicators (blocking)**
+Keep stage 2 short: exercise each activity once. The long soak comes after the privacy checks.
+
+**Stage 3. Privacy indicators and status bar (blocking), then the soak**
 
 - [ ] Camera indicator (green dot): visible and correct in idle, compact, minimal and expanded states
       (open Camera, then start a timer and switch apps).
@@ -505,7 +510,12 @@ result (pass/fail, screenshots or screen recordings) in the PR or chat.
 - [ ] Screen recording indicator behaves as stock.
 - [ ] Status-bar time and battery stay fully legible in every state.
 
-If any indicator is hidden, wrong or unreadable: **stop here** (§11.7). Do not continue to stage 4.
+If any indicator is hidden, wrong or unreadable: **stop immediately** (kill switch, respring, §11.7).
+Do not start the soak or stage 4.
+
+- [ ] Soak, only after every item above has passed: at least 10 minutes of normal use with a timer or
+      Now Playing running. The island never resizes back to stock or disappears (RESEARCH.md §8.7
+      risk 9). Keep watching the indicators, time and battery; the standing rule applies.
 
 **Stage 4. Face ID**
 
@@ -553,7 +563,8 @@ Stop the test and turn the tweak off (kill switch, respring) if any of these hap
 Console.app output, `tweak.launches` and any crash log:
 
 - a crash, freeze, respring loop or guard trip you did not cause on purpose;
-- a hidden or wrong camera/microphone indicator, or an illegible time or battery (stage 3);
+- a hidden or wrong camera/microphone indicator, or an illegible time or battery, at any stage
+  (the standing rule in §11.6: stop immediately, without finishing the stage);
 - Face ID, the lock glyph, emergency calls or calls misbehave;
 - a duplicate pill, a misplaced island, or a visual problem in another app;
 - any `refusing`, `unexpected` or `another caller` line you cannot explain.
@@ -572,7 +583,21 @@ Stop at the first step that works.
 | 3 | You cannot reach Filza | Remove the arm file or create the kill switch from NewTerm or Filza as soon as you can; otherwise continue below. |
 | 4 | Still crashing | Dopamine app → disable **Tweak Injection** → userspace reboot → remove the package → re-enable Tweak Injection → userspace reboot (§6 step 3). |
 | 5 | Safe-mode respring loop | §6 step 4. |
-| 6 | Device unusable or frozen | Hard reboot (§6 step 5). The phone boots stock, not jailbroken. **Before** tapping Jailbreak, open Dopamine → Settings and turn **Tweak Injection** off, so the armed tweak cannot load again. Jailbreak, create the kill switch (step 1), remove the package and the arm file (§11.9), then turn Tweak Injection back on and userspace reboot. If Dopamine does not offer the toggle before jailbreaking, jailbreak and go straight to step 4; the crash guard still trips on the third armed launch within ten minutes. |
+| 6 | Device unusable or frozen | Hard reboot (§6 step 5). The phone boots stock, not jailbroken. **Before** tapping Jailbreak, open Dopamine → Settings and turn **Tweak Injection** off. Then tap Jailbreak: no tweak loads, so the armed tweak cannot either. Create the kill switch (step 1), remove the package and the arm file (§11.9), then Dopamine → Settings → Tweak Injection on → **Reboot Now** (userspace reboot). Only if the switch is missing (not expected on Dopamine 2.0 or later; note below): jailbreak and go straight to step 4. The crash guard still trips on the third armed launch within ten minutes. |
+
+Step 6 was checked against Dopamine's public source, not on the phone. The owner's exact Dopamine
+version is not recorded (§1 asks for it). The run-2 report shows Dopamine's ChOma library loaded from
+`/var/jb/basebin`, and only Dopamine 2.0 and later ship it (the 1.x branch has none). In releases 2.0,
+2.4.9 and 3.0.13, and on the 2.x and 3.x branch heads:
+
+- Settings shows the **Tweak Injection** switch while the phone is not jailbroken. Off then only saves
+  the preference `tweakInjectionEnabled`.
+- Jailbreak reads that preference. When it is off, Jailbreak writes `/var/jb/basebin/.safe_mode`.
+- While that file exists, Dopamine's system hook loads no tweaks (`should_enable_tweaks()` returns
+  false).
+- Turning the switch back on while jailbroken deletes the file and offers a userspace reboot.
+
+If Settings shows a version below 2.0, stop and tell the agent before installing.
 
 ### 11.9 Rollback (owner)
 

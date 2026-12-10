@@ -83,7 +83,8 @@ package digests and final head SHA. The owner decisions from the M1a gate are re
 The owner procedure is [DEVICE_TESTING.md §11](DEVICE_TESTING.md): preconditions (DynamicPeninsula
 excluded with Choicy, empty guard state), package check, install, arming, expected log lines, the
 crash-guard spacing rule, the staged checklist (startup stability → native activity behavior →
-privacy indicators → Face ID → system integration → safety controls), stop conditions, recovery
+privacy indicators and status bar, then the ten-minute soak → Face ID → system integration → safety
+controls; an obscured indicator at any point stops the test immediately), stop conditions, recovery
 ladder and rollback. Nothing happens on the phone without the owner's approval for that action.
 
 ## 6. Private diagnostics (gitignored; never commit, quote or name third-party tweaks from them)

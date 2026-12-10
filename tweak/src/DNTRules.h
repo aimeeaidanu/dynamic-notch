@@ -303,3 +303,46 @@ static inline void DNTScanLoadedImage(DNTLoadedScan *scan, const char *path) {
 static inline int DNTDirectoryEntrySortsAfter(const char *name) {
     return DNTHasDylibSuffix(name) && strcmp(name, DNTOwnImageName) > 0;
 }
+
+typedef enum {
+    DNTDirectoryScanComplete = 0,   // end of directory reached: counts are valid
+    DNTDirectoryScanTooManyEntries, // bound hit: refuse
+    DNTDirectoryScanReadError,      // a read failed: refuse (never treated as the end)
+} DNTDirectoryScanStatus;
+
+typedef struct {
+    DNTDirectoryScanStatus status;
+    int error;           // the failing read's errno, for DNTDirectoryScanReadError
+    int after;           // .dylib entries sorting after ours
+    int peninsulaFiles;  // DynamicPen* entries
+} DNTDirectoryScan;
+
+// Reads one entry: returns its name, or NULL with *error = 0 at the end of the directory and
+// *error = errno on failure. readdir() returns NULL for both, so the caller's reader clears errno
+// before each readdir() and reports it after a NULL. The name only has to stay valid until the
+// next call.
+typedef const char *(*DNTDirectoryReader)(void *context, int *error);
+
+// Rule 5 scan. Fails closed: a read error or more than maxEntries entries refuses, whatever was
+// counted before it.
+static inline DNTDirectoryScan DNTScanDirectory(DNTDirectoryReader next, void *context, int maxEntries) {
+    DNTDirectoryScan scan = { DNTDirectoryScanComplete, 0, 0, 0 };
+    int entries = 0;
+    for (;;) {
+        int error = 0;
+        const char *name = next(context, &error);
+        if (!name) {
+            if (error != 0) {
+                scan.status = DNTDirectoryScanReadError;
+                scan.error = error;
+            }
+            return scan;
+        }
+        if (++entries > maxEntries) {
+            scan.status = DNTDirectoryScanTooManyEntries;
+            return scan;
+        }
+        if (DNTDirectoryEntrySortsAfter(name)) scan.after++;
+        if (DNTIsPeninsulaName(name)) scan.peninsulaFiles++;
+    }
+}

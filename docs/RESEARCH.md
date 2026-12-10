@@ -1224,7 +1224,10 @@ inside that call would never have been counted.
       case) also refuses;
    5. refuse if any `.dylib` in `/var/jb/usr/lib/TweakInject` sorts after `zDynamicNotch.dylib`, so
       that no injected tweak can install a hook on S after ours. Bounded `readdir` (at most 512
-      entries; refuse when the bound is hit or the directory cannot be read). This is deliberately
+      entries; refuse when the bound is hit, the directory cannot be opened, or a `readdir` call
+      fails). `readdir` returns NULL both at the end and on error, so `errno` is cleared before each
+      call and a NULL with nonzero `errno` refuses (`load: refusing, TweakInject directory read
+      failed`) instead of being taken as the end of a possibly truncated listing. This is deliberately
       conservative: it also refuses for a tweak whose filter excludes SpringBoard. In run 2 none of the
       30 loaded TweakInject images other than the probe sorts after `zDynamicNotch.dylib` (checked
       against the private report); the full on-disk list was not recorded;
@@ -1507,8 +1510,9 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
    for controlled testing only, not acceptable product behavior. No speculative privacy-class hook
    ships. Before normal use or M1b acceptance, the camera and microphone indicators must be visible
    and correct in every presentation state, and the time and battery legible. If the first supervised
-   test shows hidden indicators, the experiment stops, the tweak is disabled, and a correction is
-   designed and reviewed separately (DEVICE_TESTING.md §11.6 stage 3, §11.7).
+   test shows hidden indicators, the experiment stops immediately, the tweak is disabled, and a
+   correction is designed and reviewed separately. The indicator checks run before the soak
+   (DEVICE_TESTING.md §11.6 standing rule and stage 3, §11.7).
 9. **Untraced 2532 paths in stage 1 (owner decision).** Stage 1 leaves 14 scanned subtype sites on
    2532 whose behavior was not traced: the 12 tier-B sites and the excluded `26793c` and `3c0b14`
    (§7.7). They keep 2532 **while the aperture runs**, which stock SpringBoard never does. The inline

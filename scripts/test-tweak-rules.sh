@@ -1,7 +1,8 @@
 #!/bin/sh
 # Host check of the tweak's pure decision rules (tweak/src/DNTRules.h) and its stage-1 fingerprint
 # table (tweak/src/DNTFingerprints.h): arming, crash guard, latch, pill token, call-site answers,
-# notch tolerance, load-order names, and the run-2 stub evidence the call-site table depends on.
+# notch tolerance, load-order names, the TweakInject directory scan, and the run-2 stub evidence the
+# call-site table depends on.
 # The exact headers the tweak compiles are built with the CLT clang and run on the Mac. Nothing is
 # installed and no device is touched. Usage: scripts/test-tweak-rules.sh
 set -eu
@@ -225,6 +226,57 @@ static void test_load_order(void) {
           "not after: own, plists, earlier names, dot entries");
 }
 
+// Scripted directory reader: yields names[0..count), then fails with failErrno at index failAt
+// (or reports the end when failAt < 0). Also counts calls so a scan that keeps reading is caught.
+typedef struct { const char *const *names; int count, failAt, failErrno, calls; } FakeDirectory;
+
+static const char *fake_read(void *context, int *error) {
+    FakeDirectory *d = context;
+    int i = d->calls++;
+    if (i == d->failAt) { *error = d->failErrno; return NULL; }
+    if (i < d->count) return d->names[i];
+    *error = 0;
+    return NULL;
+}
+
+static DNTDirectoryScan fake_scan(const char *const *names, int count, int failAt, int failErrno, int max, int *calls) {
+    FakeDirectory d = { names, count, failAt, failErrno, 0 };
+    DNTDirectoryScan scan = DNTScanDirectory(fake_read, &d, max);
+    if (calls) *calls = d.calls;
+    return scan;
+}
+
+static void test_directory_scan(void) {
+    static const char *const normal[] = { ".", "..", "Choicy.dylib", "Choicy.plist", "DynamicPeninsula.dylib",
+                                          "DynamicPeninsula.plist", "zDynamicNotch.dylib", "zDynamicNotch.plist" };
+    static const char *const late[] = { ".", "..", "zDynamicNotch.dylib", "zz.dylib" };
+    DNTDirectoryScan s;
+    int calls = 0;
+
+    s = fake_scan(normal, 8, -1, 0, 512, &calls);
+    CHECK(s.status == DNTDirectoryScanComplete && s.after == 0 && s.peninsulaFiles == 2 && calls == 9,
+          "normal directory: complete, nothing after, 2 DynamicPen* files, stops at the end");
+    s = fake_scan(normal, 0, -1, 0, 512, NULL);
+    CHECK(s.status == DNTDirectoryScanComplete && s.after == 0 && s.peninsulaFiles == 0, "empty read: complete");
+    s = fake_scan(late, 4, -1, 0, 512, NULL);
+    CHECK(s.status == DNTDirectoryScanComplete && s.after == 1, "zz.dylib on disk counted after");
+
+    s = fake_scan(normal, 8, 0, EIO, 512, &calls);
+    CHECK(s.status == DNTDirectoryScanReadError && s.error == EIO && calls == 1, "error on first read: refuse, not end");
+    s = fake_scan(normal, 8, 3, EIO, 512, &calls);
+    CHECK(s.status == DNTDirectoryScanReadError && s.error == EIO && calls == 4, "error mid-directory: refuse, stop reading");
+    s = fake_scan(late, 4, 3, EBADF, 512, NULL);
+    CHECK(s.status == DNTDirectoryScanReadError && s.error == EBADF,
+          "error before a late entry would be seen: refuse (the truncated listing is never trusted)");
+    s = fake_scan(normal, 8, 8, ENOENT, 512, NULL);
+    CHECK(s.status == DNTDirectoryScanReadError && s.error == ENOENT, "error in place of the end: refuse");
+
+    s = fake_scan(normal, 8, -1, 0, 8, NULL);
+    CHECK(s.status == DNTDirectoryScanComplete, "exactly the bound: complete");
+    s = fake_scan(normal, 8, -1, 0, 7, &calls);
+    CHECK(s.status == DNTDirectoryScanTooManyEntries && calls == 8, "one over the bound: refuse, stop reading");
+}
+
 typedef struct { uintptr_t pc; uint32_t words[4]; } Stub;
 
 static uintptr_t direct(const Stub *s) {
@@ -294,6 +346,7 @@ int main(void) {
     test_answers();
     test_notch();
     test_load_order();
+    test_directory_scan();
     test_stubs();
     printf("%d ok, %d bad\n", ok, bad);
     return bad != 0;

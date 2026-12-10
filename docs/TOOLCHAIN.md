@@ -93,7 +93,7 @@ scripts/test-decode-rules.sh                                           # must pr
 scripts/verify-tweak-package.sh tweak/packages/com.aimeeaidanu.dynamicnotch_0.1.0_iphoneos-arm64.deb
 ```
 
-The tweak compiles ten ObjC files with the same flags as the probe, plus `-I../probe/src` for the
+The tweak compiles eight ObjC files (`tweak/src/*.m`) with the same flags as the probe, plus `-I../probe/src` for the
 shared stub decoder (`DNPDecodeRules.h`). It links `CydiaSubstrate` through `@rpath` (ElleKit
 provides it on the device). The only linker output is the same `-multiply_defined` warning.
 

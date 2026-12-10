@@ -40,9 +40,9 @@ paths_rootless() {
 check "payload listing non-empty and every path under /var/jb" paths_rootless
 check "no maintainer scripts (preinst/postinst/prerm/postrm/extrainst_/triggers)" \
     "! grep -qE ' (preinst|postinst|prerm|postrm|extrainst_|triggers|config)( |\$)' '$work/info'"
-(cd "$work/root" && find . -type f | sort) > "$work/files"
+(cd "$work/root" && find . ! -type d | sort) > "$work/files"
 printf './%s/zDynamicNotch.dylib\n./%s/zDynamicNotch.plist\n' "$dir" "$dir" > "$work/expected-files"
-check "payload files are exactly zDynamicNotch.dylib and zDynamicNotch.plist in $dir" \
+check "payload entries (files, symlinks, anything but directories) are exactly zDynamicNotch.dylib and zDynamicNotch.plist in $dir" \
     "cmp -s '$work/files' '$work/expected-files'"
 
 bin="$work/root/$dir/zDynamicNotch.dylib"

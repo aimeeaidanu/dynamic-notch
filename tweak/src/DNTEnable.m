@@ -181,7 +181,8 @@ void DNTRegisterImageCallback(void) {
 #pragma mark - Installation (%ctor step 9)
 
 static BOOL DNTInstallPillHook(const DNTTargets *targets) {
-    IMP verified = method_getImplementation(targets->pillInit);
+    // Set before hooking: the replacement can run as soon as MSHookMessageEx returns.
+    IMP verified = targets->pillInitIMP;
     sPillInit = (DNTInitIMP)verified;
     IMP reported = NULL;
     MSHookMessageEx(targets->pillClass, method_getName(targets->pillInit), (IMP)DNTPillInitReplacement, &reported);
@@ -201,10 +202,10 @@ void DNTInstallHooks(const DNTTargets *targets) {
     sSubtypeAddress = targets->subtypeAddress;
     sEnableJindo = (DNTBoolFunction)targets->enableJindoSymbol;
 
-    BOOL consistent = DNTInstallPillHook(targets);
-    consistent = DNTInstallGeometryHooks(targets) && consistent;
-    if (!consistent) {
-        // The hooks already installed stay inert: without `ready` the latch is never decided.
+    // Stop at the first mismatch: no further hook is installed.
+    if (!DNTInstallPillHook(targets) || !DNTInstallGeometryHooks(targets)) {
+        // The hooks already installed stay inert: without `ready` the latch is never decided, and they
+        // call the step-5 verified implementations.
         DNTLogError("hooks: an Objective-C hook reported an unexpected original; S not hooked, staying stock");
         return;
     }

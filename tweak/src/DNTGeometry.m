@@ -9,7 +9,7 @@
 typedef CGSize (*DNTSizeIMP)(__unsafe_unretained id, SEL);
 typedef NSDirectionalEdgeInsets (*DNTInsetsIMP)(__unsafe_unretained id, SEL);
 
-// The verified implementations (signed, from method_getImplementation), stored before hooking.
+// The verified implementations (signed, read once in step 5), stored before hooking.
 static DNTSizeIMP sSensorRegionSize;
 static DNTInsetsIMP sMinimumScreenEdgeInsets;
 static atomic_bool sLoggedSize, sLoggedInsets;
@@ -33,8 +33,7 @@ static NSDirectionalEdgeInsets DNTMinimumScreenEdgeInsets(__unsafe_unretained id
     return insets;
 }
 
-static BOOL DNTHookGetter(Class cls, Method method, IMP replacement, const char *name) {
-    IMP verified = method_getImplementation(method);
+static BOOL DNTHookGetter(Class cls, Method method, IMP verified, IMP replacement, const char *name) {
     IMP reported = NULL;
     MSHookMessageEx(cls, method_getName(method), replacement, &reported);
     if (DNTStrip((const void *)reported) != DNTStrip((const void *)verified)) {
@@ -45,13 +44,13 @@ static BOOL DNTHookGetter(Class cls, Method method, IMP replacement, const char 
 }
 
 BOOL DNTInstallGeometryHooks(const DNTTargets *targets) {
-    sSensorRegionSize = (DNTSizeIMP)method_getImplementation(targets->sensorRegionSize);
-    sMinimumScreenEdgeInsets = (DNTInsetsIMP)method_getImplementation(targets->minimumScreenEdgeInsets);
-    BOOL sizeOK = DNTHookGetter(targets->metricsClass, targets->sensorRegionSize, (IMP)DNTSensorRegionSize,
-                                "sensorRegionSize");
-    BOOL insetsOK = DNTHookGetter(targets->metricsClass, targets->minimumScreenEdgeInsets,
-                                  (IMP)DNTMinimumScreenEdgeInsets, "minimumScreenEdgeInsets");
-    return sizeOK && insetsOK;
+    sSensorRegionSize = (DNTSizeIMP)targets->sensorRegionSizeIMP;
+    sMinimumScreenEdgeInsets = (DNTInsetsIMP)targets->minimumScreenEdgeInsetsIMP;
+    // Stop at the first mismatch.
+    return DNTHookGetter(targets->metricsClass, targets->sensorRegionSize, targets->sensorRegionSizeIMP,
+                         (IMP)DNTSensorRegionSize, "sensorRegionSize") &&
+           DNTHookGetter(targets->metricsClass, targets->minimumScreenEdgeInsets, targets->minimumScreenEdgeInsetsIMP,
+                         (IMP)DNTMinimumScreenEdgeInsets, "minimumScreenEdgeInsets");
 }
 
 BOOL DNTNotchMatches(const char **reason) {

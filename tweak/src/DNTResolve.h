@@ -16,6 +16,11 @@ typedef struct {
     Class _Nullable metricsClass;
     Method _Nullable sensorRegionSize;  // -[SBUISystemApertureLayoutMetrics sensorRegionSize]
     Method _Nullable minimumScreenEdgeInsets;
+    // The implementations exactly as fingerprinted (signed, from method_getImplementation). Step 9
+    // calls these and compares the hook's reported original against them, never a fresh read.
+    IMP _Nullable pillInitIMP;
+    IMP _Nullable sensorRegionSizeIMP;
+    IMP _Nullable minimumScreenEdgeInsetsIMP;
 } DNTTargets;
 
 /// Fills *targets. NO (logged once with the failing item) on any mismatch.

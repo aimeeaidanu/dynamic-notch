@@ -28,7 +28,7 @@ gate before it is passed.
    excluded from SpringBoard first; offline IPSW analysis deferred until shown to be needed).
 4. Decide the minimal gate set. Review gate.
 
-Status: **complete, pending the M1a review gate.** Run 1 (with DynamicPeninsula) is analysed in
+Status: **complete** (merged at the M1a review gate). Run 1 (with DynamicPeninsula) is analysed in
 RESEARCH.md §6, run 2 (clean baseline, probe 0.0.3) in §7. Every step 2 question is answered at L3
 (§7.9), the fingerprints are clean (§8.3), and the minimal gate set is one call-site-scoped
 `SBFEffectiveArtworkSubtype` hook (§8.4). No further diagnostic run is planned.

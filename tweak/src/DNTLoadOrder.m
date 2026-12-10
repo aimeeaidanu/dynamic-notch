@@ -25,7 +25,10 @@ static BOOL DNTIsInstalledImage(void) {
 BOOL DNTLoadOrderAllows(void) {
     DNTLoadedScan scan = { 0, 0, 0 };
     uint32_t count = _dyld_image_count();
-    if (count > DNTMaxImages) count = DNTMaxImages;
+    if (count > DNTMaxImages) {
+        DNTLogError("load: refusing, more than %{public}d loaded images", DNTMaxImages);
+        return NO;
+    }
     for (uint32_t i = 0; i < count; i++) {
         const char *path = _dyld_get_image_name(i);
         if (path) DNTScanLoadedImage(&scan, path);

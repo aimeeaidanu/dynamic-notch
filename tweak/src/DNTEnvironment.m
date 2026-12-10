@@ -40,10 +40,12 @@ BOOL DNTIsExactTarget(const char **reason) {
 }
 
 DNTArming DNTReadArming(void) {
+    // lstat: a symlink (even a dangling one) at the kill-switch path counts as present, and only a
+    // regular file, not a symlink, arms.
     struct stat st;
-    int killResult = stat(kDNTKillSwitchPath, &st);
+    int killResult = lstat(kDNTKillSwitchPath, &st);
     int killErrno = killResult == 0 ? 0 : errno;
-    int armResult = stat(kDNTArmPath, &st);
+    int armResult = lstat(kDNTArmPath, &st);
     return DNTArmingDecide(killResult, killErrno, armResult, armResult == 0 && S_ISREG(st.st_mode));
 }
 

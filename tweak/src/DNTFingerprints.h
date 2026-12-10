@@ -1,5 +1,6 @@
 // DNTFingerprints.h: the code fingerprints and stage-1 call sites (RESEARCH.md §7.7, §8.3). Run-2
-// words, identical in run 1. Pure C data, so scripts/test-tweak-rules.sh checks this exact table on
+// words; those run 1 also dumped (S, SBSEnableJindo, pill init, sensorRegionSize) are identical there.
+// Pure C data, so scripts/test-tweak-rules.sh checks this exact table on
 // the Mac (every site's bl reaches the run-2 SBFEffectiveArtworkSubtype stub).
 #pragma once
 

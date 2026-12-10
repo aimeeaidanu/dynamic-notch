@@ -160,24 +160,26 @@ static void test_answers(void) {
     CHECK(DNTSiteIndex(returns, sb + 0x26793c + 4) == -1 && DNTSiteIndex(returns, sb + 0x3c0b14 + 4) == -1, "untraced 26793c/3c0b14 excluded");
     CHECK(DNTSiteIndex(returns, sb + 0x6f18c + 4) == -1, "SBUI offset in the SB image does not match");
 
-    // DNTSubtypeAnswer(ready, site, hadToken, latch, mainThread)
+    // DNTSubtypeAnswer(ready, site, hadToken, latch, mainThread). Not ready is native for every input;
+    // the remaining cases are named, not recomputed with the rule's own expression.
     for (int latch = DNTLatchUndecided; latch <= DNTLatchNo; latch++) {
         for (int site = -1; site < DNTStage1SiteCount; site++) {
             for (int token = 0; token < 2; token++) {
                 for (int main = 0; main < 2; main++) {
-                    DNTAnswer a = DNTSubtypeAnswer(0, site, token, latch, main);
-                    CHECK(a == DNTAnswerNative, "not ready -> native (site %d latch %d)", site, latch);
-                    a = DNTSubtypeAnswer(1, site, token, latch, main);
-                    DNTAnswer expected;
-                    if (site < 0 && !token) expected = DNTAnswerNative;
-                    else if (latch == DNTLatchYes) expected = DNTAnswerIsland;
-                    else if (latch == DNTLatchUndecided && site == DNTDecisionSite && main) expected = DNTAnswerDecide;
-                    else expected = DNTAnswerNative;
-                    CHECK(a == expected, "answer site %d token %d latch %d main %d", site, token, latch, main);
+                    CHECK(DNTSubtypeAnswer(0, site, token, latch, main) == DNTAnswerNative,
+                          "not ready -> native (site %d token %d latch %d main %d)", site, token, latch, main);
                 }
             }
         }
     }
+    CHECK(DNTSubtypeAnswer(1, DNTDecisionSite, 0, DNTLatchUndecided, 1) == DNTAnswerDecide, "decision site, main, undecided -> decide");
+    CHECK(DNTSubtypeAnswer(1, DNTDecisionSite, 1, DNTLatchUndecided, 1) == DNTAnswerDecide, "decision site with a token -> decide");
+    CHECK(DNTSubtypeAnswer(1, DNTPillSiteIndex, 1, DNTLatchYes, 0) == DNTAnswerIsland, "pill site with token after yes -> island");
+    CHECK(DNTSubtypeAnswer(1, 1, 0, DNTLatchYes, 0) == DNTAnswerIsland, "listed site after yes, background -> island");
+    CHECK(DNTSubtypeAnswer(1, 1, 0, DNTLatchNo, 1) == DNTAnswerNative, "listed site after no -> native");
+    CHECK(DNTSubtypeAnswer(1, -1, 1, DNTLatchUndecided, 1) == DNTAnswerNative, "pill token before the decision -> native");
+    CHECK(DNTSubtypeAnswer(1, -1, 1, DNTLatchNo, 1) == DNTAnswerNative, "pill token after no -> native");
+    CHECK(DNTSubtypeAnswer(1, -1, 0, DNTLatchUndecided, 1) == DNTAnswerNative, "unlisted caller before the decision -> native");
     CHECK(DNTSubtypeAnswer(1, -1, 0, DNTLatchYes, 1) == DNTAnswerNative, "unlisted caller after yes -> native");
     CHECK(DNTSubtypeAnswer(1, -1, 1, DNTLatchYes, 1) == DNTAnswerIsland, "pill token after yes -> island");
     CHECK(DNTSubtypeAnswer(1, DNTDecisionSite, 0, DNTLatchUndecided, 0) == DNTAnswerNative, "decision site off main -> native");

@@ -80,16 +80,21 @@ static Method DNTOwnMethod(Class cls, const char *name) {
     return found;
 }
 
+// *outIMP receives the implementation that was fingerprinted (signed), read exactly once.
 static Method DNTVerifiedMethod(Class cls, const char *name, const char *encoding, uintptr_t imageBase,
-                                const uint32_t *words, size_t count) {
+                                const uint32_t *words, size_t count, IMP *outIMP) {
+    *outIMP = NULL;
     Method method = cls ? DNTOwnMethod(cls, name) : NULL;
     if (!method) return NULL;
     const char *types = method_getTypeEncoding(method);
     if (!types || strcmp(types, encoding) != 0) return NULL;
-    uintptr_t imp = DNTStrip((const void *)method_getImplementation(method));
+    IMP signedIMP = method_getImplementation(method);
+    uintptr_t imp = DNTStrip((const void *)signedIMP);
     Dl_info info;
     if (!imp || !dladdr((const void *)imp, &info) || (uintptr_t)info.dli_fbase != imageBase) return NULL;
-    return DNTCodeMatches(imp, words, count) ? method : NULL;
+    if (!DNTCodeMatches(imp, words, count)) return NULL;
+    *outIMP = signedIMP;
+    return method;
 }
 
 #pragma mark - Resolution
@@ -130,16 +135,18 @@ BOOL DNTResolveTargets(DNTTargets *targets) {
     }
 
     Class pill = objc_getClass("SBSystemApertureStatusBarPillElementProvider");
-    Method pillInit = DNTVerifiedMethod(pill, "init", "@16@0:8", bases[DNTImageSpringBoard], kDNTPillInitWords, 16);
-    if (!pillInit || DNTStrip((const void *)method_getImplementation(pillInit)) != bases[DNTImageSpringBoard] + kDNTPillInitOffset) {
+    IMP pillInitIMP, sensorIMP, insetsIMP;
+    Method pillInit = DNTVerifiedMethod(pill, "init", "@16@0:8", bases[DNTImageSpringBoard], kDNTPillInitWords, 16,
+                                        &pillInitIMP);
+    if (!pillInit || DNTStrip((const void *)pillInitIMP) != bases[DNTImageSpringBoard] + kDNTPillInitOffset) {
         return DNTFail("-[SBSystemApertureStatusBarPillElementProvider init] mismatch");
     }
 
     Class metrics = objc_getClass("SBUISystemApertureLayoutMetrics");
     Method sensor = DNTVerifiedMethod(metrics, "sensorRegionSize", "{CGSize=dd}16@0:8", bases[DNTImageUIServices],
-                                      kDNTSensorRegionSizeWords, 15);
+                                      kDNTSensorRegionSizeWords, 15, &sensorIMP);
     Method insets = DNTVerifiedMethod(metrics, "minimumScreenEdgeInsets", "{NSDirectionalEdgeInsets=dddd}16@0:8",
-                                      bases[DNTImageUIServices], kDNTMinimumScreenEdgeInsetsWords, 9);
+                                      bases[DNTImageUIServices], kDNTMinimumScreenEdgeInsetsWords, 9, &insetsIMP);
     if (!sensor || !insets) return DNTFail("SBUISystemApertureLayoutMetrics method mismatch");
 
     targets->subtypeSymbol = subtype;
@@ -150,6 +157,9 @@ BOOL DNTResolveTargets(DNTTargets *targets) {
     targets->metricsClass = metrics;
     targets->sensorRegionSize = sensor;
     targets->minimumScreenEdgeInsets = insets;
+    targets->pillInitIMP = pillInitIMP;
+    targets->sensorRegionSizeIMP = sensorIMP;
+    targets->minimumScreenEdgeInsetsIMP = insetsIMP;
     DNTLog("resolve: ok (S, SBSEnableJindo, %{public}d stage-1 sites, 3 methods)", DNTStage1SiteCount);
     return YES;
 }

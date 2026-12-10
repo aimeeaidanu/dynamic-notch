@@ -370,7 +370,7 @@ remove) in the current session. Agents never touch the phone.
 | Counts armed launches in `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` and launches stock after the third within ten minutes. | Clear that file on success. Three deliberate resprings within ten minutes also trip it (§11.5). |
 
 Known side effect, accepted for supervised testing only: once the latch says yes, `SBUIIsSystemApertureEnabled`
-returns yes for every SpringBoard caller, not only the ten sites (RESEARCH.md §8.7 risk 3).
+returns yes for every SpringBoard caller, not only the ten sites (RESEARCH.md §8.7 risk 5).
 §11.6 stage 5 checks for regressions.
 
 Known open defect, accepted for controlled testing only: the camera/microphone indicators and the
@@ -536,7 +536,12 @@ If any indicator is hidden, wrong or unreadable: **stop here** (§11.7). Do not 
       the final newline; both are stock launches). Delete the file.
 - [ ] DynamicPeninsula refusal: restore Choicy to the §11.3 screenshots (DynamicPeninsula injected
       again), respring → DynamicPeninsula's island, ours inert, `load: refusing, a DynamicPen* image is
-      loaded`. Then exclude DynamicPeninsula again if testing continues, or go to §11.8.
+      loaded`. Then exclude DynamicPeninsula again if testing continues, or go to §11.9.
+- [ ] Optional, guard file before the first unlock: Dopamine → userspace reboot, and do **not** enter
+      the passcode. With Console.app streaming from the connected phone, check that the launch logs
+      `guard: attempt recorded` and no `guard: refusing, guard file unreadable` line. Then unlock. (A
+      userspace reboot may not fully reproduce a cold before-first-unlock state; an unreadable-file
+      refusal would still be a stock launch, so this step is safe either way. Report the result.)
 
 M1b is accepted only when every stage passes. Council scores do not replace this checklist.
 
@@ -565,7 +570,7 @@ Stop at the first step that works.
 | 3 | You cannot reach Filza | Remove the arm file or create the kill switch from NewTerm or Filza as soon as you can; otherwise continue below. |
 | 4 | Still crashing | Dopamine app → disable **Tweak Injection** → userspace reboot → remove the package → re-enable Tweak Injection → userspace reboot (§6 step 3). |
 | 5 | Safe-mode respring loop | §6 step 4. |
-| 6 | Device unusable or frozen | Hard reboot (§6 step 5). The phone boots stock; jailbreak again, then do step 1 before anything else. |
+| 6 | Device unusable or frozen | Hard reboot (§6 step 5). The phone boots stock, not jailbroken. **Before** tapping Jailbreak, open Dopamine → Settings and turn **Tweak Injection** off, so the armed tweak cannot load again. Jailbreak, create the kill switch (step 1), remove the package and the arm file (§11.9), then turn Tweak Injection back on and userspace reboot. If Dopamine does not offer the toggle before jailbreaking, jailbreak and go straight to step 4; the crash guard still trips on the third armed launch within ten minutes. |
 
 ### 11.9 Rollback (owner)
 
@@ -576,4 +581,4 @@ Stop at the first step that works.
    `/var/mobile/Library/Preferences/`, and `tweak.launches` from `/var/mobile/Library/Logs/DynamicNotch/`.
 4. Restore Choicy to the §11.3 screenshots.
 5. Respring. Check that DynamicPeninsula works again (start a timer).
-6. Compare Sileo's Installed tab with the §11.3 screenshots: only DynamicNotch may differ.
+6. Compare Sileo's Installed tab with the §11.3 screenshots: they must match (DynamicNotch is gone).

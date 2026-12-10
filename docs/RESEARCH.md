@@ -1135,7 +1135,7 @@ for every caller in SpringBoard (§8.4).
 | Layout selectors, encodings, constants | §7.5 | **L3** |
 | Notch rect and corner radius | `{{114.333, 0}, {161.333, 33.667}}`, 47.33 pt | L4 |
 | Clean hook fingerprints | `SBFEffectiveArtworkSubtype` (17 words), `SBSEnableJindo` (5), the 10 stage-1 sites and 12 stage-2 rows, the pill `init` and two layout methods (§8.3) | **L3, clean** |
-| Minimal gate set | One call-site-scoped `SBFEffectiveArtworkSubtype` hook, 10 sites in stage 1 (§8) | Decided, pending the M1a gate |
+| Minimal gate set | One call-site-scoped `SBFEffectiveArtworkSubtype` hook, 10 sites in stage 1 (§8) | Decided at the M1a gate |
 
 No new diagnostic run is needed for M1b.
 
@@ -1188,10 +1188,10 @@ inside that call would never have been counted.
 1. Exact target: SpringBoard, `iPhone14,7`, build `20E252`, `/var/jb` (the probe's `DNPIsExactTarget`
    logic).
 2. Arming (M1b): the kill switch
-   `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` exists, or its `stat` fails
-   with anything but `ENOENT` → stop. Otherwise the arm file
-   `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` must exist as a regular file,
-   or stop. An installed, unarmed package therefore does nothing, and unarmed launches are never counted.
+   `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` exists, or its `lstat` fails
+   with anything but `ENOENT` → stop (a symlink there, even a dangling one, counts as present). Otherwise
+   the arm file `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` must exist as a
+   regular file (`lstat`, so not a symlink), or stop. An installed, unarmed package therefore does nothing, and unarmed launches are never counted.
 3. Crash guard, read-only check. The file `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` holds
    either `tripped` or the wall-clock times (`time(NULL)`, decimal, one per line) of the last one or
    two **attempted** launches (step 6; one after the first such launch, two after that),
@@ -1203,7 +1203,8 @@ inside that call would never have been counted.
 4. DynamicPeninsula and load-order guard (§6.9 option 3, validated in §7.6). File names are the last
    path component, compared with `strcmp` (byte order, as observed on the device):
    1. refuse if any loaded image's name starts with `DynamicPen` (`strncasecmp(name, "DynamicPen", 10)`,
-      as the probe does);
+      as the probe does); refuse if more than 4096 images are loaded (run 2: about 1124), so the scan
+      is bounded without skipping any;
    2. refuse unless our own image is the installed `zDynamicNotch.dylib`: with `dladdr` on a function
       in our dylib, the last path component of `dli_fname` must be exactly `zDynamicNotch.dylib`, and
       `realpath(dli_fname)` and `realpath("/var/jb/usr/lib/TweakInject/zDynamicNotch.dylib")` must
@@ -1252,7 +1253,11 @@ inside that call would never have been counted.
    leaves no window in which an image load goes unchecked.
 9. Install the hooks, unless `peninsulaSeen` is already set (a `DynamicPen*` image loaded between
    step 4 and step 8 by another thread); then stop with nothing installed. First the
-   Objective-C hooks (§8.4 pill token, §8.5 geometry), then `MSHookFunction(S, …)` last. Read S's
+   Objective-C hooks (§8.4 pill token, §8.5 geometry), then `MSHookFunction(S, …)` last. Each
+   Objective-C hook calls, and compares `MSHookMessageEx`'s reported original against, the exact
+   implementation pointer fingerprinted in step 5 (never a fresh `method_getImplementation`), so a
+   swizzle between steps 5 and 9 is detected. The first mismatch stops installation: no further hook
+   is installed and S is not hooked. Read S's
    first 16 bytes back: they must not equal the §8.3 words (at least one word differs; a one-instruction
    patch changes only the first). Save them for the latch, then publish them with an atomic release
    store of a `ready` flag. While
@@ -1561,7 +1566,8 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
 - ElleKit's patch of a shared-cache function whose first four instructions include an `adrp`: the
   trampoline is never executed, but confirm the patch installs and S's entry words change (§8.2 step 9).
 - The crash guard and the kill switch, each exercised once, including recovery from a tripped guard
-  and a guard file that survives a respring before the first unlock.
+  and a guard file that survives a respring before the first unlock (DEVICE_TESTING §11.6 stage 6,
+  optional step).
 - First hooked launch: the step-7 log line appears (§8.7 risk 10), the latch is decided at `749360`
   with the notch check passing (§8.5), and the pre-latch log lists every allowlisted call made before
   it (§8.7 risk 5).
@@ -1599,9 +1605,10 @@ the record (§8.7); disabled by default until armed.
 **Code-generation evidence** (disassembly of the linked `zDynamicNotch.dylib`, `otool -tvV`; Confirmed,
 for the M1b build):
 
-- `DNTSubtypeReplacement` has its own `pacibsp` prologue and saves `x30` at entry (`mov x19, x30`), then
-  strips it with `xpaci`. ElleKit's entry branch skips S's own `pacibsp`, so `x30` arrives unsigned,
-  and stripping an unsigned value is a no-op. It returns with `mov w0, #2532` or `#2556`; writing `w0`
+- `DNTSubtypeReplacement` has its own `pacibsp` prologue, which signs the incoming `x30`; it then saves
+  that signed value (`mov x19, x30`) and strips it with `xpaci`. The strip is required: `x30` arrives
+  as a plain return address (ElleKit's entry branch skips S's own `pacibsp`), and the replacement's
+  prologue signature is what `xpaci` removes before the site comparison. It returns with `mov w0, #2532` or `#2556`; writing `w0`
   zero-extends into `x0`, so the `long` return is correct. The token compare-and-swap (`casal`) comes
   before the acquire load of `ready` (`ldaprb`), as §8.4 requires.
 - `DNTPillInitReplacement`: `objc_retain_x20`, `blraaz` to the original, `objc_release_x20`; balanced.
@@ -1619,8 +1626,9 @@ pill's call is the first S call on its thread after `init` entry holds outside t
 
 - `scripts/test-tweak-rules.sh` compiles `DNTRules.h` and `DNTFingerprints.h` with the host compiler
   and checks the arming truth table, guard parsing, recency, decisions and serialization (including
-  a record/record/trip round trip), latch transitions and the token, the site index and the full
-  answer table (tier B and the untraced sites get 2532), the notch tolerance, the load-order names,
+  a record/record/trip round trip), latch transitions and the token, the site index and the
+  answer rule (not ready is 2532 for every input, then named cases; tier B and the untraced sites get
+  2532), the notch tolerance, the load-order names,
   and the fingerprint tables against run 2: all three S stubs decode to one target, both
   `SBSEnableJindo` stubs agree and differ from S, every tier-A `bl` reaches its image's S stub from
   the derived image bases, and each window's word 5 compares with 2556 or 2796.

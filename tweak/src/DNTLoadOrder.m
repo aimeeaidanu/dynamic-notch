@@ -1,0 +1,79 @@
+#import "DNTLoadOrder.h"
+#import "DNTLog.h"
+#import "DNTRules.h"
+#import <dirent.h>
+#import <dlfcn.h>
+#import <limits.h>
+#import <mach-o/dyld.h>
+#import <stdlib.h>
+
+static const char kDNTInstalledPath[] = "/var/jb/usr/lib/TweakInject/zDynamicNotch.dylib";
+static const char kDNTTweakInjectDirectory[] = "/var/jb/usr/lib/TweakInject";
+enum { DNTMaxImages = 4096, DNTMaxDirectoryEntries = 512 };
+
+// Rule 2: our own image is the installed file. /var/jb is a symlink into the preboot volume, so
+// both paths are resolved with realpath before comparing.
+static BOOL DNTIsInstalledImage(void) {
+    Dl_info info;
+    if (!dladdr((const void *)&DNTIsInstalledImage, &info) || !info.dli_fname) return NO;
+    if (strcmp(DNTLastComponent(info.dli_fname), DNTOwnImageName) != 0) return NO;
+    char own[PATH_MAX], installed[PATH_MAX];
+    if (!realpath(info.dli_fname, own) || !realpath(kDNTInstalledPath, installed)) return NO;
+    return strcmp(own, installed) == 0;
+}
+
+BOOL DNTLoadOrderAllows(void) {
+    DNTLoadedScan scan = { 0, 0, 0 };
+    uint32_t count = _dyld_image_count();
+    if (count > DNTMaxImages) count = DNTMaxImages;
+    for (uint32_t i = 0; i < count; i++) {
+        const char *path = _dyld_get_image_name(i);
+        if (path) DNTScanLoadedImage(&scan, path);
+    }
+    if (scan.sawPeninsula) {  // rule 1
+        DNTLogError("load: refusing, a DynamicPen* image is loaded");
+        return NO;
+    }
+    if (!DNTIsInstalledImage()) {  // rule 2
+        DNTLogError("load: refusing, this image is not the installed zDynamicNotch.dylib");
+        return NO;
+    }
+    if (scan.before == 0) {  // rule 3
+        DNTLogError("load: refusing, no TweakInject image sorts before ours (unexpected loader order)");
+        return NO;
+    }
+    if (scan.after != 0) {  // rule 4
+        DNTLogError("load: refusing, %{public}d loaded TweakInject image(s) sort after ours", scan.after);
+        return NO;
+    }
+    DIR *directory = opendir(kDNTTweakInjectDirectory);  // rule 5
+    if (!directory) {
+        DNTLogError("load: refusing, TweakInject directory unreadable (errno %{public}d)", errno);
+        return NO;
+    }
+    int entries = 0, after = 0, peninsulaFiles = 0;
+    BOOL bounded = YES;
+    struct dirent *entry;
+    while ((entry = readdir(directory))) {
+        if (++entries > DNTMaxDirectoryEntries) {
+            bounded = NO;
+            break;
+        }
+        if (DNTDirectoryEntrySortsAfter(entry->d_name)) after++;
+        if (DNTIsPeninsulaName(entry->d_name)) peninsulaFiles++;
+    }
+    closedir(directory);
+    if (!bounded) {
+        DNTLogError("load: refusing, more than %{public}d TweakInject entries", DNTMaxDirectoryEntries);
+        return NO;
+    }
+    if (after != 0) {
+        DNTLogError("load: refusing, %{public}d TweakInject dylib(s) on disk sort after ours", after);
+        return NO;
+    }
+    // Rule 6: DynamicPen* files that are installed but not loaded (excluded from SpringBoard) are
+    // allowed. The add-image callback (step 8) still refuses one that loads later.
+    DNTLog("load: ok (%{public}d TweakInject images before ours, %{public}d DynamicPen* files on disk, not loaded)",
+           scan.before, peninsulaFiles);
+    return YES;
+}

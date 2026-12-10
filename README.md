@@ -14,12 +14,15 @@ haptics stay Apple's own; DynamicNotch only enables the native system and fits i
 | Jailbreak | Dopamine (rootless, ElleKit) |
 | Use | Personal; no other devices or firmware are supported |
 
-## Status: M0 (feasibility + read-only probe)
+## Status: M1b stage 1 implemented (pending review gate and supervised device test)
 
-- No behavior-changing code exists yet.
-- `probe/` is a read-only SpringBoard diagnostic. It verifies the private classes, selectors and gate
-  functions that the M1 tweak will rely on, and it writes a report on the device.
-- The recommended architecture is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (option C: SpringBoard-only
+- `tweak/` is the first functional build: a SpringBoard-only tweak that enables the native System
+  Aperture at ten verified call sites and sizes the island to the measured notch. It is **disabled by
+  default** until armed, and it has not run on the device yet. Design: [docs/RESEARCH.md](docs/RESEARCH.md)
+  §8; procedure: [docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md) §11; handoff:
+  [docs/M1B_HANDOFF.md](docs/M1B_HANDOFF.md).
+- `probe/` is the read-only SpringBoard diagnostic used for M0 and M1a (two device runs done).
+- The architecture is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (option C: SpringBoard-only
   gate + geometry hooks).
 
 ## Repository layout
@@ -27,9 +30,12 @@ haptics stay Apple's own; DynamicNotch only enables the native system and fits i
 ```
 mk/toolchain.mk          shared Theos settings (target, arm64e, rootless, CLT overrides, install guard)
 probe/                   read-only SpringBoard probe (Theos tweak, no hooks)
-scripts/verify-package.sh  static checks for a built .deb
+tweak/                   the DynamicNotch tweak, M1b stage 1 (zDynamicNotch.dylib)
+scripts/verify-package.sh  static checks for the probe .deb (rejects any hooking import)
+scripts/verify-tweak-package.sh  static checks for the tweak .deb
+scripts/test-tweak-rules.sh, test-decode-rules.sh  host tests of the pure decision and decoder rules
 scripts/disasm-words.sh  offline disassembly of instruction words from a probe report
-docs/                    research, architecture, toolchain, device testing, roadmap
+docs/                    research, architecture, toolchain, device testing, roadmap, M1b handoff
 .agents/skills/council/  vendored Council review skill (MIT, see UPSTREAM.md); .claude/skills/council links to it
 ```
 
@@ -45,6 +51,11 @@ Requirements: Theos at `~/theos` with an iOS 16.x SDK in `~/theos/sdks/`, plus H
 cd probe
 rm -rf packages && gmake clean && gmake package FINALPACKAGE=1
 ../scripts/verify-package.sh packages/*.deb
+
+cd ../tweak
+rm -rf packages .theos && gmake package FINALPACKAGE=1
+../scripts/verify-tweak-package.sh packages/*.deb
+../scripts/test-tweak-rules.sh
 ```
 
 `gmake install` / `gmake do` are blocked on purpose. Packages go onto the device only by hand,
@@ -55,8 +66,9 @@ following [docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md).
 - One device, one firmware. The code refuses to activate anywhere else.
 - No MobileGestalt edits and no system file changes. Face ID, privacy indicators and emergency calls must
   always keep working.
-- Every component has a kill switch and fails safe on unexpected runtime conditions.
-- Recovery procedure: [docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md#6-recovery-ladder).
+- Every component fails safe on unexpected runtime conditions. The tweak needs an arm file to run,
+  has a kill switch and a launch-rate crash guard.
+- Recovery procedure: [docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md) §11.8 (tweak) and §6 (probe).
 
 ## Documentation
 
@@ -65,11 +77,12 @@ following [docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md).
 - [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md): local environment and package verification
 - [docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md): supervised testing and rollback
 - [docs/ROADMAP.md](docs/ROADMAP.md): M1/M2 scope
+- [docs/M1B_HANDOFF.md](docs/M1B_HANDOFF.md): M1b status, decisions and open items
 - [AGENTS.md](AGENTS.md): rules for coding agents working in this repo
 
 ## License
 
-No license has been chosen yet. All rights reserved by the owner until one is added. The probe and
-all other project code contain no third-party code. The one vendored third-party file set is the
+No license has been chosen yet. All rights reserved by the owner until one is added. The probe, the
+tweak and all other project code contain no third-party code. The one vendored third-party file set is the
 Council agent skill in `.agents/skills/council/` (MIT, license and upstream revision kept there; see
 its UPSTREAM.md). Upstream projects were studied for research only; see RESEARCH.md for their licenses.

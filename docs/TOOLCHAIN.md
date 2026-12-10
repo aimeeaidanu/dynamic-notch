@@ -84,6 +84,31 @@ the base, and paired forms (LDP/LDNP/LDPSW Rt2, LDXP/LDAXP Rt2, STXR status, CAS
 clobber the second register, and the hint-space PAC forms (PACIA1716 etc. write x17; PACIASP, PACIAZ,
 XPACLRI etc. write x30) clobber their implicit register. It needs no device and nothing beyond the CLT.
 
+## Tweak (M1b)
+
+```sh
+(cd tweak && rm -rf packages .theos && gmake package FINALPACKAGE=1)   # -> tweak/packages/*.deb
+scripts/test-tweak-rules.sh                                            # must print "0 bad"
+scripts/test-decode-rules.sh                                           # must print "0 bad"
+scripts/verify-tweak-package.sh tweak/packages/com.aimeeaidanu.dynamicnotch_0.1.0_iphoneos-arm64.deb
+```
+
+The tweak compiles ten ObjC files with the same flags as the probe, plus `-I../probe/src` for the
+shared stub decoder (`DNPDecodeRules.h`). It links `CydiaSubstrate` through `@rpath` (ElleKit
+provides it on the device). The only linker output is the same `-multiply_defined` warning.
+
+- `scripts/test-tweak-rules.sh` compiles `tweak/src/DNTRules.h` and `tweak/src/DNTFingerprints.h`,
+  the exact headers the tweak builds with, into a host program and checks the decision rules and the
+  call-site table against the run-2 stub evidence (RESEARCH.md §8.9). No device needed.
+- `scripts/verify-tweak-package.sh` is the tweak's package check. It checks the same package, Mach-O,
+  signature and path properties as `verify-package.sh`, but expects `CydiaSubstrate` to be linked
+  and the hooking imports to be exactly `MSHookFunction` and `MSHookMessageEx` (one and two call
+  sites). Every other hooking or mutating import on the probe's list, plus `MGCopyAnswer`, fails it,
+  and so do the strings of the excluded scopes. It prints the payload digests like
+  `verify-package.sh`.
+- `scripts/verify-package.sh` is unchanged and stays the probe's read-only check: it rejects the
+  tweak package, and `verify-tweak-package.sh` rejects the probe package.
+
 ## Reproducibility
 
 ld64 derives `LC_UUID` from the linked output, including the debug map that Theos later strips.

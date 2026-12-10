@@ -1,0 +1,222 @@
+#import "DNTEnable.h"
+#import "DNTFingerprints.h"
+#import "DNTEnvironment.h"
+#import "DNTGeometry.h"
+#import "DNTLog.h"
+#import <dlfcn.h>
+#import <mach-o/dyld.h>
+#import <pthread.h>
+#import <ptrauth.h>
+#import <stdatomic.h>
+#import <substrate.h>
+
+typedef BOOL (*DNTBoolFunction)(void);
+// -init consumes its receiver and returns a +1 object. The hook and the stored original are typed
+// the same way, so ARC neither over-releases nor leaks on the normal path.
+typedef id (*DNTInitIMP)(__attribute__((ns_consumed)) id, SEL) __attribute__((ns_returns_retained));
+
+// Written once in %ctor before the release store of sReady; read only after an acquire load of it.
+static uintptr_t sSiteReturns[DNTStage1SiteCount];
+static uintptr_t sSubtypeAddress;         // stripped, reads only
+static uint32_t sPatchedEntry[4];         // S's first words after our patch
+static DNTBoolFunction sEnableJindo;      // SBSEnableJindo, signed
+static DNTInitIMP sPillInit;              // verified original, signed
+
+static atomic_bool sReady;
+static _Atomic int sLatch = DNTLatchUndecided;
+static atomic_bool sPeninsulaSeen;
+static _Atomic uintptr_t sPillToken;      // 0 or the owning pthread_t (DNTRules.h)
+static _Atomic uint32_t sLogged;          // log-once bits, below
+
+enum {
+    DNTLoggedSiteBits = (1u << DNTStage1SiteCount) - 1,  // bit i: pre-latch/stock answer at site i
+    DNTLoggedTokenUnmatched = 1u << 16,  // token consumed at a call that was not 4fe9ec
+    DNTLoggedTokenMatched = 1u << 17,
+    DNTLoggedTokenBusy = 1u << 18,
+    DNTLoggedTokenUnused = 1u << 19,
+    DNTLoggedReentrant = 1u << 20,
+    DNTLoggedOffMain = 1u << 21,
+    DNTLoggedPeninsulaAfterYes = 1u << 22,
+};
+
+static BOOL DNTFirstTime(uint32_t bit) {
+    return (atomic_fetch_or(&sLogged, bit) & bit) == 0;
+}
+
+BOOL DNTLatchIsYes(void) {
+    return atomic_load(&sLatch) == DNTLatchYes;
+}
+
+static const char *DNTLatchName(int state) {
+    switch (state) {
+        case DNTLatchUndecided: return "undecided";
+        case DNTLatchDeciding: return "deciding";
+        case DNTLatchYes: return "yes";
+        case DNTLatchNo: return "no";
+    }
+    return "?";
+}
+
+#pragma mark - Latch decision (site 749360, main thread)
+
+static BOOL DNTDecisionChecks(const char **reason) {
+    if (DNTReadArming() != DNTArmingArmed) {
+        *reason = "kill switch present or arm file removed";
+        return NO;
+    }
+    uint32_t entry[4];
+    if (!DNTRead(sSubtypeAddress, entry, sizeof(entry)) || !DNTWordsEqual(entry, sPatchedEntry, 4)) {
+        *reason = "SBFEffectiveArtworkSubtype entry changed after our patch";
+        return NO;
+    }
+    if (!DNTNotchMatches(reason)) return NO;
+    if (!sEnableJindo()) {
+        *reason = "SBSEnableJindo() is false";
+        return NO;
+    }
+    if (atomic_load(&sPeninsulaSeen)) {
+        *reason = "a DynamicPen* image loaded";
+        return NO;
+    }
+    *reason = "all checks passed";
+    return YES;
+}
+
+static int DNTDecideLatch(void) {
+    int current;
+    if (!DNTLatchBegin(&sLatch, &current)) {
+        if (current == DNTLatchDeciding && DNTFirstTime(DNTLoggedReentrant)) {
+            DNTLog("latch: reentrant call at 749360 during the decision; native answer");
+        }
+        return current;
+    }
+    const char *reason = "";
+    BOOL passed = DNTDecisionChecks(&reason);
+    int final = DNTLatchFinish(&sLatch, passed);
+    DNTLog("latch: decided %{public}s at SB+0x749360 (%{public}s)", DNTLatchName(final),
+           final == DNTLatchNo && passed ? "a DynamicPen* image loaded during the decision" : reason);
+    return final;
+}
+
+#pragma mark - SBFEffectiveArtworkSubtype replacement
+
+static void DNTLogNativeAnswer(int site, int hadToken, int latch, int mainThread) {
+    if (site == DNTDecisionSite && !mainThread) {
+        if (DNTFirstTime(DNTLoggedOffMain)) DNTLog("latch: site SB+0x749360 reached off the main thread; native answer");
+        return;
+    }
+    if (site >= 0 && DNTFirstTime(1u << site)) {
+        DNTLog("subtype: native answer at %{public}s+0x%{public}x (latch %{public}s, %{public}s thread%{public}s)",
+               DNTSiteImage(site), DNTSiteOffset(site), DNTLatchName(latch), mainThread ? "main" : "background",
+               hadToken ? ", pill token" : "");
+    }
+}
+
+// Never calls the original: S is a once-cached getter whose native value (2532) was read in %ctor.
+static long DNTSubtypeReplacement(void) {
+    uintptr_t ra = (uintptr_t)ptrauth_strip(__builtin_return_address(0), ptrauth_key_return_address);
+    // Consumed unconditionally, before the site test, so it can never reach a later caller.
+    int hadToken = DNTTokenConsume(&sPillToken, (uintptr_t)pthread_self());
+    int ready = atomic_load_explicit(&sReady, memory_order_acquire);
+    if (!ready) return DNTSubtypeNative;
+    int site = DNTSiteIndex(sSiteReturns, ra);
+    int latch = atomic_load(&sLatch);
+    int mainThread = pthread_main_np() != 0;
+    if (hadToken && DNTFirstTime(site == DNTPillSiteIndex ? DNTLoggedTokenMatched : DNTLoggedTokenUnmatched)) {
+        DNTLog("subtype: pill token consumed at %{public}s", site == DNTPillSiteIndex ? "SB+0x4fe9ec (expected)"
+                                                                                     : "another caller (unexpected x30)");
+    }
+    switch (DNTSubtypeAnswer(ready, site, hadToken, latch, mainThread)) {
+        case DNTAnswerIsland:
+            return DNTSubtypeIsland;
+        case DNTAnswerDecide:
+            return DNTDecideLatch() == DNTLatchYes ? DNTSubtypeIsland : DNTSubtypeNative;
+        case DNTAnswerNative:
+            if (site >= 0 || hadToken) DNTLogNativeAnswer(site, hadToken, latch, mainThread);
+            return DNTSubtypeNative;
+    }
+    return DNTSubtypeNative;
+}
+
+#pragma mark - Pill provider -init (token)
+
+static id DNTPillInitReplacement(__attribute__((ns_consumed)) id object, SEL _cmd) __attribute__((ns_returns_retained)) {
+    uintptr_t thread = (uintptr_t)pthread_self();
+    // Armed only once S is hooked and ready; before that nothing would consume it.
+    int armed = atomic_load_explicit(&sReady, memory_order_acquire) && DNTTokenArm(&sPillToken, thread);
+    if (!armed && atomic_load_explicit(&sReady, memory_order_acquire) && DNTFirstTime(DNTLoggedTokenBusy)) {
+        DNTLogError("pill: token already held; no token for this init");
+    }
+    // @finally clears the token if -init unwinds: an exception caught further up must not leave it
+    // armed for a later S call on this thread. Unwinding through ARC code without
+    // -fobjc-arc-exceptions can leak `object`, never over-release it.
+    @try {
+        return sPillInit(object, _cmd);
+    } @finally {
+        if (armed && DNTTokenConsume(&sPillToken, thread) && DNTFirstTime(DNTLoggedTokenUnused)) {
+            DNTLogError("pill: init returned without calling SBFEffectiveArtworkSubtype; token cleared");
+        }
+    }
+}
+
+#pragma mark - Add-image callback
+
+static void DNTImageAdded(const struct mach_header *header, intptr_t slide) {
+    (void)slide;
+    Dl_info info;
+    if (!dladdr(header, &info) || !info.dli_fname || !DNTIsPeninsulaName(DNTLastComponent(info.dli_fname))) return;
+    atomic_store(&sPeninsulaSeen, true);
+    int state = DNTLatchRefuse(&sLatch);
+    if (state == DNTLatchYes) {
+        if (DNTFirstTime(DNTLoggedPeninsulaAfterYes)) DNTLogError("load: a DynamicPen* image loaded after the latch said yes (log only)");
+    } else {
+        DNTLogError("load: a DynamicPen* image loaded; latch %{public}s", DNTLatchName(state));
+    }
+}
+
+void DNTRegisterImageCallback(void) {
+    _dyld_register_func_for_add_image(DNTImageAdded);
+}
+
+#pragma mark - Installation (%ctor step 9)
+
+static BOOL DNTInstallPillHook(const DNTTargets *targets) {
+    IMP verified = method_getImplementation(targets->pillInit);
+    sPillInit = (DNTInitIMP)verified;
+    IMP reported = NULL;
+    MSHookMessageEx(targets->pillClass, method_getName(targets->pillInit), (IMP)DNTPillInitReplacement, &reported);
+    if (DNTStrip((const void *)reported) != DNTStrip((const void *)verified)) {
+        DNTLogError("hooks: pill init original differs from the verified implementation");
+        return NO;
+    }
+    return YES;
+}
+
+void DNTInstallHooks(const DNTTargets *targets) {
+    if (atomic_load(&sPeninsulaSeen)) {
+        DNTLogError("hooks: not installed, a DynamicPen* image loaded during startup");
+        return;
+    }
+    memcpy(sSiteReturns, targets->siteReturns, sizeof(sSiteReturns));
+    sSubtypeAddress = targets->subtypeAddress;
+    sEnableJindo = (DNTBoolFunction)targets->enableJindoSymbol;
+
+    BOOL consistent = DNTInstallPillHook(targets);
+    consistent = DNTInstallGeometryHooks(targets) && consistent;
+    if (!consistent) {
+        // The hooks already installed stay inert: without `ready` the latch is never decided.
+        DNTLogError("hooks: an Objective-C hook reported an unexpected original; S not hooked, staying stock");
+        return;
+    }
+
+    // Last: the replacement never calls the original, so no trampoline is requested (NULL).
+    MSHookFunction(targets->subtypeSymbol, (void *)DNTSubtypeReplacement, NULL);
+    uint32_t entry[4];
+    if (!DNTRead(sSubtypeAddress, entry, sizeof(entry)) || DNTWordsEqual(entry, kDNTSubtypeWords, 4)) {
+        DNTLogError("hooks: SBFEffectiveArtworkSubtype entry unchanged after MSHookFunction; staying stock");
+        return;
+    }
+    memcpy(sPatchedEntry, entry, sizeof(sPatchedEntry));
+    atomic_store_explicit(&sReady, true, memory_order_release);
+    DNTLog("hooks: installed; ready (latch undecided until SB+0x749360)");
+}

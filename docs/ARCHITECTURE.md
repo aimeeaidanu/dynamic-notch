@@ -42,14 +42,18 @@ evidence and its confidence levels are in [RESEARCH.md](RESEARCH.md).
 ## Recommended architecture (smallest viable)
 
 A single SpringBoard-only tweak package, `com.aimeeaidanu.dynamicnotch` (dylib `zDynamicNotch.dylib`),
-arrives in M1b. It is **not** part of M0 or M1a and contains:
+implemented in M1b as stage 1 in `tweak/` (module map: RESEARCH.md §8.9). It is not part of M0 or
+M1a and contains:
 
-1. **Guard layer** (`%ctor`, before anything else):
+1. **Guard layer** (constructor, before anything else; order in RESEARCH.md §8.2):
    - Exact target: SpringBoard, `iPhone14,7`, iOS 16.4.1, `/var/jb`.
-   - Kill switch: the file `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` disables everything.
-   - Crash guard: refuses on the third hooked launch within 10 minutes and then stays off until the
-     owner deletes its file (RESEARCH.md §8.2 steps 3 and 7). It decides and writes only after every
-     other check has passed, so clean refusals are never counted.
+   - Arming: disabled by default. It runs only if the arm file
+     `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` exists. The kill switch
+     `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` overrides it.
+   - Crash guard: refuses on the third attempted launch within 10 minutes and then stays off until the
+     owner deletes its file (RESEARCH.md §8.2 steps 3 and 6). It writes its record after the read-only
+     checks and **before** the first call into SpringBoard code, so a crash there is counted while
+     clean refusals are not (RESEARCH.md §8.7 risk 10).
    - **Code fingerprint check**: every hooked C function and IMP must match the instruction words
      recorded by the probe on this firmware. On any mismatch, install nothing and log once.
    - Conflict check: stay inert if a DynamicPeninsula image is loaded. The check runs before
@@ -62,12 +66,12 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
 2. **Enable layer** (final plan: [RESEARCH.md §8.4](RESEARCH.md)): one call-site-scoped hook on
    `SBFEffectiveArtworkSubtype`, the only gate that keeps the aperture off on this device (RESEARCH.md
    §7.3, §7.4; the Jindo feature flag is already on).
-   - Installed with ElleKit `MSHookFunction` in `%ctor`, after the guard. The creators run before
+   - Installed with ElleKit `MSHookFunction` in the constructor, after the guard (plain C hooks, no Logos). The creators run before
      `didFinishLaunching` (RESEARCH.md §7.6, F4).
    - Returns 2556 only to the 10 stage-1 call sites (the aperture controller and its creators, the
      status-bar pill provider, `_completeStartupAfterMainSceneConnect:`, `_enableActivities:`, the mesh
      wrapper's `viewDidLoad` and `SBUIIsSystemApertureEnabled`), matched by the return address. A
-     thread-local token from a
+     one-shot token owned by the calling thread, armed by a
      `-[SBSystemApertureStatusBarPillElementProvider init]` hook covers the pill independently of the
      return address, because a 2532 there would assert. Twelve unattributed Jindo-idiom sites are
      stage-2 candidates, added only with evidence.
@@ -114,21 +118,22 @@ arrives in M1b. It is **not** part of M0 or M1a and contains:
 |---|---|
 | Creation gate is `SBFEffectiveArtworkSubtype`, which pulls in all 2556 consumers | Confirmed (RESEARCH.md §7.3). Handled by the call-site allowlist: each of the 35 consumers in SpringBoard and SpringBoardUIServices is classified (§7.7); direct callers in unscanned images keep 2532. `SBUIIsSystemApertureEnabled` becomes true process-wide (§8.4); Face ID and CoverSheet are acceptance checks |
 | Assertion in unscanned images, later runtime paths, or the 14 scanned sites that keep 2532 untraced while the aperture runs | Not found in the scanned creation path; the untraced sites are an owner decision at the M1a gate. Crash guard for fast loops, kill switch for slow ones (RESEARCH.md §8.7 risks 6 and 9) |
-| Status-bar pill provider asserts if its subtype test fails after the aperture window exists | Allowlisted site plus a thread-local token; latch never falls back after committing (RESEARCH.md §8.4) |
+| Status-bar pill provider asserts if its subtype test fails after the aperture window exists | Allowlisted site plus a per-thread one-shot token, cleared in `@finally`; latch never falls back after committing (RESEARCH.md §8.4) |
 | Island top corners and notch "ears" do not match | Anchor the island so its top edge sits at y = 0. Tune corner radius and curtain in M2 |
 | Face ID glyph or recording indicator are mispositioned or lost | Their consumers stay on 2532. Explicit M1b acceptance checks |
-| An expanded island covers the classic privacy dots (`SBRecordingIndicatorWindow`, level 1125, under the aperture scene at level 10000002) | **Expected** from the plan's geometry, not just possible. Blocking M1b acceptance item. The owner decides at the M1a gate whether it is a known M1b failure to fix from device evidence or a mitigation to try in M1b (RESEARCH.md §8.7 risk 8) |
+| An expanded island covers the classic privacy dots (`SBRecordingIndicatorWindow`, level 1125, under the aperture scene at level 10000002) | **Expected** from the plan's geometry, not just possible. Blocking M1b acceptance item. Owner decision: accepted as a development defect for controlled testing only; no speculative privacy hook; if the first test shows hidden indicators, stop, disable and design a separately reviewed fix (RESEARCH.md §8.7 risk 8, DEVICE_TESTING.md §11.6) |
 | Banner and CoverSheet positions | Acceptance checks. VisibleIsland's `SBBannerWindow` adjustment is a known reference point |
-| Conflict with DynamicPeninsula | The tweak never installs a hook while it is loaded. The load-order guard runs in `%ctor` before any hook (RESEARCH.md §6.9). A later load of DynamicPeninsula is a residual risk for the owner to decide at the M1a gate. The owner decides whether and when to exclude it (Choicy) |
-| Respring loop | Crash guard, kill switch, Dopamine tweak-injection toggle, hard reboot (see DEVICE_TESTING.md) |
+| Conflict with DynamicPeninsula | The tweak never installs a hook while it is loaded. The load-order guard runs in the constructor before any hook (RESEARCH.md §6.9). A later load of DynamicPeninsula is a residual risk the owner accepted for supervised testing only; it is never unhooked live. For the device test the owner excludes it from SpringBoard with Choicy |
+| Respring loop | Crash guard, kill switch, arm file, Dopamine tweak-injection toggle, hard reboot (see DEVICE_TESTING.md §11) |
 
 ## Repository layout
 
 ```
 mk/toolchain.mk   shared Theos configuration (target, CLT overrides, install safety rail)
 probe/            M0: read-only diagnostic dylib (no hooks)
-tweak/            M1b: the DynamicNotch tweak (not yet created; plan in RESEARCH.md §8)
-scripts/          verify-package.sh, disasm-words.sh
+tweak/            M1b: the DynamicNotch tweak, stage 1 (RESEARCH.md §8, module map §8.9)
+scripts/          verify-package.sh (probe), verify-tweak-package.sh, test-tweak-rules.sh,
+                  test-decode-rules.sh, disasm-words.sh
 docs/             this file, RESEARCH, TOOLCHAIN, DEVICE_TESTING, ROADMAP
 ```
 

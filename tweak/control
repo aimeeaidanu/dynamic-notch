@@ -1,0 +1,9 @@
+Package: com.aimeeaidanu.dynamicnotch
+Name: DynamicNotch
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: Native Dynamic Island in the iPhone 14 notch (iPhone14,7, iOS 16.4.1 20E252, Dopamine rootless only). Stage-1 development build for supervised testing: inert until armed by /var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed. See docs/DEVICE_TESTING.md.
+Maintainer: Aidan Chen
+Author: Aidan Chen
+Section: Tweaks
+Depends: mobilesubstrate, firmware (>= 16.4), firmware (<< 16.5)

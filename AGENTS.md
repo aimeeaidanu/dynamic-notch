@@ -45,7 +45,7 @@ stay completely inert on mismatch.
   third-party files are the MIT-licensed Council skill (`.agents/skills/council/`), which is an agent
   process document, not product code.
 - Keep code minimal, modular and readable. Use one Theos subproject per package
-  (`probe/`, later `tweak/`). Shared build settings live in `mk/toolchain.mk`.
+  (`probe/`, `tweak/`). Shared build settings live in `mk/toolchain.mk`.
 - Code compiles with `-Wall -Wextra -Werror` and ARC.
 - Never use assertions or exceptions that can take down SpringBoard. Guard, log and return instead.
 - The probe stays strictly read-only. It installs no hooks and calls no setters. It sends only the
@@ -57,6 +57,9 @@ stay completely inert on mismatch.
 ```sh
 (cd probe && rm -rf packages && gmake package FINALPACKAGE=1)   # gmake clean keeps stale .debs
 scripts/verify-package.sh probe/packages/*.deb
+(cd tweak && rm -rf packages .theos && gmake package FINALPACKAGE=1)
+scripts/verify-tweak-package.sh tweak/packages/*.deb
+scripts/test-tweak-rules.sh && scripts/test-decode-rules.sh
 scripts/disasm-words.sh diagnostics/probe-report.txt [Function]
 ```
 
@@ -68,7 +71,8 @@ Use `gmake` (GNU make 4.x), not `/usr/bin/make` (3.81). Theos lives at `~/theos`
 ```
 mk/toolchain.mk        shared Theos target/toolchain settings and install safety rail
 probe/                 M0 read-only SpringBoard diagnostic (no hooks)
-scripts/               local package verification and offline disassembly helpers
+tweak/                 M1b SpringBoard tweak, stage 1 (zDynamicNotch.dylib; disabled until armed)
+scripts/               package verification (probe and tweak), host rule tests, offline disassembly
 docs/                  architecture, research, toolchain, device testing, roadmap
 diagnostics/           (gitignored) device reports pulled with owner approval
 .agents/skills/council vendored upstream council skill (see its UPSTREAM.md)

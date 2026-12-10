@@ -1,0 +1,302 @@
+#!/bin/sh
+# Host check of the tweak's pure decision rules (tweak/src/DNTRules.h) and its stage-1 fingerprint
+# table (tweak/src/DNTFingerprints.h): arming, crash guard, latch, pill token, call-site answers,
+# notch tolerance, load-order names, and the run-2 stub evidence the call-site table depends on.
+# The exact headers the tweak compiles are built with the CLT clang and run on the Mac. Nothing is
+# installed and no device is touched. Usage: scripts/test-tweak-rules.sh
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/dn-tweak.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+cat > "$work/harness.c" <<'HARNESS'
+#include <stdio.h>
+#include "DNTFingerprints.h"
+#include "DNTRules.h"
+
+static int ok, bad;
+#define CHECK(cond, ...) do { if (cond) ok++; else { bad++; printf("bad: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static DNTGuardState parse(const char *s) { return DNTGuardParse(s, strlen(s)); }
+
+static void test_arming(void) {
+    CHECK(DNTArmingDecide(-1, ENOENT, 0, 1) == DNTArmingArmed, "arm file only -> armed");
+    CHECK(DNTArmingDecide(-1, ENOENT, -1, 0) == DNTArmingNotArmed, "no files -> not armed (default)");
+    CHECK(DNTArmingDecide(-1, ENOENT, 0, 0) == DNTArmingNotArmed, "arm path not a regular file -> not armed");
+    CHECK(DNTArmingDecide(0, 0, 0, 1) == DNTArmingKilled, "kill switch wins over arm file");
+    CHECK(DNTArmingDecide(0, 0, -1, 0) == DNTArmingKilled, "kill switch alone -> killed");
+    CHECK(DNTArmingDecide(-1, EACCES, 0, 1) == DNTArmingKilled, "kill switch state unknown (EACCES) -> killed");
+    CHECK(DNTArmingDecide(-1, ENOTDIR, 0, 1) == DNTArmingKilled, "kill switch state unknown (ENOTDIR) -> killed");
+}
+
+static void test_guard_parse(void) {
+    DNTGuardState s;
+    s = parse("1700000000\n");
+    CHECK(s.kind == DNTGuardTimes && s.count == 1 && s.times[0] == 1700000000, "one time");
+    s = parse("1700000000\n1700000100\n");
+    CHECK(s.kind == DNTGuardTimes && s.count == 2 && s.times[0] == 1700000000 && s.times[1] == 1700000100, "two times");
+    s = parse("5\n3\n");
+    CHECK(s.kind == DNTGuardTimes && s.times[0] == 5 && s.times[1] == 3, "write order kept (not sorted)");
+    CHECK(parse("tripped\n").kind == DNTGuardTripped, "tripped");
+    CHECK(parse("tripped").kind == DNTGuardMalformed, "tripped without newline is malformed");
+    CHECK(parse("tripped\n\n").kind == DNTGuardMalformed, "tripped with extra bytes is malformed");
+    CHECK(parse("").kind == DNTGuardMalformed, "empty file is malformed");
+    CHECK(parse("\n").kind == DNTGuardMalformed, "bare newline is malformed");
+    CHECK(parse("1\n2\n3\n").kind == DNTGuardMalformed, "three lines are malformed");
+    CHECK(parse("1700000000").kind == DNTGuardMalformed, "missing trailing newline is malformed");
+    CHECK(parse("17x0\n").kind == DNTGuardMalformed, "non-digit is malformed");
+    CHECK(parse("-5\n").kind == DNTGuardMalformed, "sign is malformed");
+    CHECK(parse(" 5\n").kind == DNTGuardMalformed, "leading space is malformed");
+    CHECK(parse("5\r\n").kind == DNTGuardMalformed, "CRLF is malformed");
+    CHECK(parse("9223372036854775807\n").kind == DNTGuardTimes, "INT64_MAX parses");
+    CHECK(parse("9223372036854775808\n").kind == DNTGuardMalformed, "INT64_MAX + 1 overflows -> malformed");
+    CHECK(parse("99999999999999999999999\n").kind == DNTGuardMalformed, "long overflow -> malformed");
+    CHECK(DNTGuardParse("5\n\0", 3).kind == DNTGuardMalformed, "embedded NUL is malformed");
+}
+
+static void test_guard_recency(void) {
+    CHECK(DNTGuardIsRecent(1000, 1600), "600 s is recent (boundary)");
+    CHECK(!DNTGuardIsRecent(1000, 1601), "601 s is not recent");
+    CHECK(DNTGuardIsRecent(2000, 1000), "future time (clock set back) counts as recent");
+    CHECK(DNTGuardIsRecent(INT64_MIN, INT64_MAX), "overflowing difference counts as recent");
+    CHECK(DNTGuardIsRecent(INT64_MAX, INT64_MIN), "negative overflow counts as recent");
+}
+
+static void test_guard_decide(void) {
+    DNTGuardState none = { DNTGuardNone, 0, { 0, 0 } }, next;
+    char buffer[DNTGuardMaxBytes];
+    CHECK(DNTGuardDecide(&none, 1000, &next) == DNTGuardRecord && next.count == 1 && next.times[0] == 1000, "none -> [now]");
+    CHECK(DNTGuardSerialize(&next, buffer, sizeof(buffer)) == 5 && memcmp(buffer, "1000\n", 5) == 0, "serialize one");
+
+    DNTGuardState one = parse("1000\n");
+    CHECK(DNTGuardDecide(&one, 1100, &next) == DNTGuardRecord && next.count == 2 && next.times[0] == 1000 && next.times[1] == 1100, "[t] -> [t, now]");
+
+    DNTGuardState two = parse("1000\n1100\n");
+    CHECK(DNTGuardDecide(&two, 1600, &next) == DNTGuardTrip && next.kind == DNTGuardTripped, "third launch within 600 s trips");
+    CHECK(DNTGuardSerialize(&next, buffer, sizeof(buffer)) == 8 && memcmp(buffer, "tripped\n", 8) == 0, "serialize tripped");
+    CHECK(DNTGuardDecide(&two, 1601, &next) == DNTGuardRecord && next.times[0] == 1100 && next.times[1] == 1601, "oldest outside window -> [later, now]");
+
+    DNTGuardState reversed = parse("1100\n100\n");  // clock set back between the two writes
+    CHECK(DNTGuardDecide(&reversed, 2000, &next) == DNTGuardRecord && next.times[0] == 100 && next.times[1] == 2000,
+          "keeps the later-written time, not the larger value");
+    DNTGuardState future = parse("5000\n5100\n");
+    CHECK(DNTGuardDecide(&future, 1000, &next) == DNTGuardTrip, "future times trip (safe direction)");
+
+    DNTGuardState tripped = parse("tripped\n"), malformed = parse("x\n");
+    CHECK(DNTGuardDecide(&tripped, 1000, &next) == DNTGuardRefuse, "tripped -> refuse, no write");
+    CHECK(DNTGuardDecide(&malformed, 1000, &next) == DNTGuardRefuse, "malformed -> refuse, no write");
+
+    // Three launches: record, record, trip; a fourth sees "tripped" and refuses.
+    DNTGuardState state = none;
+    int64_t now = 1700000000;
+    DNTGuardAction actions[3];
+    for (int i = 0; i < 3; i++) {
+        actions[i] = DNTGuardDecide(&state, now + 60 * i, &next);
+        size_t length = DNTGuardSerialize(&next, buffer, sizeof(buffer));
+        state = DNTGuardParse(buffer, length);
+    }
+    CHECK(actions[0] == DNTGuardRecord && actions[1] == DNTGuardRecord && actions[2] == DNTGuardTrip && state.kind == DNTGuardTripped,
+          "round trip: record, record, trip");
+
+    DNTGuardState big = { DNTGuardTimes, 2, { INT64_MAX, INT64_MAX } };
+    CHECK(DNTGuardSerialize(&big, buffer, sizeof(buffer)) == 40, "two INT64_MAX lines fit in 64 bytes");
+    CHECK(DNTGuardSerialize(&big, buffer, 39) == 0, "serialize refuses a short buffer");
+    DNTGuardState negative = { DNTGuardTimes, 1, { -1, 0 } };
+    CHECK(DNTGuardSerialize(&negative, buffer, sizeof(buffer)) == 0, "serialize refuses a negative time");
+    DNTGuardState empty = { DNTGuardTimes, 0, { 0, 0 } };
+    CHECK(DNTGuardSerialize(&empty, buffer, sizeof(buffer)) == 0, "serialize refuses zero times");
+}
+
+static void test_latch(void) {
+    _Atomic int latch = DNTLatchUndecided;
+    int current = -1;
+    CHECK(DNTLatchBegin(&latch, &current) && current == DNTLatchDeciding, "begin owns deciding");
+    CHECK(!DNTLatchBegin(&latch, &current) && current == DNTLatchDeciding, "reentrant begin sees deciding");
+    CHECK(DNTLatchFinish(&latch, 1) == DNTLatchYes && atomic_load(&latch) == DNTLatchYes, "finish yes");
+    CHECK(!DNTLatchBegin(&latch, &current) && current == DNTLatchYes, "begin after yes sees yes");
+    CHECK(DNTLatchRefuse(&latch) == DNTLatchYes && atomic_load(&latch) == DNTLatchYes, "refuse after yes stays yes");
+
+    atomic_store(&latch, DNTLatchUndecided);
+    DNTLatchBegin(&latch, &current);
+    CHECK(DNTLatchFinish(&latch, 0) == DNTLatchNo, "finish no");
+
+    atomic_store(&latch, DNTLatchUndecided);
+    DNTLatchBegin(&latch, &current);
+    CHECK(DNTLatchRefuse(&latch) == DNTLatchNo, "refuse during deciding wins");
+    CHECK(DNTLatchFinish(&latch, 1) == DNTLatchNo && atomic_load(&latch) == DNTLatchNo, "finish after refuse stays no");
+
+    atomic_store(&latch, DNTLatchUndecided);
+    CHECK(DNTLatchRefuse(&latch) == DNTLatchNo, "refuse before decision -> no");
+    CHECK(!DNTLatchBegin(&latch, &current) && current == DNTLatchNo, "begin after refuse sees no");
+    CHECK(DNTLatchRefuse(&latch) == DNTLatchNo, "refuse is idempotent");
+}
+
+static void test_token(void) {
+    _Atomic uintptr_t token = 0;
+    CHECK(DNTTokenArm(&token, 0x111), "arm free token");
+    CHECK(!DNTTokenArm(&token, 0x222), "second thread cannot arm a held token");
+    CHECK(!DNTTokenArm(&token, 0x111), "owner cannot arm twice");
+    CHECK(!DNTTokenConsume(&token, 0x222), "another thread cannot consume it");
+    CHECK(DNTTokenConsume(&token, 0x111), "owner consumes it");
+    CHECK(!DNTTokenConsume(&token, 0x111), "consumed once only");
+    CHECK(atomic_load(&token) == 0, "token free after consume");
+}
+
+static void test_answers(void) {
+    // Return addresses at the run-2 load addresses (derived below in test_stubs; any base works here).
+    uintptr_t returns[DNTStage1SiteCount];
+    const uintptr_t sb = 0x1fb204000, sbui = 0x1d6ffb000;
+    for (int i = 0; i < DNTStage1SiteCount; i++) {
+        returns[i] = (kDNTSites[i].image == DNTImageSpringBoard ? sb : sbui) + kDNTSites[i].offset + 4;
+    }
+    for (int i = 0; i < DNTStage1SiteCount; i++) CHECK(DNTSiteIndex(returns, returns[i]) == i, "site %d matches its return address", i);
+    CHECK(DNTSiteIndex(returns, sb + 0x749360) == -1, "the bl address itself is not a return address");
+    CHECK(DNTSiteIndex(returns, 0) == -1, "null ra");
+    static const uint32_t tierB[] = { 0x65dac, 0x324bc0, 0x3b4e80, 0x457c0c, 0x4ab1d8, 0x5d0954, 0x6c10d4, 0x1afcc8, 0x25815c, 0x14dff0, 0x47bfbc };
+    for (size_t i = 0; i < sizeof(tierB) / sizeof(tierB[0]); i++) {
+        CHECK(DNTSiteIndex(returns, sb + tierB[i] + 4) == -1, "tier-B SB+0x%x excluded", tierB[i]);
+    }
+    CHECK(DNTSiteIndex(returns, sbui + 0x15db8 + 4) == -1, "tier-B SBUI+0x15db8 excluded");
+    CHECK(DNTSiteIndex(returns, sb + 0x26793c + 4) == -1 && DNTSiteIndex(returns, sb + 0x3c0b14 + 4) == -1, "untraced 26793c/3c0b14 excluded");
+    CHECK(DNTSiteIndex(returns, sb + 0x6f18c + 4) == -1, "SBUI offset in the SB image does not match");
+
+    // DNTSubtypeAnswer(ready, site, hadToken, latch, mainThread)
+    for (int latch = DNTLatchUndecided; latch <= DNTLatchNo; latch++) {
+        for (int site = -1; site < DNTStage1SiteCount; site++) {
+            for (int token = 0; token < 2; token++) {
+                for (int main = 0; main < 2; main++) {
+                    DNTAnswer a = DNTSubtypeAnswer(0, site, token, latch, main);
+                    CHECK(a == DNTAnswerNative, "not ready -> native (site %d latch %d)", site, latch);
+                    a = DNTSubtypeAnswer(1, site, token, latch, main);
+                    DNTAnswer expected;
+                    if (site < 0 && !token) expected = DNTAnswerNative;
+                    else if (latch == DNTLatchYes) expected = DNTAnswerIsland;
+                    else if (latch == DNTLatchUndecided && site == DNTDecisionSite && main) expected = DNTAnswerDecide;
+                    else expected = DNTAnswerNative;
+                    CHECK(a == expected, "answer site %d token %d latch %d main %d", site, token, latch, main);
+                }
+            }
+        }
+    }
+    CHECK(DNTSubtypeAnswer(1, -1, 0, DNTLatchYes, 1) == DNTAnswerNative, "unlisted caller after yes -> native");
+    CHECK(DNTSubtypeAnswer(1, -1, 1, DNTLatchYes, 1) == DNTAnswerIsland, "pill token after yes -> island");
+    CHECK(DNTSubtypeAnswer(1, DNTDecisionSite, 0, DNTLatchUndecided, 0) == DNTAnswerNative, "decision site off main -> native");
+    CHECK(DNTSubtypeAnswer(1, 1, 0, DNTLatchUndecided, 1) == DNTAnswerNative, "other site before the decision -> native");
+    CHECK(DNTSubtypeAnswer(1, DNTDecisionSite, 0, DNTLatchDeciding, 1) == DNTAnswerNative, "reentrant decision -> native");
+    CHECK(DNTSubtypeAnswer(1, DNTDecisionSite, 0, DNTLatchNo, 1) == DNTAnswerNative, "latch no -> native, never re-decided");
+}
+
+static void test_notch(void) {
+    CHECK(DNTRectIsNotch(114.333333, 0, 161.333333, 33.666667), "measured notch");
+    CHECK(DNTRectIsNotch(114.343, 0.009, 161.325, 33.675), "within 0.01");
+    CHECK(!DNTRectIsNotch(114.345, 0, 161.333333, 33.666667), "x off by 0.012");
+    CHECK(!DNTRectIsNotch(114.333333, 0, 161.333333, 37.0), "height 37 (island pill) rejected");
+    CHECK(!DNTRectIsNotch(114.333333, 11, 161.333333, 33.666667), "y 11 rejected");
+    CHECK(!DNTRectIsNotch(0, 0, 0, 0), "zero rect rejected");
+}
+
+static void test_load_order(void) {
+    CHECK(strcmp(DNTLastComponent("/a/b/c.dylib"), "c.dylib") == 0 && strcmp(DNTLastComponent("c"), "c") == 0 &&
+          strcmp(DNTLastComponent(NULL), "") == 0, "last component");
+    CHECK(DNTIsPeninsulaName("DynamicPeninsula.dylib") && DNTIsPeninsulaName("DynamicPenUIKit.dylib") &&
+          DNTIsPeninsulaName("dynamicpeninsula.dylib") && !DNTIsPeninsulaName("DynamicNotch.dylib") &&
+          !DNTIsPeninsulaName("zDynamicNotch.dylib") && !DNTIsPeninsulaName(NULL), "DynamicPen* names");
+
+    DNTLoadedScan scan = { 0, 0, 0 };
+    DNTScanLoadedImage(&scan, "/usr/lib/libobjc.A.dylib");
+    DNTScanLoadedImage(&scan, "/private/preboot/X/jb-Y/procursus/usr/lib/libellekit.dylib");
+    DNTScanLoadedImage(&scan, "/private/preboot/X/jb-Y/procursus/usr/lib/TweakInject/Choicy.dylib");
+    DNTScanLoadedImage(&scan, "/private/preboot/X/jb-Y/procursus/usr/lib/TweakInject/aTweak.dylib");
+    DNTScanLoadedImage(&scan, "/private/preboot/X/jb-Y/procursus/usr/lib/TweakInject/zDynamicNotch.dylib");
+    CHECK(!scan.sawPeninsula && scan.before == 2 && scan.after == 0, "normal scan: two before, none after, own image neutral");
+    DNTScanLoadedImage(&scan, "/private/preboot/X/jb-Y/procursus/usr/lib/TweakInject/zz.dylib");
+    CHECK(scan.after == 1, "zz.dylib sorts after ours");
+    DNTScanLoadedImage(&scan, "/elsewhere/DynamicPeninsula.dylib");
+    CHECK(scan.sawPeninsula && scan.before == 2, "DynamicPen* anywhere is seen; outside TweakInject not counted");
+
+    CHECK(DNTDirectoryEntrySortsAfter("zz.dylib") && DNTDirectoryEntrySortsAfter("zebra.dylib") &&
+          DNTDirectoryEntrySortsAfter("~x.dylib"), "after: zz, zebra, ~x");
+    CHECK(!DNTDirectoryEntrySortsAfter("zDynamicNotch.dylib") && !DNTDirectoryEntrySortsAfter("zDynamicNotch.plist") &&
+          !DNTDirectoryEntrySortsAfter("zz.plist") && !DNTDirectoryEntrySortsAfter("Choicy.dylib") &&
+          !DNTDirectoryEntrySortsAfter("aTweak.dylib") && !DNTDirectoryEntrySortsAfter("DynamicPeninsula.dylib") &&
+          !DNTDirectoryEntrySortsAfter(".dylib") && !DNTDirectoryEntrySortsAfter(".") && !DNTDirectoryEntrySortsAfter(".."),
+          "not after: own, plists, earlier names, dot entries");
+}
+
+typedef struct { uintptr_t pc; uint32_t words[4]; } Stub;
+
+static uintptr_t direct(const Stub *s) {
+    DNTStub d = DNTDecodeStub(s->words, s->pc);
+    return d.kind == DNPStubDirect ? d.value : 0;
+}
+
+static void test_stubs(void) {
+    // Run-2 import stubs (diagnostics/run2, words verbatim). All three S stubs must branch to the same
+    // function; so must both SBSEnableJindo stubs.
+    static const Stub sStubs[] = {
+        { 0x201f76300, { 0xf0df7110, 0x91246210, 0xd61f0200, 0xd4200020 } },  // SpringBoard
+        { 0x1d8eaa4d0, { 0xf0f3f770, 0x91246210, 0xd61f0200, 0xd4200020 } },  // SpringBoardUIServices
+        { 0x1fb1a18e0, { 0x90e2dfd0, 0x91246210, 0xd61f0200, 0xd4200020 } },
+    };
+    static const Stub jStubs[] = {
+        { 0x201f76b10, { 0x90e10130, 0x910b5210, 0xd61f0200, 0xd4200020 } },
+        { 0x1d8eaa660, { 0x90f58790, 0x910b5210, 0xd61f0200, 0xd4200020 } },
+    };
+    uintptr_t s = direct(&sStubs[0]);
+    CHECK(s != 0, "S stub decodes as direct");
+    for (int i = 1; i < 3; i++) CHECK(direct(&sStubs[i]) == s, "S stub %d reaches the same S", i);
+    uintptr_t j = direct(&jStubs[0]);
+    CHECK(j != 0 && direct(&jStubs[1]) == j && j != s, "both SBSEnableJindo stubs reach one function, not S");
+
+    // Every stage-1 site's bl, at the run-2 image base derived from site 0, reaches its image's S stub.
+    uintptr_t sb = sStubs[0].pc - (DNPBranchImm26Target(kDNTSites[0].words[4], kDNTSites[0].offset) - kDNTSites[0].offset) - kDNTSites[0].offset;
+    uintptr_t sbui = 0;
+    for (int i = 0; i < DNTStage1SiteCount; i++) {
+        if (kDNTSites[i].image != DNTImageUIServices) continue;
+        sbui = sStubs[1].pc - (DNPBranchImm26Target(kDNTSites[i].words[4], kDNTSites[i].offset) - kDNTSites[i].offset) - kDNTSites[i].offset;
+    }
+    CHECK(sb == 0x1fb204000 && sbui == 0x1d6ffb000, "derived bases are the run-2 bases");
+    int sbSites = 0, sbuiSites = 0;
+    for (int i = 0; i < DNTStage1SiteCount; i++) {
+        const DNTSite *site = &kDNTSites[i];
+        uintptr_t base = site->image == DNTImageSpringBoard ? sb : sbui;
+        uintptr_t stub = site->image == DNTImageSpringBoard ? sStubs[0].pc : sStubs[1].pc;
+        CHECK(DNPIsDirectCall(site->words[4]), "site 0x%x: words[4] is a bl", site->offset);
+        CHECK(DNPBranchImm26Target(site->words[4], base + site->offset) == stub, "site 0x%x: bl reaches its S stub", site->offset);
+        uint32_t imm = 0;
+        CHECK(DNPIsCmpImmediate(site->words[5], &imm) && (imm == 2556 || imm == 2796), "site 0x%x: cmp x0 with 2556 or 2796 follows (Jindo subtypes)", site->offset);
+        if (site->image == DNTImageSpringBoard) sbSites++;
+        else sbuiSites++;
+    }
+    CHECK(sbSites == 9 && sbuiSites == 1, "tier A: 9 SpringBoard sites and 1 SpringBoardUIServices site");
+    CHECK(kDNTSites[DNTDecisionSite].offset == 0x749360 && kDNTSites[DNTPillSiteIndex].offset == 0x4fe9ec, "decision and pill indices");
+    CHECK(kDNTPillInitOffset + 0x28 == kDNTSites[DNTPillSiteIndex].offset, "pill init + 0x28 is its S call");
+    CHECK(DNTWordsEqual(&kDNTPillInitWords[6], kDNTSites[DNTPillSiteIndex].words, 9), "pill init words contain the 4fe9ec window");
+    // Stage-2 SBUI 15db8 (excluded) reaches the same SBUI S stub: cross-checks the derived SBUI base.
+    CHECK(DNPBranchImm26Target(0x947a65c6, sbui + 0x15db8) == sStubs[1].pc, "SBUI 15db8 cross-check");
+    for (int i = 0; i < DNTStage1SiteCount; i++) {
+        for (int k = i + 1; k < DNTStage1SiteCount; k++) {
+            CHECK(kDNTSites[i].image != kDNTSites[k].image || kDNTSites[i].offset != kDNTSites[k].offset, "sites %d/%d distinct", i, k);
+        }
+    }
+    CHECK(kDNTSubtypeWords[0] == 0xd503237f && kDNTSubtypeWords[10] == 0xd65f0fff, "S starts with pacibsp, returns with retab");
+}
+
+int main(void) {
+    test_arming();
+    test_guard_parse();
+    test_guard_recency();
+    test_guard_decide();
+    test_latch();
+    test_token();
+    test_answers();
+    test_notch();
+    test_load_order();
+    test_stubs();
+    printf("%d ok, %d bad\n", ok, bad);
+    return bad != 0;
+}
+HARNESS
+
+clang -std=c11 -Wall -Wextra -Werror -I"$root/tweak/src" -I"$root/probe/src" "$work/harness.c" -o "$work/harness"
+"$work/harness"

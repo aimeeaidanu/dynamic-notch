@@ -211,8 +211,8 @@ static inline int DNTTokenConsume(_Atomic uintptr_t *token, uintptr_t self) {
 #pragma mark - Call sites and answers
 
 // DNTActivitySite is da298 in -[SpringBoard _enableActivities:], the one-shot creation of the activity
-// observer (RESEARCH.md §8.10).
-enum { DNTStage1SiteCount = 10, DNTDecisionSite = 0, DNTActivitySite = 7 };
+// observer (RESEARCH.md §8.10). DNTEnabledSite is SBUI 6f18c, the S call in SBUIIsSystemApertureEnabled.
+enum { DNTStage1SiteCount = 10, DNTDecisionSite = 0, DNTActivitySite = 7, DNTEnabledSite = 9 };
 
 // Index of the stage-1 site whose return address (site + 4) equals ra, or -1.
 static inline int DNTSiteIndex(const uintptr_t returns[DNTStage1SiteCount], uintptr_t ra) {
@@ -239,6 +239,35 @@ static inline DNTAnswer DNTSubtypeAnswer(int ready, int site, int hadToken, int 
     if (latch == DNTLatchUndecided && site == DNTDecisionSite && mainThread) return DNTAnswerDecide;
     if (latch == DNTLatchUndecided && site == DNTActivitySite && mainThread) return DNTAnswerTryDecide;
     return DNTAnswerNative;
+}
+
+#pragma mark - Caller trace (diagnostic only, RESEARCH.md §8.11)
+
+// A set of trace keys in fixed slots (0 = empty). Slots are only ever filled, never cleared, so a
+// key is always found before the first empty slot. Key: a return address (instructions are 4-byte
+// aligned, so bits 0-1 are free) with the answer in bit 0 and the kind in bit 1.
+enum { DNTTraceSlotCount = 64, DNTTraceIsland = 1, DNTTraceViaEnabled = 2 };
+
+static inline uintptr_t DNTTraceKey(uintptr_t returnAddress, int island, int viaEnabled) {
+    return (returnAddress & ~(uintptr_t)3) | (island ? DNTTraceIsland : 0) | (viaEnabled ? DNTTraceViaEnabled : 0);
+}
+
+typedef enum {
+    DNTTraceSeen = 0,  // already recorded (or key 0): log nothing
+    DNTTraceNew,       // recorded now, by this caller only: log it once
+    DNTTraceFull,      // every slot holds another key
+} DNTTraceResult;
+
+static inline DNTTraceResult DNTTraceRecord(_Atomic uintptr_t *slots, int count, uintptr_t key) {
+    if (!key) return DNTTraceSeen;
+    for (int i = 0; i < count; i++) {
+        uintptr_t current = atomic_load(&slots[i]);
+        if (current == key) return DNTTraceSeen;
+        if (current != 0) continue;
+        if (atomic_compare_exchange_strong(&slots[i], &current, key)) return DNTTraceNew;
+        if (current == key) return DNTTraceSeen;  // another thread recorded the same key here
+    }
+    return DNTTraceFull;
 }
 
 #pragma mark - Code fingerprints
@@ -292,6 +321,13 @@ static inline int DNTIsPeninsulaName(const char *name) {
 
 static inline int DNTIsTweakInjectPath(const char *path) {
     return path && strstr(path, "/usr/lib/TweakInject/") != NULL;
+}
+
+// Apple's own images (the shared cache paths). Their names may appear in logs; any other image is
+// logged without its name (DNTLog.h). TweakInject is excluded even under a /usr/lib/ path.
+static inline int DNTIsSystemImagePath(const char *path) {
+    if (!path || DNTIsTweakInjectPath(path)) return 0;
+    return strncmp(path, "/System/Library/", 16) == 0 || strncmp(path, "/usr/lib/", 9) == 0;
 }
 
 static inline int DNTHasDylibSuffix(const char *name) {

@@ -353,7 +353,7 @@ Fill the "Observed" column from the `Screen` section and record the result in RE
 
 ## 11. M1b tweak (stage 1)
 
-The tweak is `com.aimeeaidanu.dynamicnotch` 0.1.1. It installs one file into SpringBoard,
+The tweak is `com.aimeeaidanu.dynamicnotch` 0.1.2 (0.1.1 plus diagnostic logging only, §11.10). It installs one file into SpringBoard,
 `zDynamicNotch.dylib`, with the filter `com.apple.springboard`. The design is in RESEARCH.md §8 and
 ARCHITECTURE.md. The owner runs every step and approves each device action (install, arm, respring,
 remove) in the current session. Agents never touch the phone.
@@ -415,17 +415,17 @@ latch is decided. Changing them takes effect at the next respring.
    rebuild:
 
    ```sh
-   shasum -a 256 diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.1_iphoneos-arm64.deb
-   scripts/verify-tweak-package.sh diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.1_iphoneos-arm64.deb
+   shasum -a 256 diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.2_iphoneos-arm64.deb
+   scripts/verify-tweak-package.sh diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.2_iphoneos-arm64.deb
    ```
 
    The first must print the `.deb` digest from the PR. The second must print `ALL CHECKS PASSED` and
    the dylib and plist digests from the PR. (A self-built `.deb` from the reviewed commit has a
    different `.deb` digest but the same payload digests; TOOLCHAIN.md §Reproducibility.)
 2. **Install** as in §3 steps 1–3, but check that Filza shows `com.aimeeaidanu.dynamicnotch` version
-   `0.1.1`. If Filza offers **Respring**, tap **Done** instead. **Upgrading over 0.1.0:** before
-   installing, delete the arm file and `tweak.launches` in Filza so that the §11.3 preconditions hold
-   again, then install over 0.1.0 and continue with steps 3–6 as written.
+   `0.1.2`. If Filza offers **Respring**, tap **Done** instead. **Upgrading over 0.1.0 or 0.1.1:**
+   before installing, delete the arm file and `tweak.launches` in Filza so that the §11.3
+   preconditions hold again, then install over the old version and continue with steps 3–6 as written.
 3. **Optional inert check.** Respring. Nothing must change, and the guard file must not appear.
    Console.app shows `start: inert, not armed (no arm file)`.
 4. **Arm.** In Filza, go to `/var/mobile/Library/Preferences/`, tap **+** → **Create File**, name it
@@ -451,6 +451,8 @@ geometry: sensorRegionSize … x … -> notch
 geometry: minimumScreenEdgeInsets.top … -> 0
 subtype: pill token consumed at SB+0x4fe9ec (expected)
 subtype: first island answer at SB+0x…                               one per site that runs after yes
+trace: …                                                             0.1.2 diagnostics, any order (§11.10)
+activity (after _enableActivities:): …                               0.1.2 diagnostics (§11.10)
 ```
 
 For the activity check (stage 2, timer), the deciding information is whether a `da298` line appears:
@@ -626,3 +628,69 @@ If Settings shows a version below 2.0, stop and tell the agent before installing
 4. Restore Choicy to the §11.3 screenshots.
 5. Respring. Check that DynamicPeninsula works again (start a timer).
 6. Compare Sileo's Installed tab with the §11.3 screenshots: they must match (DynamicNotch is gone).
+
+### 11.10 Retest 3: the 0.1.2 diagnostic build (owner)
+
+0.1.2 behaves exactly like 0.1.1: same sites, same answers, same latch, guards and geometry. It only
+adds one-time log lines (RESEARCH.md §8.11) that show where the timer stops. Every §11 rule still
+applies, including the standing rule in §11.6 and the stop conditions in §11.7.
+
+**Capture.** Console.app streaming can miss lines. This time collect the full log from the Mac after
+the test instead; this reads the phone's log over the cable and changes nothing on it (it needs the
+Mac's administrator password):
+
+```sh
+mkdir -p diagnostics/test3
+sudo log collect --device --last 15m --output diagnostics/test3/test3.logarchive
+```
+
+Run it within 15 minutes of the respring (or use a larger `--last`). The archive holds all of the
+phone's recent logs, including personal data: it stays in `diagnostics/` (gitignored), is never
+committed, and the agent reads it only if you ask. Console.app streaming at the same time is fine.
+
+**Steps** (note the clock time of each step to the second):
+
+1. Install and arm as in §11.4 (upgrade note in step 2), then respring once. Do not touch the phone
+   for 30 seconds after the Lock Screen appears.
+2. Unlock. Open Clock, start a 5-minute timer (note the time), go to the Home Screen, wait 15 seconds.
+3. Lock the phone and look at the Lock Screen: does the timer show there? Unlock.
+4. Open Clock, cancel the timer (note the time).
+5. Optional, if time allows: play something in Music for 15 seconds, then pause (note both times).
+6. Then continue with §11.6 stage 3 (privacy indicators before any soak) only if you also want to
+   test them this time. The standing rule applies throughout.
+7. Collect the archive (above), within 15 minutes of step 1.
+
+**What to send.** The step times, whether the timer appeared in the island or on the Lock Screen, and
+the tweak's lines, which hold no personal data:
+
+```sh
+log show --archive diagnostics/test3/test3.logarchive --style compact \
+    --predicate 'subsystem == "com.aimeeaidanu.dynamicnotch"' > diagnostics/test3/dynamicnotch.txt
+```
+
+If you are willing, also the Apple lines from the 40 seconds around the timer start (replace the
+times; this file can contain personal data, so look through it first):
+
+```sh
+log show --archive diagnostics/test3/test3.logarchive --style compact \
+    --start '2026-12-13 16:20:00' --end '2026-12-13 16:20:40' \
+    --predicate 'process == "SpringBoard" OR process == "MobileTimer" OR eventMessage CONTAINS[c] "aperture" OR eventMessage CONTAINS[c] "activit"' \
+    > diagnostics/test3/timer-window.txt
+```
+
+**New lines in 0.1.2** (each appears once):
+
+| Line | Meaning |
+| --- | --- |
+| `trace: SBUIIsSystemApertureEnabled native (NO) for call at <image>+0x… (latch undecided, …)` | A caller that asked before the latch; the agent checks whether it keeps the NO |
+| `trace: SBUIIsSystemApertureEnabled island (YES) for call at SB+0x25b980 …` | `SBActivityManager` received an activity (expected at the timer start) |
+| `trace: SBUIIsSystemApertureEnabled island (YES) for call at SB+0x697c9c …` | SpringBoard created a hosted-scene island element |
+| `trace: S native for unlisted call at <image>+0x… (…)` | A caller outside the allowlist ran; the times show which ones run at the timer start |
+| `activity (after _enableActivities:): SpringBoard._activitySystemApertureElementObserver = …` | The observer exists (a class name) or not (`nil`) |
+| `activity (…): observer ivars 1: …`, `activity (…): SBActivityManager ivars 1: …` | The observer's and the manager's state, including `has-observer` or `no-observer` |
+| `activity (1 s after the first activity start): …` | The same state just after the first activity started |
+| `resolve: SBUIIsSystemApertureEnabled frame mismatch; its callers are not traced` | Not expected; the tweak runs as 0.1.1 without the caller lines. Report it |
+| `trace: all 64 entries used; …` | The trace is full; later new callers are not logged. Not a fault |
+
+`a non-system image` or `a non-system class` in a line means something outside Apple's code; the
+tweak does not log its name.

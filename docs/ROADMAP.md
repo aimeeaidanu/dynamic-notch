@@ -41,8 +41,9 @@ is §8.9.
 
 Status: **stage 1 implemented** (steps 1–3 below), pending the M1b review gate. Supervised device
 test 1 (0.1.0) was stable and the notch animated, but a timer showed no Live Activity; 0.1.1
-corrects the activity observer timing (RESEARCH.md §8.10) and awaits the retest
-(DEVICE_TESTING.md §11). The package is disabled by default until armed.
+corrected the activity observer timing (RESEARCH.md §8.10), and test 2 showed that this was not the
+cause. 0.1.2 adds diagnostic logging only (RESEARCH.md §8.11) and awaits the retest
+(DEVICE_TESTING.md §11.10). The package is disabled by default until armed.
 
 - **Guard layer**, which runs completely in the constructor **before any hook is installed**. If any check
   fails, nothing is installed. Hooks that are installed but pass through while DynamicPeninsula runs

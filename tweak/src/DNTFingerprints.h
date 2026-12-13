@@ -39,6 +39,16 @@ static const DNTSite kDNTSites[DNTStage1SiteCount] = {
     { DNTImageUIServices,  0x06f18c, { 0xaa0003f5, 0x947902ec, 0x947902e3, 0x340001d5, 0x947900d1, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000221 } },
 };
 
+// SBUIIsSystemApertureEnabled +0x00...+0x3c (run 2). With the 6f18c site window (+0x40...+0x60) this
+// covers everything up to its S call: the frame record is built at +0x0c/+0x10 and x29 is not
+// written again before +0x50, so at 6f18c the caller's return address is one frame up. Used only by
+// the diagnostic caller trace (RESEARCH.md §8.11); a mismatch disables the trace, nothing else.
+static const uint32_t kDNTEnabledOffset = 0x6f13c;
+static const uint32_t kDNTEnabledWords[16] = {
+    0xd503237f, 0xa9bd57f6, 0xa9014ff4, 0xa9027bfd, 0x910083fd, 0x901acde8, 0xf940a500, 0x940150ea,
+    0x947902a1, 0xaa0003f3, 0x94013fc7, 0x9479029e, 0xaa0003f4, 0xb01e0e82, 0x912f8042, 0x94014e72,
+};
+
 // -[SBSystemApertureStatusBarPillElementProvider init] starts 0x28 before its S call at 4fe9ec.
 static const uint32_t kDNTPillInitOffset = 0x4fe9c4;
 

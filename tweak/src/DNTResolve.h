@@ -21,6 +21,11 @@ typedef struct {
     IMP _Nullable pillInitIMP;
     IMP _Nullable sensorRegionSizeIMP;
     IMP _Nullable minimumScreenEdgeInsetsIMP;
+    // Diagnostic caller trace only (RESEARCH.md §8.11): image bases for log offsets, and whether
+    // SBUIIsSystemApertureEnabled matched kDNTEnabledWords (else its callers are not traced).
+    uintptr_t springBoardBase;
+    uintptr_t uiServicesBase;
+    BOOL enabledFrameVerified;
 } DNTTargets;
 
 /// Fills *targets. NO (logged once with the failing item) on any mismatch.

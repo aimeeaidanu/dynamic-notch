@@ -1,8 +1,8 @@
 #!/bin/sh
 # Host check of the tweak's pure decision rules (tweak/src/DNTRules.h) and its stage-1 fingerprint
 # table (tweak/src/DNTFingerprints.h): arming, crash guard, latch, pill token, call-site answers,
-# notch tolerance, load-order names, the TweakInject directory scan, and the run-2 stub evidence the
-# call-site table depends on.
+# notch tolerance, load-order names, the TweakInject directory scan, the run-2 stub evidence the
+# call-site table depends on, and the diagnostic caller trace (set, image names, frame words).
 # The exact headers the tweak compiles are built with the CLT clang and run on the Mac. Nothing is
 # installed and no device is touched. Usage: scripts/test-tweak-rules.sh
 set -eu
@@ -375,6 +375,40 @@ static void test_stubs(void) {
     CHECK(kDNTSubtypeWords[0] == 0xd503237f && kDNTSubtypeWords[10] == 0xd65f0fff, "S starts with pacibsp, returns with retab");
 }
 
+static void test_trace(void) {
+    _Atomic uintptr_t slots[3] = { 0, 0, 0 };
+    uintptr_t a = 0x1800001000, b = 0x1800002000;
+    CHECK(DNTTraceKey(a, 0, 0) == a, "native direct key is the return address");
+    CHECK(DNTTraceKey(a, 1, 0) == (a | 1) && DNTTraceKey(a, 0, 1) == (a | 2) && DNTTraceKey(a, 1, 1) == (a | 3),
+          "answer in bit 0, kind in bit 1");
+    CHECK(DNTTraceKey(a | 3, 0, 0) == a, "low bits of the address are cleared");
+    CHECK(DNTTraceRecord(slots, 3, 0) == DNTTraceSeen && slots[0] == 0, "key 0 is never recorded");
+    CHECK(DNTTraceRecord(slots, 3, a) == DNTTraceNew, "first key is new");
+    CHECK(DNTTraceRecord(slots, 3, a) == DNTTraceSeen, "same key again is seen");
+    CHECK(DNTTraceRecord(slots, 3, a | 1) == DNTTraceNew, "same caller, other answer is new");
+    CHECK(DNTTraceRecord(slots, 3, b) == DNTTraceNew, "third key fills the table");
+    CHECK(DNTTraceRecord(slots, 3, b | 2) == DNTTraceFull, "fourth key: full");
+    CHECK(DNTTraceRecord(slots, 3, a | 1) == DNTTraceSeen && DNTTraceRecord(slots, 3, b) == DNTTraceSeen,
+          "recorded keys are still seen when full");
+    CHECK(slots[0] == a && slots[1] == (a | 1) && slots[2] == b, "slots filled in order");
+
+    CHECK(DNTIsSystemImagePath("/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard"), "system framework");
+    CHECK(DNTIsSystemImagePath("/usr/lib/libobjc.A.dylib"), "system library");
+    CHECK(!DNTIsSystemImagePath("/usr/lib/TweakInject/x.dylib"), "TweakInject under /usr/lib is not system");
+    CHECK(!DNTIsSystemImagePath("/var/jb/usr/lib/TweakInject/x.dylib"), "rootless TweakInject is not system");
+    CHECK(!DNTIsSystemImagePath("/private/preboot/x/jb/usr/lib/x.dylib"), "jailbreak root is not system");
+    CHECK(!DNTIsSystemImagePath("/var/containers/Bundle/Application/x/x.app/x"), "app is not system");
+    CHECK(!DNTIsSystemImagePath("/System/Libraryx/y"), "prefix must end at a slash");
+    CHECK(!DNTIsSystemImagePath(NULL) && !DNTIsSystemImagePath(""), "NULL and empty are not system");
+
+    // The trace's frame check covers SBUIIsSystemApertureEnabled from its entry to the 6f18c window.
+    CHECK(kDNTSites[DNTEnabledSite].image == DNTImageUIServices && kDNTSites[DNTEnabledSite].offset == 0x6f18c,
+          "enabled index is SBUI 6f18c");
+    CHECK(kDNTEnabledOffset + 16 * 4 == kDNTSites[DNTEnabledSite].offset - 0x10, "words end where the site window starts");
+    CHECK(kDNTEnabledWords[0] == 0xd503237f, "starts with pacibsp");
+    CHECK(kDNTEnabledWords[3] == 0xa9027bfd && kDNTEnabledWords[4] == 0x910083fd, "stp x29, x30, [sp, #0x20]; add x29, sp, #0x20");
+}
+
 int main(void) {
     test_arming();
     test_guard_parse();
@@ -387,6 +421,7 @@ int main(void) {
     test_load_order();
     test_directory_scan();
     test_stubs();
+    test_trace();
     printf("%d ok, %d bad\n", ok, bad);
     return bad != 0;
 }

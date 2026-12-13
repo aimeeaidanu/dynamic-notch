@@ -1620,6 +1620,7 @@ the record (§8.7); disabled by default until armed.
 | `DNTEnable.m` | S replacement, latch, pill token, add-image callback, hook installation. |
 | `DNTGeometry.m` | The two metric hooks and the notch check. |
 | `DNTLog.m` | os_log handle. |
+| `DNTTrace.m` | 0.1.2 diagnostic only (§8.11): one-time caller trace and activity-observer state dumps. Changes no answer. |
 
 **Code-generation evidence** (disassembly of the linked `zDynamicNotch.dylib`, `otool -tvV`; Confirmed,
 for the M1b build):
@@ -1651,6 +1652,8 @@ pill's call is the first S call on its thread after `init` entry holds outside t
   answer rule (not ready is 2532 for every input, then named cases; tier B and the untraced sites get
   2532), the notch tolerance, the load-order names, the TweakInject directory scan (end of directory,
   read errors at the first entry, mid-listing and in place of the end, and the 512-entry bound),
+  the 0.1.2 caller trace (key encoding, the slot set including full and duplicate cases, the Apple
+  image-path rule, and that `kDNTEnabledWords` ends where the `6f18c` window starts),
   and the fingerprint tables against run 2: all three S stubs decode to one target, both
   `SBSEnableJindo` stubs agree and differ from S, every tier-A `bl` reaches its image's S stub from
   the derived image bases, and each window's word 5 compares with 2556 or 2796.
@@ -1700,8 +1703,8 @@ both orders are consistent with the data. No new probe run or IPSW was used (ris
   SpringBoard's own elements do. It matches every observation and §8.7 risk 5 predicted this kind
   of cached early NO. It is not proven, because the order is unknown.
 - **B.** Out-of-process clients still see `SBSIsSystemApertureAvailable() == NO` (§8.7 risk 4) and
-  withhold island content. No dumped code shows such a gate, and fixing it would need injection
-  outside SpringBoard, which is out of scope.
+  withhold island content. Fixing it would need injection outside SpringBoard, which is out of
+  scope. (Correction in §8.11: a dumped client-side gate of this kind does exist, SBUI `66b68`.)
 
 **Correction (0.1.1), smallest change that removes A without new reach:** `da298` may also decide the
 latch, **tentatively**. On the main thread with the latch undecided, it runs the same checks as
@@ -1724,6 +1727,109 @@ supervised test shows from Console.app alone which branch ran (a `da298` decisio
 island line after `749360`, or neither). If the timer is still missing although `da298` decided
 "yes" or was answered after "yes", hypothesis A is refuted, and B or an untraced tier-B site is next; a further change needs new
 evidence and a separate review.
+
+### 8.11 Device test 2: timer still missing (0.1.2 diagnostic build)
+
+**Owner-reported results (0.1.1, 2026-12-13).** SpringBoard resprang normally; Personal Focus showed
+in the native island on the second respring; the Clock timer still did not appear. Console.app
+showed the conflict guard, fingerprints, hook installation, geometry and pill-token lines. The lines
+the owner quoted:
+
+```
+16:20:25.409338  subtype: native answer at SBUI+0x6f18c (latch undecided, main thread)
+16:20:25.454396  geometry: sensorRegionSize 125.000 x 36.667 -> notch
+16:20:25.456213  subtype: pill token consumed at SB+0x4fe9ec (expected)
+16:20:28.438461  subtype: first island answer at SB+0xda298
+```
+
+The capture may be incomplete (the latch line was not quoted), so only what these lines imply is used.
+
+**Confirmed:**
+
+1. **Hypothesis A is refuted for this launch.** `first island answer` is logged only when the latch
+   already reads "yes", so `-[SpringBoard _enableActivities:]` ran about 3 s after the latch was decided
+   (the geometry line needs "yes") and got 2556 at `da298`. A `da298` decision would log `latch:
+   decided … at SB+0xda298` instead; none was quoted.
+2. **The observer branch was taken (L3).** After `bl S` at +0x9c the code compares with 2796 (`b.eq`
+   to +0xb0) and 2556 (`b.ne` to +0x144); +0xb0/+0xb4 load the `SBActivitySystemApertureElementObserver`
+   classref and +0xb8 calls `objc_alloc_init`. So with 2556 the observer is allocated. What follows
+   (+0xbc: `adrp`, `ldrsw` of an ivar offset, `ldr` of the old value) is the start of the store; how
+   the observer is registered with `SBActivityManager` or the aperture is **not dumped**. Passing
+   `da298` therefore does not prove registration.
+3. **One `SBUIIsSystemApertureEnabled` call ran before the latch** on the main thread, about 45 ms
+   before the geometry line, and got NO. Its caller is not known (the 0.1.0/0.1.1 log names only the
+   S site, `6f18c`).
+4. **The 12 scanned callers of `SBUIIsSystemApertureEnabled` do not cache the result in their visible
+   windows (L3, 9 words each).** Each one branches on `w0` at once (`tbnz`/`tbz`/`cbz`, `csel` into a
+   register, `eor` into a register); none stores it. Whether a register value is stored later, and what
+   callers in unscanned images do, is unknown.
+5. **A client-side gate exists (L3).** `-[SBUISystemApertureElementPresentationSession
+   activateWithElementProvider:]` +0x28 calls `SBUIIsSystemApertureEnabled` and `tbz w0, #0` skips
+   0x90 bytes ahead when it is NO (what it skips is not dumped). `SBUIIsSystemApertureEnabled`
+   compares the main bundle identifier with `com.apple.springboard` (+0x1c…+0x3c) and, in any other
+   process, tail-calls `SBSIsSystemApertureAvailable` (+0xa0), which is cached from MobileGestalt
+   (2532 → NO, §7.3). So in every process except SpringBoard this API refuses to activate.
+   `-[SBSystemApertureSceneElement initWithScene:statusBarStyleOverridesSuppresser:readyForPresentationHandler:]`
+   (`697c9c`, SpringBoard) also tests it. **Inference from class names only** (run-2 class list):
+   ActivityUIServices in SpringBoard has `ActivitySystemApertureSceneHandle`, and
+   `SBSSystemApertureSceneCreationRequestServer` exists, so island content from other processes
+   probably arrives as hosted scenes.
+
+**Not determinable from existing data:** whether `SBActivityManager` receives the timer at all
+(`_activityStartedWithContentUpdate:`), whether the observer is registered, which process supplies
+the timer's island content, and which client-side checks it makes.
+
+**Hypotheses, in order of evidence:**
+
+- **B (now leading).** The timer's island content comes from another process (the Clock app or an
+  activity renderer) that tests `SBUIIsSystemApertureEnabled`/`SBSIsSystemApertureAvailable`, gets NO,
+  and never presents or never reports its scene ready. Consistent with: SpringBoard-internal
+  elements (Focus) work; the activity observer exists. Supported by the client-side gate (5). If
+  confirmed, the fix needs injection outside SpringBoard: an owner decision, not part of stage 1.
+- **C.** The observer is created but not registered, or registration needs something that is still
+  on 2532 (an unlisted or tier-B site in `SBActivityManager` or the observer). Tier-B `25815c`
+  (function `258104`) lies just before `SBActivityManager`'s methods (`25b980`, `25c08c`), so it is
+  the first tier-B site to watch; no evidence ties it to activities yet.
+- **D.** An early caller cached the pre-latch NO (3). Not supported by any scanned caller (4).
+
+**0.1.2: narrowly scoped logging, no behavior change.** No new hook, no new allowlisted site, no
+change to any answer, the latch, the guards or the geometry. `DNTTrace.m` adds, all logged once:
+
+- **`SBUIIsSystemApertureEnabled` callers.** At site `6f18c` (x30 already matched), the return
+  address one frame up is the caller of `SBUIIsSystemApertureEnabled`. This is read only if the
+  function's first 16 words (+0x00…+0x3c, `kDNTEnabledWords`) matched at startup: with the `6f18c`
+  window they cover everything up to the S call. The frame record is built at +0x0c/+0x10
+  (`stp x29, x30, [sp, #0x20]; add x29, sp, #0x20`), and the code from +0x14 to +0x50 contains only
+  `adrp`/`ldr x0`/`mov`/`add x2` and `bl` (disassembled: no write to `x29`; `cbz w21` at +0x4c skips the
+  S call). The read also refuses a frame pointer that does not lead up the stack within 64 KiB. A
+  mismatch turns the trace off and changes nothing else. One line per caller and answer:
+  `trace: SBUIIsSystemApertureEnabled island (YES)|native (NO) for call at <image>+0x… (latch …, … thread)`.
+  A tail call (SB `60454`) shows up as the call to the function that tail-called it.
+- **Unlisted S callers.** `trace: S native for unlisted call at <image>+0x… (…)`, once per call
+  address: tier-B and excluded sites, and S callers in unscanned images, with timestamps.
+- **Observer state.** After the first island answer at `da298` (whether by a decision there or after
+  "yes"), and 1 s after the first island answer to `-[SBActivityManager _activityStartedWithContentUpdate:]`
+  (`25b980`), the main queue logs `SpringBoard._activitySystemApertureElementObserver` (nil or its class),
+  the observer's object ivars (nil or class, collection counts), and the object ivars of an
+  `SBActivityManager` held by the observer or by SpringBoard, with `has-observer`/`no-observer` for
+  each collection. Reads use `object_getIvar` only; the only messages are `+sharedApplication`,
+  `isKindOfClass:`, `count` and `containsObject:`, inside `@try`/`@catch`.
+
+Bounds and privacy: at most 64 trace entries (then one `all 64 entries used` line); `dladdr` once
+per new entry; offsets are image-relative; Apple images are named, any other image is logged as
+`a non-system image` and any class outside Apple images as `a non-system class` (DNTLog.h rule).
+Compiled code (`otool -tvV`): `ldr x8, [x29]`, the bounds check, `ldr x0, [x8, #0x8]`, `xpaci x0`.
+
+**How the next test decides (DEVICE_TESTING.md §11.10):**
+
+| Evidence at the timer start | Reading | Next step |
+| --- | --- | --- |
+| Observer nil after `_enableActivities:` | Creation or store failed despite 2556 | SpringBoard-side, new evidence from the log |
+| No `25b980` line when the timer starts | `SBActivityManager` never hears of the timer | B: the client side withholds it, or the timer is not an `SBActivity`; Console lines of other processes decide |
+| `25b980` YES, then `697c9c` YES, still no island | A scene element exists; the remote scene is not ready or not shown | B: client-side gate (5) |
+| `25b980` YES, no `697c9c`, manager `no-observer` | The observer is not registered | C: SpringBoard-side; candidate unlisted S lines from the same moment |
+| An unlisted S line at the timer start (for example `SB+0x25815c`) | A tier-B candidate, with evidence | Promotion per §8.7, separately reviewed |
+| A pre-latch `native (NO)` caller with a later stored result | D | Targeted fix at that caller |
 
 ## 9. Sources
 

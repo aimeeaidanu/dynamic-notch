@@ -3,6 +3,7 @@
 #import "DNTEnvironment.h"
 #import "DNTGeometry.h"
 #import "DNTLog.h"
+#import "DNTTrace.h"
 #import <dlfcn.h>
 #import <mach-o/dyld.h>
 #import <pthread.h>
@@ -130,6 +131,16 @@ static void DNTLogNativeAnswer(int site, int hadToken, int latch, int mainThread
     }
 }
 
+// x30 matched 6f18c + 4, so the frame record our frame points to is SBUIIsSystemApertureEnabled's
+// (built at +0x0c/+0x10, x29 untouched until +0x50: verified words, RESEARCH.md §8.11). Its saved x30
+// is that function's caller. Both records are on this thread's stack, above ours; anything else
+// (a frame pointer that does not lead up the stack within 64 KiB) is not read. 0 if not found.
+static uintptr_t DNTEnabledCaller(const uintptr_t *frame) {
+    const uintptr_t *callerFrame = (const uintptr_t *)frame[0];
+    if (callerFrame <= frame || (uintptr_t)callerFrame - (uintptr_t)frame > 0x10000) return 0;
+    return (uintptr_t)ptrauth_strip((void *)callerFrame[1], ptrauth_key_return_address);
+}
+
 // Never calls the original: S is a once-cached getter whose native value (2532) was read in %ctor.
 static long DNTSubtypeReplacement(void) {
     uintptr_t ra = (uintptr_t)ptrauth_strip(__builtin_return_address(0), ptrauth_key_return_address);
@@ -144,19 +155,30 @@ static long DNTSubtypeReplacement(void) {
         DNTLog("subtype: pill token consumed at %{public}s", site == DNTPillSiteIndex ? "SB+0x4fe9ec (expected)"
                                                                                      : "another caller (unexpected x30)");
     }
+    long answer = DNTSubtypeNative;
     switch (DNTSubtypeAnswer(ready, site, hadToken, latch, mainThread)) {
         case DNTAnswerIsland:
             if (site >= 0) DNTLogIslandAnswer(site);
-            return DNTSubtypeIsland;
+            answer = DNTSubtypeIsland;
+            break;
         case DNTAnswerDecide:
-            return DNTDecideLatch(site, NO) == DNTLatchYes ? DNTSubtypeIsland : DNTSubtypeNative;
+            answer = DNTDecideLatch(site, NO) == DNTLatchYes ? DNTSubtypeIsland : DNTSubtypeNative;
+            break;
         case DNTAnswerTryDecide:
-            return DNTDecideLatch(site, YES) == DNTLatchYes ? DNTSubtypeIsland : DNTSubtypeNative;
+            answer = DNTDecideLatch(site, YES) == DNTLatchYes ? DNTSubtypeIsland : DNTSubtypeNative;
+            break;
         case DNTAnswerNative:
             if (site >= 0 || hadToken) DNTLogNativeAnswer(site, hadToken, latch, mainThread);
-            return DNTSubtypeNative;
+            else DNTTraceUnlistedCall(ra, DNTLatchName(latch), mainThread);
+            break;
     }
-    return DNTSubtypeNative;
+    // Diagnostic trace (RESEARCH.md §8.11), after the answer is fixed; it never changes it.
+    if (site == DNTEnabledSite && DNTTraceEnabledFrameVerified()) {
+        uintptr_t caller = DNTEnabledCaller((const uintptr_t *)__builtin_frame_address(0));
+        if (caller) DNTTraceEnabledCall(caller, answer == DNTSubtypeIsland, DNTLatchName(latch), mainThread);
+    }
+    if (site == DNTActivitySite && answer == DNTSubtypeIsland) DNTTraceActivityGate();
+    return answer;
 }
 
 #pragma mark - Pill provider -init (token)
@@ -220,6 +242,7 @@ void DNTInstallHooks(const DNTTargets *targets) {
         return;
     }
     memcpy(sSiteReturns, targets->siteReturns, sizeof(sSiteReturns));
+    DNTTraceConfigure(targets);
     sSubtypeAddress = targets->subtypeAddress;
     sEnableJindo = (DNTBoolFunction)targets->enableJindoSymbol;
 

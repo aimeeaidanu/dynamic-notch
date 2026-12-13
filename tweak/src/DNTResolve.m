@@ -149,6 +149,13 @@ BOOL DNTResolveTargets(DNTTargets *targets) {
                                       bases[DNTImageUIServices], kDNTMinimumScreenEdgeInsetsWords, 9, &insetsIMP);
     if (!sensor || !insets) return DNTFail("SBUISystemApertureLayoutMetrics method mismatch");
 
+    // Diagnostic only: a mismatch turns the caller trace off and changes nothing else.
+    uintptr_t enabled = bases[DNTImageUIServices] + kDNTEnabledOffset;
+    targets->enabledFrameVerified = DNTStrip(dlsym(RTLD_DEFAULT, "SBUIIsSystemApertureEnabled")) == enabled &&
+                                    DNTCodeMatches(enabled, kDNTEnabledWords, 16);
+    if (!targets->enabledFrameVerified) DNTLogError("resolve: SBUIIsSystemApertureEnabled frame mismatch; its callers are not traced");
+    targets->springBoardBase = bases[DNTImageSpringBoard];
+    targets->uiServicesBase = bases[DNTImageUIServices];
     targets->subtypeSymbol = subtype;
     targets->subtypeAddress = subtypeAddress;
     targets->enableJindoSymbol = enableJindo;

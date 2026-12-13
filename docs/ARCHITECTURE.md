@@ -85,7 +85,8 @@ M1a and contains:
      wins. "Island" requires the notch check, so the island never runs with island-phone geometry.
      Since 0.1.1 the activity-observer site in `-[SpringBoard _enableActivities:]` (`da298`) may
      decide earlier, but only "island": a failed check there leaves the latch undecided for
-     `749360` (RESEARCH.md §8.10).
+     `749360` (RESEARCH.md §8.10). 0.1.2 adds one-time diagnostic logging in the same replacement
+     (`DNTTrace.m`, RESEARCH.md §8.11); it changes no answer.
    - Not hooked: `SBEnableJindo`/`SBSEnableJindo`, `SBSIsSystemApertureAvailable`,
      `SBUIIsSystemApertureEnabled` itself, MobileGestalt.
 3. **Geometry layer** (RESEARCH.md §7.5, §8.5): `MSHookMessageEx` on `SBUISystemApertureLayoutMetrics`

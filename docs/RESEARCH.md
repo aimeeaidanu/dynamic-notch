@@ -1841,6 +1841,71 @@ bounds and alignment checks, then `DNTRead(x29, 8)`, the caller-record checks, `
 | An unlisted S line at the timer start (for example `SB+0x25815c`) | A tier-B candidate, with evidence | Promotion per §8.7, separately reviewed |
 | A pre-latch `native (NO)` caller with a later stored result | D | Targeted fix at that caller |
 
+### 8.12 Retest 3 (0.1.2): where the timer stops
+
+**Tweak log (owner's Console capture and the archive, respring 16:55:40, timer started about 16:56:00):**
+latch "yes" at `749360` (40.757). `_enableActivities:` ran at 43.327 and got 2556 at `da298`; the
+observer was set at 44.025 and again 1 s after the activity started. At 16:56:00.994
+`-[SBSystemApertureSceneElement initWithScene:…]` (`697c9c`) and at .996
+`-[SBActivityManager _activityStartedWithContentUpdate:]` (`25b980`) both got YES. Pre-latch NO
+callers were `7070e8`, `707150` and `498438`. The scanned windows show that none of them stores the
+result (§8.11 item 4).
+
+**Observer class layout (logged, metadata only):** `_sceneHandleByActivityIdentifier`,
+`_elementAssertionByActivityIdentifier`, `_elementByActivityIdentifier`,
+`_prominenceAssertionByActivityIdentifier`, `_activeItemByActivityIdentifier`,
+`_contentPayloadIDsByActivityIdentifier` (all `NSMutableDictionary`), `_pendingItems`
+(`NSMutableArray`), `_activeWidgetActivitiesWithSceneHandles` (`NSMutableSet`), `_pendingAlerts`
+(`NSMutableOrderedSet`), `_alertingAssertionsByActivityIdentifier` (`NSMapTable`),
+`_preparingElementForPendingAlert` (`B`). So the observer keeps one hosted scene handle and one
+element per activity.
+
+**Apple logs (archive incomplete):** the owner's `log collect` archive has no `Info.plist`, which
+means the collection was interrupted. Read with a stand-in plist, Apple message bodies do not decode
+(`compose failure [shared UUID]`), but processes, categories, levels and times do. Observed, in
+order:
+
+- `mobiletimerd` → ActivityKit → `liveactivitiesd` → SpringBoard `activitykit:outputClient` (00.990).
+- SpringBoard `activityuiservices:scene`, then FrontBoard scene creation, then `697c9c` and `25b980`.
+- 15 `activityuiservices:viewController` lines, **two of them errors at 01.009**.
+- chronod (`chrono:*` categories) is silent from 00.981 to 03.010. It is active from 03.010 (about
+  when the app left the foreground; a real island hides an activity while its app is frontmost) and
+  logs `UIKit:SceneConfiguration`, `chrono:timelineLiveView` and `placeholder.store` errors at
+  04.9–05.1.
+- From 00.99 to 05 there are no `SystemAperture:Element`/`ElementViewControlling` lines. They do
+  appear at 44.030 when an element is added. Only `SystemApertureController`, `Manager` and
+  `Mediation` lines appear (03.16, 07.05).
+
+**Reading (hypotheses, ranked):**
+
+- **B′ (leading).** The element is created and its scene requested, but the hosted content never
+  becomes ready or valid. The content comes from chronod (out of process; there
+  `SBUIIsSystemApertureEnabled` → `SBSIsSystemApertureAvailable` = NO, §8.11 item 5), or SpringBoard's
+  own ActivityUIServices refuses it (the two errors at 01.009).
+- **E (new, in SpringBoard).** `SBSIsSystemApertureAvailable()` is still cached **NO in SpringBoard**:
+  the tweak never changes it (§8.4 "Not hooked"), and on an island phone it is YES. Run 2 scanned its
+  callers only in SpringBoard and SBUI (one caller). Callers in other SpringBoard-loaded frameworks
+  (ActivityUIServices, SystemApertureUI, ChronoKit) are unknown. A direct call there would refuse
+  island content while `SBUIIsSystemApertureEnabled` says yes.
+- **C′.** Tier-B `25815c` (function `258104`) ran at 43.316, 11 ms before `_enableActivities:`'s own
+  `SpringBoard:Activity` lines and `da298` (43.327), and it lies next to `SBActivityManager`'s
+  methods. Its 2532 path returns at once. Its island path (verified words) calls `SBEnableJindo`
+  (natively true), loads a **classref** at `SB+0x123e8548` (inside SpringBoard's classref range,
+  beside the observer's at `+0x123e6908`) and sends that class one message through the stub at
+  `SB+0xaad3e0`. Neither the class nor the selector is known. This is timing and placement evidence
+  only.
+
+**Decision: no functional change in this round.** The only in-scope candidates do not meet the bar:
+
+- Promoting `25815c` would fail the §8.7 promotion rule, because its 2556 branch is only partly traced.
+- Hooking `SBSIsSystemApertureAvailable` would be a new hook on a cached function with process-wide
+  reach, and no caller in SpringBoard is known.
+- Injecting into chronod is out of scope.
+
+The decisive data is the text of the errors at 01.009 (SpringBoard) and 04.9–05.1 (chronod). A
+complete archive provides it without a new build (DEVICE_TESTING.md §11.10, "If the archive is
+incomplete"). Errors are persisted, so a re-collect of the same window can still recover them.
+
 ## 9. Sources
 
 - Header and symbol sources:

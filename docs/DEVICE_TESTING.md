@@ -652,6 +652,23 @@ Run it within 15 minutes of the respring (or use a larger `--last`). The archive
 phone's recent logs, including personal data: it stays in `diagnostics/` (gitignored), is never
 committed, and the agent reads it only if you ask. Console.app streaming at the same time is fine.
 
+**If the archive is incomplete.** A finished archive contains `Info.plist`. Without it, `log show`
+reports `The log archive is corrupt or incomplete`, and Apple message text does not decode. Let
+`log collect` run until the shell prompt returns, then check:
+
+```sh
+ls diagnostics/test3/test3.logarchive/Info.plist && \
+/usr/bin/log show --archive diagnostics/test3/test3.logarchive --style compact --last 1m | head -3
+```
+
+To recover an earlier test window, collect again from a start time instead of `--last`, into a new
+folder (errors and default-level lines are usually still on the phone for hours, info-level lines
+for less):
+
+```sh
+sudo /usr/bin/log collect --device --start '2026-12-13 16:55:30' --output diagnostics/test3b/test3b.logarchive
+```
+
 **Steps** (note the clock time of each step to the second):
 
 1. Install and arm as in §11.4 (upgrade note in step 2), then respring once. Do not touch the phone

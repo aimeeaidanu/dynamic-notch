@@ -2039,7 +2039,9 @@ description and below. The §8.12 instruction for chronod applies to ClockAngel,
 The coordinator approved the §8.13 proposal for 0.1.3. The SpringBoard dylib's behavior is unchanged:
 the same sites, answers, latch, guards and geometry. Its code changed only by refactoring:
 
-- `DNTRead`, `DNTStrip`, `DNTCodeMatches` and `DNTResolveStub` moved verbatim into `DNTMemory.m`.
+- `DNTRead`, `DNTStrip`, `DNTCodeMatches` and `DNTResolveStub` moved verbatim into `DNTMemory.m`. The
+  one exception: the `DNTCodeMatches` buffer grew from 17 to 64 words, to hold the 46-word ClockAngel
+  fingerprint. Every SpringBoard count is at most 17.
 - The crash guard takes its file path as a parameter. SpringBoard passes the same `tweak.launches`.
 - `DNTIsExactTarget` is split into a SpringBoard process check plus `DNTIsExactDevice`.
 - `DNTReadArmingErrors` also returns the two `lstat` errnos.

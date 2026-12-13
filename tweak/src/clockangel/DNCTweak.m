@@ -134,8 +134,8 @@ static BOOL DNCResolve(DNCTargets *targets) {
     if (!DNTCodeMatches(enabledAddress, kDNCEnabledWords, DNCEnabledWordCount)) {
         return DNCFail("SBUIIsSystemApertureEnabled fingerprint mismatch");
     }
-    if (!DNTCodeMatches(availableAddress, kDNCAvailableWords, 17)) return DNCFail("SBSIsSystemApertureAvailable fingerprint mismatch");
-    if (!DNTCodeMatches(jindoAddress, kDNTEnableJindoWords, 5)) return DNCFail("SBSEnableJindo fingerprint mismatch");
+    if (!DNTCodeMatches(availableAddress, kDNCAvailableWords, sizeof(kDNCAvailableWords) / sizeof(uint32_t))) return DNCFail("SBSIsSystemApertureAvailable fingerprint mismatch");
+    if (!DNTCodeMatches(jindoAddress, kDNTEnableJindoWords, sizeof(kDNTEnableJindoWords) / sizeof(uint32_t))) return DNCFail("SBSEnableJindo fingerprint mismatch");
     if (!DNCTailCallReaches(enabledAddress, DNCEnableJindoBranch, jindoAddress) ||
         !DNCTailCallReaches(enabledAddress, DNCAvailableBranch, availableAddress)) {
         return DNCFail("SBUIIsSystemApertureEnabled tail-call targets differ");

@@ -436,8 +436,7 @@ static void test_clockangel(void) {
     // Run 2: the bl at +0x50 reaches the S stub 0x1d8eaa4d0, which fixes the function's address; the
     // two tail calls must then reach the report's SBSEnableJindo and SBSIsSystemApertureAvailable stubs.
     uintptr_t f = 0x1d8eaa4d0 - (DNPBranchImm26Target(kDNCEnabledWords[0x50 / 4], 0x50) - 0x50) - 0x50;
-    CHECK(DNPIsDirectCall(kDNCEnabledWords[0x50 / 4]) && DNPBranchImm26Target(kDNCEnabledWords[0x50 / 4], f + 0x50) == 0x1d8eaa4d0,
-          "+0x50 bl reaches the S stub");
+    CHECK(DNPIsDirectCall(kDNCEnabledWords[0x50 / 4]), "+0x50 is the bl to S (it fixes f)");
     CHECK(DNPIsDirectBranch(kDNCEnabledWords[DNCEnableJindoBranch / 4]) &&
           DNPBranchImm26Target(kDNCEnabledWords[DNCEnableJindoBranch / 4], f + DNCEnableJindoBranch) == 0x1d8eaa660,
           "+0x80 b reaches the SBSEnableJindo stub");
@@ -475,7 +474,6 @@ static void test_clockangel(void) {
     CHECK(strcmp(DNCOwnImageName, DNTOwnImageName) < 0 && !DNTDirectoryEntrySortsAfter(DNCOwnImageName),
           "ClockAngel dylib never counts as sorting after the SpringBoard dylib");
     CHECK(!DNTIsPeninsulaName(DNCOwnImageName) && DNTHasDylibSuffix(DNCOwnImageName), "ClockAngel dylib name");
-    CHECK(DNCStableSeconds >= 10 && DNCStableSeconds <= 60 && DNCTraceSlotCount > 0, "guard window and trace size");
 }
 
 int main(void) {

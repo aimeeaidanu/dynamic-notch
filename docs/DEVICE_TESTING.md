@@ -364,12 +364,12 @@ remove) in the current session. Agents never touch the phone.
 
 | Does | Does not |
 | --- | --- |
-| Activates only in SpringBoard on iPhone14,7, iOS 16.4.1 (20E252), with `/var/jb`. | Change MobileGestalt, caches, system files or the Jindo flag (`SBSEnableJindo` stays native). |
+| Activates only in SpringBoard and (0.1.3) `com.apple.ClockAngel` on iPhone14,7, iOS 16.4.1 (20E252), with `/var/jb`. | Change MobileGestalt, caches, system files or the Jindo flag (`SBSEnableJindo` stays native). |
 | Does nothing until it is **armed** (§11.4). Installed and unarmed means inert. | Hook privacy indicators, the recording indicator, ProudLock, `UISDisplayContext` or `interSensorRegionInWindowSpace`. |
 | When armed, refuses to start if any fingerprint, call target, load-order rule or the native value 2532 differs, and logs one reason. | Hook any process other than SpringBoard and ClockAngel. App-visible display geometry stays stock. |
 | Returns the Dynamic Island subtype (2556) from `SBFEffectiveArtworkSubtype` at ten verified SpringBoard call sites (tier A), once the latch has passed its checks (at SB+0x749360, or earlier at SB+0xda298 if every check already passes there). All other callers get the native 2532. | Refuse, unhook or fight DynamicPeninsula live. With DynamicPeninsula loaded it stays inert (§11.6 stage 6). |
 | Sizes the island to the measured notch (`sensorRegionSize` → 161.333 × 33.667 pt, `minimumScreenEdgeInsets.top` → 0). | Run maintainer scripts or respring by itself. |
-| Counts armed launches in `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` and launches stock after the third within ten minutes. | Clear that file on success. Three deliberate resprings within ten minutes also trip it (§11.5). |
+| Counts armed launches in `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` and launches stock after the third within ten minutes. | Clear `tweak.launches` on success (the ClockAngel guard file is cleared, §11.11). Three deliberate resprings within ten minutes also trip it (§11.5). |
 
 Known side effect, accepted for supervised testing only: once the latch says yes, `SBUIIsSystemApertureEnabled`
 returns yes for every SpringBoard caller, not only the ten sites (RESEARCH.md §8.7 risk 5).
@@ -605,7 +605,7 @@ Stop at the first step that works.
 | --- | --- | --- |
 | 1 | The tweak misbehaves but the phone is usable | Create `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` in Filza, respring, then restart ClockAngel (§11.11 "Restart ClockAngel"). |
 | 2 | SpringBoard crashes repeatedly | Wait: the third armed launch within ten minutes writes `tripped` and launches stock. Then do step 1 and remove the package (§11.9). |
-| 3 | You cannot reach Filza | Remove the arm file or create the kill switch from NewTerm or Filza as soon as you can; otherwise continue below. |
+| 3 | You cannot reach Filza | Remove the arm file or create the kill switch from NewTerm or Filza as soon as you can, then restart ClockAngel (§11.11); otherwise continue below. |
 | 4 | Still crashing | Dopamine app → disable **Tweak Injection** → userspace reboot → remove the package → re-enable Tweak Injection → userspace reboot (§6 step 3). |
 | 5 | Safe-mode respring loop | §6 step 4. |
 | 6 | Device unusable or frozen | Hard reboot (§6 step 5). The phone boots stock, not jailbroken. **Before** tapping Jailbreak, open Dopamine → Settings and turn **Tweak Injection** off. Then tap Jailbreak: no tweak loads, so the armed tweak cannot either. Create the kill switch (step 1), remove the package and the arm file (§11.9), then Dopamine → Settings → Tweak Injection on → **Reboot Now** (userspace reboot). Only if the switch is missing (not expected on Dopamine 2.0 or later; note below): jailbreak and go straight to step 4. The crash guard still trips on the third armed launch within ten minutes. |
@@ -792,7 +792,9 @@ Without NewTerm, the log is the proof: each ClockAngel launch with the component
    guard: launch confirmed stable; record cleared                         about 30 s later
    ```
 
-   Copy the executable path into the report; it is recorded in RESEARCH.md §8.14. While Clock is in
+   The first five lines, and the confirmation 30 s later, belong to the new ClockAngel launch. If
+   iOS relaunched ClockAngel right after step 4, they appear there already; only the `enabled:` line
+   follows the timer start. Copy the executable path into the report; it is recorded in RESEARCH.md §8.14. While Clock is in
    front, the island shows no timer: that is native behavior.
 6. **Compact.** Go to the Home Screen. Expected: the timer in the island (icon and countdown) at the
    notch, in the notch's size. Screenshot. Check the status bar time and battery as in the §11.6

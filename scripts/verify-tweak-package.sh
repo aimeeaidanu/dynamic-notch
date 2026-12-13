@@ -138,7 +138,7 @@ check_dylib zDynamicNotch com.apple.springboard '_MSHookFunction\n_MSHookMessage
      minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape $arm $kill
      /var/mobile/Library/Logs/DynamicNotch/tweak.launches /var/jb/usr/lib/TweakInject/zDynamicNotch.dylib" \
     "interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
-     clockangel.launches com.apple.ClockAngel" \
+     clockangel.launches clockangel.rate com.apple.ClockAngel" \
     "$legacy_arm" "$legacy_kill"
 
 # ClockAngel: one function hook, nothing from the SpringBoard side's scope.
@@ -147,6 +147,7 @@ check_dylib zDynamicNotch-ClockAngel com.apple.ClockAngel '_MSHookFunction\n' 1 
      /System/Library/PrivateFrameworks/SpringBoardUIServices.framework/SpringBoardUIServices
      /System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices $arm $kill
      /var/jb/var/mobile/Library/DynamicNotch/clockangel.launches
+     /var/jb/var/mobile/Library/DynamicNotch/clockangel.rate
      /var/jb/usr/lib/TweakInject/zDynamicNotch-ClockAngel.dylib" \
     "SBFEffectiveArtworkSubtype SBEnableJindo SBSystemApertureStatusBarPillElementProvider
      SBUISystemApertureLayoutMetrics sensorRegionSize minimumScreenEdgeInsets _exclusionArea

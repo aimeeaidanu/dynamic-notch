@@ -6,7 +6,7 @@ and expanded, but a timer showed no Live Activity. 0.1.1 corrected the then most
 activity observer timing ([RESEARCH.md §8.10](RESEARCH.md)); device test 2 refuted it. 0.1.2 added
 diagnostic logging ([RESEARCH.md §8.11](RESEARCH.md)). Retest 3 placed the stall in ClockAngel (§8.13),
 and 0.1.3 adds the approved ClockAngel-only component (§8.14). Device test 4 showed ClockAngel's sandbox
-hiding the arm file; 0.1.4 moves the shared state under the jailbreak root (§8.15). Device test 6 showed the native timer in the notch (§8.17): 0.1.4 is the functional baseline, and the M1b close-out is in ROADMAP.md. The PR description holds the council rounds, test output,
+hiding the arm file; 0.1.4 moves the shared state under the jailbreak root (§8.15). Device test 6 showed the native timer in the notch (§8.17): 0.1.4 is the functional baseline (tag `m1b-0.1.4-baseline`), 0.1.5 corrects the ClockAngel crash guard (§8.18), and the M1b close-out is in ROADMAP.md. The PR description holds the council rounds, test output,
 package digests and final head SHA. The owner decisions from the M1a gate are recorded below and in
 [RESEARCH.md §8.9](RESEARCH.md).
 

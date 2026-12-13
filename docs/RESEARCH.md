@@ -2363,6 +2363,74 @@ message decodes, and it covers 18:39:00–18:42:26.
 30 s. The §8.16 defect stands for idle launches. That correction is part of the M1b close-out
 (ROADMAP).
 
+### 8.18 0.1.5: ClockAngel crash-guard correction (implemented)
+
+**Problem (§8.16).** The 30 s confirmation ran on a utility queue.
+- An idle ClockAngel is suspended about 21 s after `ready` (test 5). If it is then ended while
+  suspended, by jetsam or `killall`, its record is never cleared.
+- So normal relaunches added up toward a trip.
+
+**What the guard can actually protect** (evidence from tests 5 and 6, all confirmed in the logs):
+- The hooked work finishes within 0.12 s of `ready`: the first `enabled:` call at +0.07 s, then scene
+  connection and `Asked to register element` (test 6, +0.08 s).
+- Normal suspension came 4.4 s after `ready` in test 6, with a timer running, and the process
+  resumed 53 ms later. In test 5, idle, it came at 21 s.
+- A suspended process is not crashing. The guard's failure mode was only "suspended, then ended
+  before the deadline".
+- Later crashes cannot be tied to one launch by any timer: for example on an expansion, which in
+  test 6 came 7 s after `ready` and then repeatedly up to 78 s. With 30 s, such a crash counted only
+  by chance, while it cost false trips on idle relaunches.
+
+**Options evaluated:**
+
+| Option | Startup crash loop | Later repeated crash | Normal relaunches | Verdict |
+| --- | --- | --- | --- | --- |
+| Keep 30 s | yes | only within 30 s | false trips (test 5) | rejected |
+| Shorten to 3 s only | yes | **no** | no false trips | rejected: loses later-crash protection |
+| Detect suspension | | | | not possible without hooks or unverified notifications |
+| Signal handlers | | | | rejected: interferes with crash reporting |
+| **3 s on the main queue + launch-rate tier** | yes (3 in 10 min) | yes (3 launches in 2 min) | no false trips unless restarted 3× in 2 min | **chosen** |
+
+**Implementation (0.1.5):**
+- **Tier 1** keeps `clockangel.launches` and its rule (third unconfirmed launch within 10 minutes).
+  - The confirmation now runs on the **main queue**, `DNCStableSeconds` = 3 after `ready`.
+  - 3 s is 25 times the hooked-work time and below the earliest observed suspension.
+  - On the main queue, a hung main thread never confirms.
+- **Tier 2** is the new `/var/jb/var/mobile/Library/DynamicNotch/clockangel.rate`. It uses the same
+  file format and two-time rule, with `DNCRateWindowSeconds` = 120, and records every armed launch.
+  - Nothing clears it; old times age out of the window.
+  - A crash after confirmation makes SpringBoard relaunch ClockAngel on demand for the still-active
+    activity, so a repeating crash reaches three launches within 2 minutes.
+  - Normal use relaunches ClockAngel only after it was ended, minutes apart (tests 5 and 6: one
+    launch per test).
+- Both tiers are checked read-only at step 4 and recorded at step 7, before the first native call.
+- A tier-2 refusal adds one line naming `clockangel.rate`. A trip keeps ClockAngel stock until the
+  file is deleted, as before.
+- **Shared code:**
+  - `DNTGuardDecideWithin`, `DNTGuardIsRecentWithin`, `DNTCrashGuardCheckWithin` and
+    `DNTCrashGuardRecordAttemptWithin` take the window.
+  - The old names are wrappers with `DNTGuardWindowSeconds`, so SpringBoard calls the same rule with
+    the same 10 minutes.
+  - The host test checks that `DNTGuardDecide` and `DNTGuardDecideWithin(600)` agree on every
+    case.
+  - SpringBoard's rendered log text is unchanged: the window is printed as "10 minutes".
+- **Unchanged:** SpringBoard behavior, both hooks, the geometry, the arming, the package scope, and
+  the verifier's hook counts. The verifier now also requires the `clockangel.rate` path in the
+  ClockAngel dylib only, so the 0.1.4 package fails it.
+
+**Residual risks (hypotheses):**
+- A crash between 3 s and the next suspension that repeats less often than three times in 2 minutes
+  is not caught. It would also not disturb SpringBoard: ClockAngel is a separate process, and the
+  kill switch remains.
+- Repeated jetsam kills of a suspended ClockAngel under heavy memory pressure, relaunched three
+  times within 2 minutes, would trip tier 2. That is fail-safe: the timer returns to stock.
+- Owner testing: at most two ClockAngel restarts within 2 minutes (DEVICE_TESTING §11.15).
+
+**Baseline preserved:**
+- tag `m1b-0.1.4-baseline` at `a7d3f58`;
+- the release `.deb` (SHA-256 `634b3173…6652e25`), copied read-only to the gitignored
+  `diagnostics/release/baseline-0.1.4/` with `SHA256SUMS`.
+
 ## 9. Sources
 
 - Header and symbol sources:

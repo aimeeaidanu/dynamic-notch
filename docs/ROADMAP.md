@@ -47,6 +47,8 @@ Status: **functional baseline reached in 0.1.4.**
   hook is planned.
 - Earlier history: 0.1.0–0.1.2 (§8.10–§8.11), the ClockAngel discovery (§8.13), 0.1.3 (§8.14), and
   0.1.4's jailbreak-root shared state (§8.15, test 5 §8.16).
+- 0.1.5 corrects only the ClockAngel crash guard (§8.18). The 0.1.4 baseline is tagged
+  `m1b-0.1.4-baseline`.
 - Remaining work: the M1b close-out below.
 The package is disabled by default until armed.
 
@@ -126,7 +128,8 @@ M1b stays open, and PR #3 stays open, until every acceptance item above passes o
 - The only code change planned before acceptance is the ClockAngel guard correction.
 - Geometry stays as is for M1b unless a blocking item (privacy) fails.
 
-1. **ClockAngel guard confirmation (P2, RESEARCH.md §8.16).** Confirm stability before the ~20 s idle
+1. **ClockAngel guard confirmation (P2, RESEARCH.md §8.16). Implemented in 0.1.5 (§8.18); awaiting
+   its device test.**** Confirm stability before the ~20 s idle
    suspension: either a short delay, or a short delay after the first hooked call.
    - Keep the three-launch trip rule.
    - Add a host test and one focused review.
@@ -137,7 +140,17 @@ M1b stays open, and PR #3 stays open, until every acceptance item above passes o
    both components, and rollback.
 3. **Close-out record:** results and checksums in PR #3, then merge after the owner accepts.
 
-## M2: polish (plan; each item needs evidence and approval before code)
+## M2: polish (separate PR after M1b merges; each item needs evidence and approval before code)
+
+Goal: an interface adapted to the notch, not an iPhone 14 Pro island moved up. In priority order:
+
+1. **Privacy indicators stay visible** in every island state.
+2. **Status-bar clearance:** time and battery around the notch.
+3. **Expanded controls positioned** for the wider notch.
+4. **Notch curvature:** the idle and compact shapes follow the notch outline.
+5. **Resolve the observed Auto Layout conflicts** (RESEARCH.md §8.17).
+
+Work items:
 
 1. **Expanded layout on the wider notch.** The expanded timer's buttons overflow the space left of
    the 161.333-pt obstructed area by about 19 pt (RESEARCH.md §8.17).

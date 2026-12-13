@@ -61,6 +61,14 @@ static inline int DNCEnabledAnswer(int ready, int peninsulaSeen, int original, i
     return original || enableJindo;
 }
 
-// Crash guard (RESEARCH.md §8.14): a launch counts until it has run this long after `ready`; then
-// its record is cleared, so normal on-demand relaunches do not accumulate.
-enum { DNCStableSeconds = 30, DNCTraceSlotCount = 32 };
+// Crash guard, two tiers (RESEARCH.md §8.18). Each trips on the third launch within its window and
+// then keeps ClockAngel stock until its file is deleted.
+// - Unconfirmed launches (10 minutes): a launch counts until the main queue runs DNCStableSeconds
+//   after `ready`; then its record is cleared. In device tests 5 and 6 the hooked work (first call,
+//   scene connection, element registration) finished within 0.12 s of `ready`, and idle suspension
+//   came 4.4 s and 21 s after it, so 3 s catches startup crashes and main-thread hangs and confirms
+//   before a normal suspension.
+// - Launch rate (DNCRateWindowSeconds): every launch counts and is never cleared, so crashes after
+//   the confirmation (for example on every expansion) still trip when ClockAngel keeps relaunching.
+enum { DNCStableSeconds = 3, DNCRateWindowSeconds = 120, DNCTraceSlotCount = 32 };
+_Static_assert(DNCRateWindowSeconds % 60 == 0, "the guard logs its window in minutes");

@@ -353,8 +353,9 @@ Fill the "Observed" column from the `Screen` section and record the result in RE
 
 ## 11. M1b tweak (stage 1)
 
-The tweak is `com.aimeeaidanu.dynamicnotch` 0.1.4 (0.1.3 with the arming and ClockAngel guard files
-moved under the jailbreak root, §11.12). It installs two dylibs, each with a one-process
+The tweak is `com.aimeeaidanu.dynamicnotch` 0.1.5. It is the 0.1.4 functional baseline (tag
+`m1b-0.1.4-baseline`; arming and ClockAngel guard files under the jailbreak root, §11.12) with a
+two-tier ClockAngel crash guard (§11.15). It installs two dylibs, each with a one-process
 filter: `zDynamicNotch.dylib` (SpringBoard, `com.apple.springboard`; behavior unchanged since 0.1.2) and
 `zDynamicNotch-ClockAngel.dylib` (`com.apple.ClockAngel` only; one `SBUIIsSystemApertureEnabled`
 hook, RESEARCH.md §8.14). §11.11 is the 0.1.3 procedure. The design is in RESEARCH.md §8 and
@@ -388,7 +389,8 @@ status bar may overlap the island (RESEARCH.md §8.7 risk 8). §11.7 says what t
 | `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` | owner | Kill switch for both components. Any file (or an unreadable state) beats the arm file. The pre-0.1.4 path `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` still works too. |
 | `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` | tweak | Crash guard: one or two launch times, or `tripped`. Delete it to clear the guard. |
 | `…/DynamicLibraries/zDynamicNotch-ClockAngel.dylib` and `.plist` | the package | The ClockAngel component (0.1.3). |
-| `/var/jb/var/mobile/Library/DynamicNotch/clockangel.launches` | ClockAngel component | Its own crash guard: unconfirmed ClockAngel launches (removed 30 s after each good start), or `tripped`. Delete it to clear. |
+| `/var/jb/var/mobile/Library/DynamicNotch/clockangel.launches` | ClockAngel component | Its own crash guard, tier 1: unconfirmed ClockAngel launches (removed 3 s after each good start since 0.1.5; 30 s in 0.1.3–0.1.4), or `tripped`. Delete it to clear. |
+| `/var/jb/var/mobile/Library/DynamicNotch/clockangel.rate` | ClockAngel component (0.1.5) | Crash guard, tier 2: the last two ClockAngel launch times, never cleared by a good start; `tripped` on the third launch within 2 minutes. Delete it to clear. |
 
 The arm file and the kill switch are read at SpringBoard launch (constructor) and again once, when the
 latch is decided, and by the ClockAngel component at each ClockAngel launch. Changing them takes effect
@@ -770,6 +772,9 @@ which Dopamine 2.x lets every process write, RESEARCH.md §8.15).
 - Three launches in a row that die within 30 s, inside ten minutes, write `tripped`. ClockAngel then
   stays stock until you delete the file.
 - If the file exists while no timer is running, a ClockAngel launch did not survive 30 s: report it.
+- **0.1.5 changes this** (RESEARCH.md §8.18): the confirmation comes 3 s after a good start, and a
+  second file, `clockangel.rate`, trips on the third ClockAngel launch within 2 minutes whether or not
+  the launches were confirmed. See §11.15.
 
 **Steps** (note the clock time of each step to the second; Console.app streaming with the filter
 `subsystem:com.aimeeaidanu.dynamicnotch`, or collect the archive afterwards as in §11.10):
@@ -946,3 +951,51 @@ Still open, in §11.6 order. Use one armed respring and one ClockAngel restart p
 
 Record the times and screenshots for each item. Note any Auto Layout conflict that appears in a new
 place: ClockAngel's expanded-layout conflict (RESEARCH.md §8.17) is known and is not a stop.
+
+### 11.15 0.1.5: ClockAngel crash-guard correction (owner)
+
+The only change from 0.1.4 is ClockAngel's crash guard (RESEARCH.md §8.18).
+- SpringBoard, both hooks, the geometry, the arm file and the kill switch are unchanged.
+- The 0.1.4 baseline stays available for a downgrade: tag `m1b-0.1.4-baseline` and
+  `diagnostics/release/baseline-0.1.4/`.
+
+**How the ClockAngel guard behaves now:**
+- **Tier 1, `clockangel.launches`:**
+  - Each armed launch records its time.
+  - The record is cleared **3 s** after `ready`, by the main thread.
+  - Three unconfirmed launches within 10 minutes write `tripped`. Unconfirmed means a crash or a hang
+    in the first 3 s.
+- **Tier 2, `clockangel.rate`:**
+  - Each armed launch records its time, and nothing clears it.
+  - The third launch within **2 minutes** writes `tripped`. That catches repeated crashes that happen
+    later, after the confirmation.
+- **Restart budget:** at most two ClockAngel restarts within 2 minutes. Wait more than 2 minutes before
+  a third, or delete `clockangel.rate` first.
+
+**Steps** (Console.app filter `subsystem:com.aimeeaidanu.dynamicnotch`, or the archive as in §11.10):
+
+1. **Mac:** check the `.deb` SHA-256 against the PR.
+2. **Install** 0.1.5 over 0.1.4 and tap **Done**. Delete `tweak.launches`, `clockangel.launches` and
+   `clockangel.rate` if they exist.
+3. **Respring once.** Wait 30 s, then unlock. The `tweak` lines should be the same as in test 6.
+4. **Restart ClockAngel once** (§11.13 step 5), then **start a timer**. Expected from the new pid:
+   - `guard: attempt recorded (1 stored launch times)` twice, once for each tier;
+   - `hooks: installed; ready`, then `enabled: …`;
+   - about 3 s after `ready`, **`guard: launch confirmed stable; record cleared`**.
+   - Check in Filza: `clockangel.launches` is gone and `clockangel.rate` holds one time. The timer
+     shows in the island as in test 6.
+5. **Idle relaunch check:**
+   - Cancel the timer and go to the Home Screen.
+   - Wait 2 minutes, `killall ClockAngel`, then start a timer.
+   - The confirmation must appear again, and `clockangel.rate` holds two times. This is the
+     test 5 case: before 0.1.5, an idle launch never confirmed.
+6. Continue with §11.14, the remaining M1b acceptance. Keep the restart budget above.
+7. **Optional tier-2 trip, as the last step of a session.** Restart ClockAngel twice more within
+   2 minutes of step 5's launch, and start a timer after each restart.
+   - Expected: `guard: tripped now (third attempted launch within 2 minutes); stock launch`, then
+     `guard: (the refusal above is the launch-rate file clockangel.rate)`.
+   - The timer stays off the island.
+   - Delete `clockangel.rate` and restart ClockAngel to recover.
+
+**Stop** if a confirmation line is missing while ClockAngel stayed running, if `tripped` appears
+outside step 7, or under the §11.11 conditions.

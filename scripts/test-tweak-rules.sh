@@ -121,6 +121,35 @@ static void test_guard_decide(void) {
     CHECK(DNTGuardSerialize(&empty, buffer, sizeof(buffer)) == 0, "serialize refuses zero times");
 }
 
+// 0.1.5 (RESEARCH.md §8.18): the windowed rule, and SpringBoard's 10-minute rule unchanged by it.
+static void test_guard_window(void) {
+    DNTGuardState two = parse("1000\n1100\n"), next, a, b;
+    CHECK(DNTGuardDecideWithin(&two, 1120, DNCRateWindowSeconds, &next) == DNTGuardTrip, "rate: third launch within 120 s trips");
+    CHECK(DNTGuardDecideWithin(&two, 1121, DNCRateWindowSeconds, &next) == DNTGuardRecord && next.times[0] == 1100 &&
+          next.times[1] == 1121, "rate: oldest at 121 s -> record");
+    CHECK(DNTGuardIsRecentWithin(1000, 1120, 120) && !DNTGuardIsRecentWithin(1000, 1121, 120), "rate: 120 s boundary");
+    CHECK(DNTGuardIsRecentWithin(INT64_MIN, INT64_MAX, 120), "rate: overflow counts as recent");
+    const char *files[] = { "1000\n", "1000\n1100\n", "1000\n1601\n", "1100\n100\n", "5000\n5100\n", "tripped\n", "x\n" };
+    int64_t times[] = { 1000, 1600, 1601, 1700, 2000, 5000 };
+    int same = 1;
+    for (size_t f = 0; f < sizeof(files) / sizeof(files[0]); f++) {
+        DNTGuardState state = parse(files[f]);
+        for (size_t t = 0; t < sizeof(times) / sizeof(times[0]); t++) {
+            DNTGuardAction x = DNTGuardDecide(&state, times[t], &a);
+            DNTGuardAction y = DNTGuardDecideWithin(&state, times[t], DNTGuardWindowSeconds, &b);
+            same &= x == y && memcmp(&a, &b, sizeof(a)) == 0;
+        }
+    }
+    DNTGuardState none = { DNTGuardNone, 0, { 0, 0 } };
+    same &= DNTGuardDecide(&none, 7, &a) == DNTGuardDecideWithin(&none, 7, DNTGuardWindowSeconds, &b) &&
+            memcmp(&a, &b, sizeof(a)) == 0;
+    CHECK(same, "DNTGuardDecide == DNTGuardDecideWithin(600) on every case (SpringBoard unchanged)");
+    // The confirmation must come before the earliest normal suspension seen (4.4 s after ready, test 6)
+    // and after the hooked work (0.12 s); the rate window must be shorter than the 10-minute tier.
+    CHECK(DNCStableSeconds >= 1 && DNCStableSeconds < 4, "ClockAngel confirms within 1-3 s of ready");
+    CHECK(DNCRateWindowSeconds > 0 && DNCRateWindowSeconds < DNTGuardWindowSeconds, "rate window inside the 10-minute window");
+}
+
 static void test_latch(void) {
     _Atomic int latch = DNTLatchUndecided;
     int current = -1;
@@ -492,6 +521,7 @@ int main(void) {
     test_guard_parse();
     test_guard_recency();
     test_guard_decide();
+    test_guard_window();
     test_latch();
     test_token();
     test_answers();

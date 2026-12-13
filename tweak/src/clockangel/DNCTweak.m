@@ -22,6 +22,7 @@ typedef BOOL (*DNCBoolFunction)(void);
 
 // Under /var/jb/var/mobile, which Dopamine 2.x makes read-write for every process (RESEARCH.md §8.15).
 static const char kDNCGuardPath[] = "/var/jb/var/mobile/Library/DynamicNotch/clockangel.launches";
+static const char kDNCRatePath[] = "/var/jb/var/mobile/Library/DynamicNotch/clockangel.rate";
 static const char kDNCInstalledPath[] = "/var/jb/usr/lib/TweakInject/zDynamicNotch-ClockAngel.dylib";
 
 typedef struct {
@@ -237,12 +238,20 @@ static void DNCStart(void) {
                DNTArmingName(arming), legacyKillErrno, killErrno, armErrno);
         return;
     }
-    DNTGuardState history;
-    if (!DNTCrashGuardCheck(kDNCGuardPath, &history)) return;  // 4
+    DNTGuardState history, rateHistory;
+    if (!DNTCrashGuardCheck(kDNCGuardPath, &history)) return;  // 4: both tiers, read only
+    if (!DNTCrashGuardCheckWithin(kDNCRatePath, DNCRateWindowSeconds, &rateHistory)) {
+        DNTLogError("guard: (the refusal above is the launch-rate file clockangel.rate)");
+        return;
+    }
     if (!DNCLoadAllows()) return;                              // 5
     DNCTargets targets;
     if (!DNCResolve(&targets)) return;                         // 6
     if (!DNTCrashGuardRecordAttempt(kDNCGuardPath, &history)) return;  // 7: counted from here on
+    if (!DNTCrashGuardRecordAttemptWithin(kDNCRatePath, DNCRateWindowSeconds, &rateHistory)) {
+        DNTLogError("guard: (the refusal above is the launch-rate file clockangel.rate)");
+        return;
+    }
     sEnableJindo = (DNCBoolFunction)targets.enableJindoSymbol;
     if (!sEnableJindo()) {  // 8: natively true; without it there is nothing to enable
         DNTLogError("start: refusing, SBSEnableJindo() is false");
@@ -264,8 +273,10 @@ static void DNCStart(void) {
     }
     atomic_store_explicit(&sReady, true, memory_order_release);
     DNTLog("hooks: installed; ready (SBUIIsSystemApertureEnabled answers SBSEnableJindo() in ClockAngel)");
+    // The main queue, so a hung main thread never confirms. Only the unconfirmed-launch record is
+    // cleared; the launch-rate record ages out of its window.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)DNCStableSeconds * NSEC_PER_SEC),
-                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                   dispatch_get_main_queue(), ^{
                        DNTCrashGuardConfirm(kDNCGuardPath);
                    });
 }

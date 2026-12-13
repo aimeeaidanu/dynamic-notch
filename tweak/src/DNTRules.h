@@ -95,10 +95,14 @@ static inline DNTGuardState DNTGuardParse(const char *buffer, size_t length) {
 
 // Recent: the signed difference now - t is at most the window. A time in the future (clock set back)
 // is therefore recent too, and so is an overflowing difference: both trip early, the safe direction.
-static inline int DNTGuardIsRecent(int64_t t, int64_t now) {
+static inline int DNTGuardIsRecentWithin(int64_t t, int64_t now, int64_t window) {
     int64_t difference;
     if (__builtin_sub_overflow(now, t, &difference)) return 1;
-    return difference <= DNTGuardWindowSeconds;
+    return difference <= window;
+}
+
+static inline int DNTGuardIsRecent(int64_t t, int64_t now) {
+    return DNTGuardIsRecentWithin(t, now, DNTGuardWindowSeconds);
 }
 
 typedef enum {
@@ -107,21 +111,29 @@ typedef enum {
     DNTGuardTrip,        // write "tripped\n" and stop
 } DNTGuardAction;
 
-// Only DNTGuardNone and DNTGuardTimes can proceed (step 3 already refused the rest).
-static inline DNTGuardAction DNTGuardDecide(const DNTGuardState *state, int64_t now, DNTGuardState *next) {
+// Only DNTGuardNone and DNTGuardTimes can proceed (step 3 already refused the rest). The third
+// launch within `window` seconds trips. SpringBoard uses DNTGuardDecide (10 minutes); ClockAngel's
+// launch-rate tier passes its own window (RESEARCH.md §8.18).
+static inline DNTGuardAction DNTGuardDecideWithin(const DNTGuardState *state, int64_t now, int64_t window,
+                                                  DNTGuardState *next) {
     *next = (DNTGuardState){ DNTGuardTimes, 0, { 0, 0 } };
     if (state->kind == DNTGuardNone) {
         next->times[next->count++] = now;
         return DNTGuardRecord;
     }
     if (state->kind != DNTGuardTimes || state->count < 1 || state->count > 2) return DNTGuardRefuse;
-    if (state->count == 2 && DNTGuardIsRecent(state->times[0], now) && DNTGuardIsRecent(state->times[1], now)) {
+    if (state->count == 2 && DNTGuardIsRecentWithin(state->times[0], now, window) &&
+        DNTGuardIsRecentWithin(state->times[1], now, window)) {
         next->kind = DNTGuardTripped;
         return DNTGuardTrip;
     }
     next->times[next->count++] = state->times[state->count - 1];  // the later-written time
     next->times[next->count++] = now;
     return DNTGuardRecord;
+}
+
+static inline DNTGuardAction DNTGuardDecide(const DNTGuardState *state, int64_t now, DNTGuardState *next) {
+    return DNTGuardDecideWithin(state, now, DNTGuardWindowSeconds, next);
 }
 
 // Writes the file contents for `state` (Times or Tripped) into buffer. Returns the length, or 0.

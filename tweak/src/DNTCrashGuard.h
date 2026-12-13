@@ -16,7 +16,14 @@ BOOL DNTCrashGuardCheck(const char *_Nonnull path, DNTGuardState *_Nonnull histo
 /// thing written.
 BOOL DNTCrashGuardRecordAttempt(const char *_Nonnull path, const DNTGuardState *_Nonnull history);
 
+/// The same two steps with another window (a multiple of 60 s; logged in minutes). The functions
+/// above use DNTGuardWindowSeconds (10 minutes). ClockAngel's launch-rate tier uses these
+/// (RESEARCH.md §8.18).
+BOOL DNTCrashGuardCheckWithin(const char *_Nonnull path, int64_t windowSeconds, DNTGuardState *_Nonnull history);
+BOOL DNTCrashGuardRecordAttemptWithin(const char *_Nonnull path, int64_t windowSeconds,
+                                      const DNTGuardState *_Nonnull history);
+
 /// ClockAngel only: removes this launch's record once it has run long enough to count as stable, so
-/// normal on-demand relaunches never accumulate (RESEARCH.md §8.14). Logged either way.
+/// normal on-demand relaunches never accumulate (RESEARCH.md §8.14, §8.18). Logged either way.
 void DNTCrashGuardConfirm(const char *_Nonnull path);
 

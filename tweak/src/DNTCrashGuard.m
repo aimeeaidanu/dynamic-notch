@@ -7,7 +7,7 @@
 #import <unistd.h>
 
 
-BOOL DNTCrashGuardCheck(const char *path, DNTGuardState *history) {
+BOOL DNTCrashGuardCheckWithin(const char *path, int64_t windowSeconds, DNTGuardState *history) {
     *history = (DNTGuardState){ DNTGuardNone, 0, { 0, 0 } };
     // O_NOFOLLOW: a symlink is refused (ELOOP). O_NONBLOCK: a FIFO cannot block the open.
     int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
@@ -34,7 +34,8 @@ BOOL DNTCrashGuardCheck(const char *path, DNTGuardState *history) {
     }
     *history = DNTGuardParse(buffer, length);
     if (history->kind == DNTGuardTripped) {
-        DNTLogError("guard: refusing, tripped (3 attempted launches within 10 minutes); delete it to clear");
+        DNTLogError("guard: refusing, tripped (3 attempted launches within %{public}lld minutes); delete it to clear",
+                    (long long)(windowSeconds / 60));
         return NO;
     }
     if (history->kind != DNTGuardTimes) {
@@ -44,9 +45,9 @@ BOOL DNTCrashGuardCheck(const char *path, DNTGuardState *history) {
     return YES;
 }
 
-BOOL DNTCrashGuardRecordAttempt(const char *path, const DNTGuardState *history) {
+BOOL DNTCrashGuardRecordAttemptWithin(const char *path, int64_t windowSeconds, const DNTGuardState *history) {
     DNTGuardState next;
-    DNTGuardAction action = DNTGuardDecide(history, (int64_t)time(NULL), &next);
+    DNTGuardAction action = DNTGuardDecideWithin(history, (int64_t)time(NULL), windowSeconds, &next);
     if (action == DNTGuardRefuse) {
         DNTLogError("guard: refusing, unexpected history state");
         return NO;
@@ -88,11 +89,20 @@ BOOL DNTCrashGuardRecordAttempt(const char *path, const DNTGuardState *history) 
         return NO;
     }
     if (action == DNTGuardTrip) {
-        DNTLogError("guard: tripped now (third attempted launch within 10 minutes); stock launch");
+        DNTLogError("guard: tripped now (third attempted launch within %{public}lld minutes); stock launch",
+                    (long long)(windowSeconds / 60));
         return NO;
     }
     DNTLog("guard: attempt recorded (%{public}d stored launch times)", next.count);
     return YES;
+}
+
+BOOL DNTCrashGuardCheck(const char *path, DNTGuardState *history) {
+    return DNTCrashGuardCheckWithin(path, DNTGuardWindowSeconds, history);
+}
+
+BOOL DNTCrashGuardRecordAttempt(const char *path, const DNTGuardState *history) {
+    return DNTCrashGuardRecordAttemptWithin(path, DNTGuardWindowSeconds, history);
 }
 
 void DNTCrashGuardConfirm(const char *path) {

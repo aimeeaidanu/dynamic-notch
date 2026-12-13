@@ -2366,15 +2366,21 @@ message decodes, and it covers 18:39:00–18:42:26.
 ### 8.18 0.1.5: ClockAngel crash-guard correction (implemented)
 
 **Problem (§8.16).** The 30 s confirmation ran on a utility queue.
-- An idle ClockAngel is suspended about 21 s after `ready` (test 5). If it is then ended while
-  suspended, by jetsam or `killall`, its record is never cleared.
+- ClockAngel is suspended before 30 s in normal use (test 5: first at +13.5 s; test 6: first at
+  +1.17 s, below). If it is then ended while suspended, by jetsam or `killall`, before it resumes after
+  the deadline, its record is never cleared.
 - So normal relaunches added up toward a trip.
 
 **What the guard can actually protect** (evidence from tests 5 and 6, all confirmed in the logs):
 - The hooked work finishes within 0.12 s of `ready`: the first `enabled:` call at +0.07 s, then scene
   connection and `Asked to register element` (test 6, +0.08 s).
-- Normal suspension came 4.4 s after `ready` in test 6, with a timer running, and the process
-  resumed 53 ms later. In test 5, idle, it came at 21 s.
+- Normal suspension comes early (runningboardd and FrontBoard `Setting process task state`, confirmed):
+  - **test 6:** first at **+1.17 s** (18:40:42.342, jetsam priority 0) while the Clock app was
+    frontmost. It resumed at +4.30 s, when the island had to render the compact view; it was suspended
+    again at +4.42 s and resumed 53 ms later.
+  - **test 5:** first at +13.5 s (18:27:52.088). The 21.1 s in §8.16 was a later suspension.
+  - (An earlier draft of this section cited 4.4 s as the earliest. That was wrong; the reviewer
+    caught it.)
 - A suspended process is not crashing. The guard's failure mode was only "suspended, then ended
   before the deadline".
 - Later crashes cannot be tied to one launch by any timer: for example on an expansion, which in
@@ -2394,13 +2400,21 @@ message decodes, and it covers 18:39:00–18:42:26.
 **Implementation (0.1.5):**
 - **Tier 1** keeps `clockangel.launches` and its rule (third unconfirmed launch within 10 minutes).
   - The confirmation now runs on the **main queue**, `DNCStableSeconds` = 3 after `ready`.
-  - 3 s is 25 times the hooked-work time and below the earliest observed suspension.
+  - 3 s is 25 times the hooked-work time. It is **not** below every suspension: when ClockAngel is
+    suspended earlier (test 6, +1.17 s), the timer fires at the first resume after 3 s, because the
+    deadline keeps running while suspended. That is acceptable, because a suspended process cannot
+    crash. In test 6 that resume came at +4.30 s, as soon as the island needed the compact view, and
+    any presentation (island, Lock Screen) needs a resume.
+  - Shortening further (for example 0.5–1 s) was rejected. The margin to the +1.17 s suspension would
+    rest on one sample, and the startup coverage would shrink.
   - On the main queue, a hung main thread never confirms.
 - **Tier 2** is the new `/var/jb/var/mobile/Library/DynamicNotch/clockangel.rate`. It uses the same
   file format and two-time rule, with `DNCRateWindowSeconds` = 120, and records every armed launch.
   - Nothing clears it; old times age out of the window.
-  - A crash after confirmation makes SpringBoard relaunch ClockAngel on demand for the still-active
-    activity, so a repeating crash reaches three launches within 2 minutes.
+  - **Hypothesis (not observed):** a crash after confirmation makes SpringBoard relaunch ClockAngel on
+    demand for the still-active activity, so a repeating crash reaches three launches within 2
+    minutes. If RunningBoard spaces crash relaunches further apart than 2 minutes, tier 2 does not
+    trip (residual risk below).
   - Normal use relaunches ClockAngel only after it was ended, minutes apart (tests 5 and 6: one
     launch per test).
 - Both tiers are checked read-only at step 4 and recorded at step 7, before the first native call.
@@ -2419,6 +2433,14 @@ message decodes, and it covers 18:39:00–18:42:26.
   ClockAngel dylib only, so the 0.1.4 package fails it.
 
 **Residual risks (hypotheses):**
+- **Killed before the first resume after 3 s** (jetsam at priority 0, or `killall`): that launch's
+  tier-1 record stays. Three such launches within 10 minutes trip tier 1 falsely, which is fail-safe
+  (stock timer). This is the §8.16 defect narrowed from "suspended within 30 s" to "never resumed
+  after 3 s".
+- Crash relaunches spaced more than 2 minutes apart, or repeating less than three times in 2
+  minutes, are not caught by tier 2.
+- A tier-2 trip happens after tier 1 has recorded that launch. After recovery, delete both files
+  (DEVICE_TESTING §11.15).
 - A crash between 3 s and the next suspension that repeats less often than three times in 2 minutes
   is not caught. It would also not disturb SpringBoard: ClockAngel is a separate process, and the
   kill switch remains.

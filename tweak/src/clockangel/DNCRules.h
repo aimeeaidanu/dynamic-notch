@@ -64,10 +64,10 @@ static inline int DNCEnabledAnswer(int ready, int peninsulaSeen, int original, i
 // Crash guard, two tiers (RESEARCH.md §8.18). Each trips on the third launch within its window and
 // then keeps ClockAngel stock until its file is deleted.
 // - Unconfirmed launches (10 minutes): a launch counts until the main queue runs DNCStableSeconds
-//   after `ready`; then its record is cleared. In device tests 5 and 6 the hooked work (first call,
-//   scene connection, element registration) finished within 0.12 s of `ready`, and idle suspension
-//   came 4.4 s and 21 s after it, so 3 s catches startup crashes and main-thread hangs and confirms
-//   before a normal suspension.
+//   after `ready`; then its record is cleared. In device test 6 the hooked work (first call, scene
+//   connection, element registration) finished within 0.12 s of `ready`. ClockAngel may be suspended
+//   sooner than 3 s (+1.17 s in test 6); the timer then fires at its first resume after the deadline
+//   (a suspended process cannot crash). Main queue: a hung main thread never confirms.
 // - Launch rate (DNCRateWindowSeconds): every launch counts and is never cleared, so crashes after
 //   the confirmation (for example on every expansion) still trip when ClockAngel keeps relaunching.
 enum { DNCStableSeconds = 3, DNCRateWindowSeconds = 120, DNCTraceSlotCount = 32 };

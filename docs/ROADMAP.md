@@ -129,8 +129,8 @@ M1b stays open, and PR #3 stays open, until every acceptance item above passes o
 - Geometry stays as is for M1b unless a blocking item (privacy) fails.
 
 1. **ClockAngel guard confirmation (P2, RESEARCH.md §8.16). Implemented in 0.1.5 (§8.18); awaiting
-   its device test.**** Confirm stability before the ~20 s idle
-   suspension: either a short delay, or a short delay after the first hooked call.
+   its device test.** Confirmation 3 s after `ready` on the main queue, plus a 2-minute launch-rate
+   tier.
    - Keep the three-launch trip rule.
    - Add a host test and one focused review.
    - Ship it as 0.1.5. Its only difference from 0.1.4 is this timing; the verifier and the hook scope

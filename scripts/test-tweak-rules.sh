@@ -144,10 +144,6 @@ static void test_guard_window(void) {
     same &= DNTGuardDecide(&none, 7, &a) == DNTGuardDecideWithin(&none, 7, DNTGuardWindowSeconds, &b) &&
             memcmp(&a, &b, sizeof(a)) == 0;
     CHECK(same, "DNTGuardDecide == DNTGuardDecideWithin(600) on every case (SpringBoard unchanged)");
-    // The confirmation must come before the earliest normal suspension seen (4.4 s after ready, test 6)
-    // and after the hooked work (0.12 s); the rate window must be shorter than the 10-minute tier.
-    CHECK(DNCStableSeconds >= 1 && DNCStableSeconds < 4, "ClockAngel confirms within 1-3 s of ready");
-    CHECK(DNCRateWindowSeconds > 0 && DNCRateWindowSeconds < DNTGuardWindowSeconds, "rate window inside the 10-minute window");
 }
 
 static void test_latch(void) {

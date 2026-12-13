@@ -981,7 +981,9 @@ The only change from 0.1.4 is ClockAngel's crash guard (RESEARCH.md §8.18).
 4. **Restart ClockAngel once** (§11.13 step 5), then **start a timer**. Expected from the new pid:
    - `guard: attempt recorded (1 stored launch times)` twice, once for each tier;
    - `hooks: installed; ready`, then `enabled: …`;
-   - about 3 s after `ready`, **`guard: launch confirmed stable; record cleared`**.
+   - **`guard: launch confirmed stable; record cleared`**, about 3 s after `ready`, or, if ClockAngel
+     was suspended before that (it often is while the Clock app is in front), within moments of its
+     first resume, for example when you leave the Clock app and the timer appears in the island.
    - Check in Filza: `clockangel.launches` is gone and `clockangel.rate` holds one time. The timer
      shows in the island as in test 6.
 5. **Idle relaunch check:**
@@ -990,12 +992,14 @@ The only change from 0.1.4 is ClockAngel's crash guard (RESEARCH.md §8.18).
    - The confirmation must appear again, and `clockangel.rate` holds two times. This is the
      test 5 case: before 0.1.5, an idle launch never confirmed.
 6. Continue with §11.14, the remaining M1b acceptance. Keep the restart budget above.
-7. **Optional tier-2 trip, as the last step of a session.** Restart ClockAngel twice more within
-   2 minutes of step 5's launch, and start a timer after each restart.
+7. **Optional tier-2 trip, as the last step of a session.** Restart ClockAngel **three times within
+   2 minutes**, starting a timer after each restart.
    - Expected: `guard: tripped now (third attempted launch within 2 minutes); stock launch`, then
      `guard: (the refusal above is the launch-rate file clockangel.rate)`.
    - The timer stays off the island.
-   - Delete `clockangel.rate` and restart ClockAngel to recover.
+   - To recover, delete **both** `clockangel.rate` and `clockangel.launches`, because the tripped launch was
+     already recorded in tier 1. Then restart ClockAngel.
 
-**Stop** if a confirmation line is missing while ClockAngel stayed running, if `tripped` appears
+**Stop** if a confirmation line is still missing after the timer has been shown in the island or on the
+Lock Screen, if `tripped` appears
 outside step 7, or under the §11.11 conditions.

@@ -1906,6 +1906,132 @@ The decisive data is the text of the errors at 01.009 (SpringBoard) and 04.9–0
 complete archive provides it without a new build (DEVICE_TESTING.md §11.10, "If the archive is
 incomplete"). Errors are persisted, so a re-collect of the same window can still recover them.
 
+**Superseded in part by §8.13:** the complete archive shows that the island host is ClockAngel, not
+chronod, and that the 01.009 errors belong to the Lock Screen list-item scene.
+
+### 8.13 Retest 3, complete archive: the island host is ClockAngel, not chronod
+
+The owner re-collected the archive (`diagnostics/test3b`, gitignored, personal data). It has an
+`Info.plist`, and every message decodes with `/usr/bin/log show --archive … --info --debug`. This
+section corrects §8.12: its chronod attribution and its reading of the 01.009 errors were wrong.
+
+**Confirmed (decoded log text, timer started 16:56:00.97 with the Clock app in the foreground):**
+
+1. **SpringBoard does its part up to the scene's client settings.**
+   - `SpringBoard:Activity` logs "started, creating system aperture element" (00.979).
+   - `activityuiservices:scene` logs "System Aperture scene created" (00.990).
+   - FrontBoard registers `com.apple.ActivityUIServices.SystemAperture:activity:<id>` in the
+     existing process `osservice<com.apple.ClockAngel>` (00.995), sends Logical Activate and
+     scene create (00.998).
+   - SpringBoard then logs "Scene did receive new client settings" four times (01.006–01.014).
+2. **The host is ClockAngel.**
+   - ClockAngel logs "Scene will connect called with role: ActivitySceneSessionRoleSystemAperture",
+     "got Jindo flag!" and "Jindo Aperture controller viewDidLoad" (01.005–01.006), and loads the
+     timer's CA package.
+   - Its `SBUISystemApertureElementSource` logs "received scene settings update"
+     (`sceneLayoutMode = inactive`, `obstructedArea = {{-81, 0}, {161.33, 33.67}}`, the notch
+     geometry, 01.014).
+   - The Logical Activate action completes at 01.027, and the island scene goes to activity mode
+     "suspended", assertion "None".
+3. **The element is never registered with the aperture.**
+   - The Focus element (16:55:44.030) logged "Asked to register element", "Created assertion" and
+     "Elements ordered by promotion: (element)".
+   - For the timer there is no registration line at all. "Elements ordered by promotion: (null)"
+     is logged at 03.183 and 07.096, after the Clock app left the foreground. That
+     foreground suppression (`associatedBundleIdentifiersToSuppressInSystemAperture: com.apple.mobiletimer`)
+     is the native behavior and only applies while the app is frontmost.
+   - The island scene in SpringBoard never logs "scene content state changed: ready".
+   - ClockAngel's only `windowBecameVisible` and foreground lines follow the list-item connect
+     (item 4). Those lines carry no scene identifier, so this attribution comes from their order.
+4. **The same activity's Lock Screen list-item scene works in the same process.**
+   ClockAngel connects it (`ActivitySceneSessionRoleListItem`), its window becomes visible and key,
+   and the scene goes foreground (01.017–01.030). So ClockAngel, ActivityKit and SpringBoard's
+   ActivityUIServices hosting work. Only the aperture role stalls.
+5. **The errors are unrelated.**
+   - SpringBoard's two 01.009 errors ("Snapshot failed so backgrounding scene without updated
+     snapshot") belong to the list-item scene (`…0x8563a0a00`), not the island scene
+     (`…0x282ecd900`).
+   - ClockAngel's only errors are UIKit "no configuration named Default Configuration" fallbacks
+     for both roles. They are benign because the list-item role works with the same fallback.
+   - chronod's errors from 04.9 on are a third-party Home Screen widget (`WidgetSceneConfiguration`,
+     `placeholder.store` reload failures). chronod takes no part in the timer.
+
+**Does `SBSIsSystemApertureAvailable` = NO inside SpringBoard block presentation? Not established, and
+the evidence points away from it:**
+
+- In SpringBoard and SBUI its only caller is `SBUIIsSystemApertureEnabled`'s out-of-SpringBoard
+  branch (§7, L3), which SpringBoard never takes.
+- SpringBoard's ActivityUIServices does create the System Aperture scene and does accept its
+  client settings. A SpringBoard-side refusal would be expected to stop at or before scene creation
+  and would usually log something. It does neither.
+- Callers in other SpringBoard-loaded frameworks are still unscanned (hypothesis E stays open but
+  unsupported).
+
+So the §8.12 condition for an in-SpringBoard correction is not met. No SpringBoard change is made.
+
+**Leading hypothesis B″ (inference, not proven).** ClockAngel's aperture client never publishes a
+ready element. Supporting evidence:
+
+- In ClockAngel, `SBUIIsSystemApertureEnabled()` returns `SBSIsSystemApertureAvailable()` (L3,
+  §8.11 item 5), cached NO from the unmodified MobileGestalt subtype 2532 (L2 state in SpringBoard,
+  same code in every process).
+- SBUI's client-side gate (`-[SBUISystemApertureElementPresentationSession
+  activateWithElementProvider:]` +0x28, `tbz` skipping 0x90 bytes) then refuses.
+- This matches every observation: the scene connects, settings flow in both directions, but no
+  element becomes ready, so SpringBoard's `readyForPresentationHandler` never fires and the scene
+  is suspended.
+
+What is **not** known:
+
+- whether ClockAngel's path goes through `activateWithElementProvider:` (or through SBUI function
+  `63858`, or calls `SBSIsSystemApertureAvailable` directly from ActivityUIServices or ClockAngel
+  code, none of which were scanned);
+- what the 0x90 skipped bytes do.
+
+**Tier B.** `25815c` (§8.12 C′) is not promoted: nothing in the decoded logs ties it to the
+missing registration, and its 2556 branch is still only partly traced.
+
+**Next step: owner decision on a cross-process proposal (not implemented).** It is in the PR
+description and below. The §8.12 instruction for chronod applies to ClockAngel, the actual host.
+
+#### Proposal (for approval): ClockAngel-only client gate
+
+- **Scope.** A second dylib in `tweak/` (for example `zDynamicNotchClient.dylib`), injected only into
+  `com.apple.ClockAngel` through its own filter plist. The SpringBoard dylib, its filter and its
+  behavior stay unchanged.
+  - No other process: not the Clock app, not chronod, not `liveactivitiesd`.
+  - No MobileGestalt change.
+  - Third-party Live Activities and other Apple renderers stay out of scope until this one is proven.
+- **Guards** (same fail-safe rules as the SpringBoard dylib):
+  - exact target (`DNPIsExactTarget` successor);
+  - main bundle identifier equals `com.apple.ClockAngel`;
+  - SBUI image found;
+  - `SBUIIsSystemApertureEnabled`'s first 16 words equal `kDNTEnabledWords`. SBUI is in the dyld
+    shared cache, so these are the bytes already verified in SpringBoard.
+  - On any mismatch: no hook, one log line.
+- **One hook, the narrowest one consistent with the evidence:** `SBUIIsSystemApertureEnabled` in
+  ClockAngel returns `SBSEnableJindo()`, which is natively true. That is what the function returns in
+  SpringBoard on an island phone, and what its out-of-process branch returns on one
+  (`SBSIsSystemApertureAvailable` = YES).
+  - `SBSIsSystemApertureAvailable` and its once-cache are not touched.
+  - Each distinct caller is logged once, with the same image attribution as `DNTTrace`. The first
+    run then also shows which ClockAngel path asks.
+- **Reach and risk.**
+  - Every caller of `SBUIIsSystemApertureEnabled` inside ClockAngel gets YES. ClockAngel is the
+    Clock activity renderer, and YES is its behavior on an island phone.
+  - ClockAngel does not touch Face ID, privacy indicators, the status bar or emergency calls.
+  - A ClockAngel fault is confined to an `osservice` that SpringBoard relaunches on demand, not to
+    SpringBoard.
+- **Success and failure criteria.**
+  - Success: the timer registers ("Asked to register element" for the activity) and shows compact
+    and expanded in the island after leaving the Clock app.
+  - Failure: no registration, and the caller log shows whether ClockAngel asked at all. If it never
+    asked, hypothesis B″ is refuted, the hook is removed, and the next candidate is a direct
+    `SBSIsSystemApertureAvailable` call in ClockAngel or ActivityUIServices. That candidate gets a
+    separate proposal; it is not folded into this one.
+- **Review.** One independent reviewer, since this is a new runtime hook. Install, respring and the
+  device test need the owner's explicit approval.
+
 ## 9. Sources
 
 - Header and symbol sources:

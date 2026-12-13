@@ -3,8 +3,12 @@
 #import <sys/sysctl.h>
 #import <unistd.h>
 
-static const char kDNTKillSwitchPath[] = "/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled";
-static const char kDNTArmPath[] = "/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed";
+// Shared by both dylibs (RESEARCH.md §8.15): Dopamine issues every process a read extension for the
+// jailbreak root, so ClockAngel's sandbox can lstat these; it cannot see /var/mobile/Library/Preferences.
+static const char kDNTKillSwitchPath[] = "/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled";
+static const char kDNTArmPath[] = "/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed";
+// Pre-0.1.4 kill switch: still honored (fail closed). The pre-0.1.4 arm file no longer arms.
+static const char kDNTLegacyKillSwitchPath[] = "/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled";
 
 // sysctl string equality; NO if it cannot be read or does not fit.
 static BOOL DNTSysctlEquals(const char *name, const char *expected) {
@@ -44,19 +48,22 @@ BOOL DNTIsExactDevice(const char **reason) {
 }
 
 DNTArming DNTReadArming(void) {
-    int killErrno, armErrno;
-    return DNTReadArmingErrors(&killErrno, &armErrno);
+    int legacyKillErrno, killErrno, armErrno;
+    return DNTReadArmingErrors(&legacyKillErrno, &killErrno, &armErrno);
 }
 
-DNTArming DNTReadArmingErrors(int *killErrno, int *armErrno) {
-    // lstat: a symlink (even a dangling one) at the kill-switch path counts as present, and only a
-    // regular file, not a symlink, arms.
+DNTArming DNTReadArmingErrors(int *legacyKillErrno, int *killErrno, int *armErrno) {
+    // lstat: a symlink (even a dangling one) at a kill-switch path counts as present, and only a
+    // regular file, not a symlink, arms. /var/jb itself is a symlink; lstat follows it (not final).
     struct stat st;
+    int legacyKillResult = lstat(kDNTLegacyKillSwitchPath, &st);
+    *legacyKillErrno = legacyKillResult == 0 ? 0 : errno;
     int killResult = lstat(kDNTKillSwitchPath, &st);
     *killErrno = killResult == 0 ? 0 : errno;
     int armResult = lstat(kDNTArmPath, &st);
     *armErrno = armResult == 0 ? 0 : errno;
-    return DNTArmingDecide(killResult, *killErrno, armResult, armResult == 0 && S_ISREG(st.st_mode));
+    return DNTArmingDecideShared(legacyKillResult, *legacyKillErrno, killResult, *killErrno, armResult,
+                                 armResult == 0 && S_ISREG(st.st_mode));
 }
 
 const char *DNTArmingName(DNTArming arming) {

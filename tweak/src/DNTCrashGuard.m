@@ -1,11 +1,11 @@
 #import "DNTCrashGuard.h"
 #import "DNTLog.h"
 #import <fcntl.h>
+#import <limits.h>
 #import <sys/stat.h>
 #import <time.h>
 #import <unistd.h>
 
-const char kDNTGuardDirectory[] = "/var/mobile/Library/Logs/DynamicNotch";
 
 BOOL DNTCrashGuardCheck(const char *path, DNTGuardState *history) {
     *history = (DNTGuardState){ DNTGuardNone, 0, { 0, 0 } };
@@ -51,12 +51,22 @@ BOOL DNTCrashGuardRecordAttempt(const char *path, const DNTGuardState *history) 
         DNTLogError("guard: refusing, unexpected history state");
         return NO;
     }
-    if (mkdir(kDNTGuardDirectory, 0755) != 0 && errno != EEXIST) {
+    // The guard file's own directory (one level is created if missing).
+    char directory[PATH_MAX];
+    const char *slash = strrchr(path, '/');
+    size_t directoryLength = slash ? (size_t)(slash - path) : 0;
+    if (directoryLength == 0 || directoryLength >= sizeof(directory)) {
+        DNTLogError("guard: refusing, guard path has no directory");
+        return NO;
+    }
+    memcpy(directory, path, directoryLength);
+    directory[directoryLength] = '\0';
+    if (mkdir(directory, 0755) != 0 && errno != EEXIST) {
         DNTLogError("guard: refusing, cannot create log directory (errno %{public}d)", errno);
         return NO;
     }
     struct stat st;
-    if (lstat(kDNTGuardDirectory, &st) != 0 || !S_ISDIR(st.st_mode)) {
+    if (lstat(directory, &st) != 0 || !S_ISDIR(st.st_mode)) {
         DNTLogError("guard: refusing, log directory is not a directory");
         return NO;
     }

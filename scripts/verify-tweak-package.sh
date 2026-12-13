@@ -51,9 +51,10 @@ LC_ALL=C sort -o "$work/files" "$work/files"
 check "payload entries (files, symlinks, anything but directories) are exactly the two dylibs and their two filters in $dir" \
     "cmp -s '$work/files' '$work/expected-files'"
 
-# check_dylib NAME BUNDLE HOOK_IMPORTS N_MSHOOKFUNCTION N_MSHOOKMESSAGEEX "PRESENT…" "ABSENT…"
+# check_dylib NAME BUNDLE HOOK_IMPORTS N_MSHOOKFUNCTION N_MSHOOKMESSAGEEX "PRESENT…" "ABSENT…" ["ABSENT LINES…"]
+# ABSENT matches substrings; ABSENT LINES match whole strings (for a path that is a suffix of an allowed one).
 check_dylib() {
-    name=$1 bundle=$2 hooks=$3 want_fun=$4 want_msg=$5 present=$6 absent=$7
+    name=$1 bundle=$2 hooks=$3 want_fun=$4 want_msg=$5 present=$6 absent=$7 absent_lines=${8:-}
     bin="$work/root/$dir/$name.dylib"
     plist="$work/root/$dir/$name.plist"
     out="$work/$name"
@@ -117,31 +118,38 @@ check_dylib() {
     echo "== $name scope strings"
     for s in $present; do check "present: $s" "grep -qF -- '$s' '$out/strings'"; done
     for s in $absent; do check "absent: $s" "! grep -qF -- '$s' '$out/strings'"; done
+    for s in $absent_lines; do check "absent (whole string): $s" "! grep -qxF -- '$s' '$out/strings'"; done
 }
 
-arm=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
-kill=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled
+# 0.1.4 (RESEARCH.md §8.15): arm file and kill switch under the jailbreak root, shared by both dylibs;
+# the pre-0.1.4 kill switch is still honored, the pre-0.1.4 arm file must no longer arm.
+arm=/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
+kill=/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled
+legacy_kill=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled
+legacy_arm=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
 
 # SpringBoard: unchanged scope (MSHookFunction on S; MSHookMessageEx on pill init + the shared
 # getter helper, called twice).
 check_dylib zDynamicNotch com.apple.springboard '_MSHookFunction\n_MSHookMessageEx\n' 1 2 \
     "SBFEffectiveArtworkSubtype SBSEnableJindo SBEnableJindo SBUIIsSystemApertureEnabled
      SBSystemApertureStatusBarPillElementProvider SBUISystemApertureLayoutMetrics sensorRegionSize
-     minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape $arm $kill
+     minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape $arm $kill $legacy_kill
      /var/mobile/Library/Logs/DynamicNotch/tweak.launches /var/jb/usr/lib/TweakInject/zDynamicNotch.dylib" \
     "interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
-     clockangel.launches com.apple.ClockAngel"
+     clockangel.launches com.apple.ClockAngel" \
+    "$legacy_arm"
 
 # ClockAngel: one function hook, nothing from the SpringBoard side's scope.
 check_dylib zDynamicNotch-ClockAngel com.apple.ClockAngel '_MSHookFunction\n' 1 0 \
     "SBUIIsSystemApertureEnabled SBSIsSystemApertureAvailable SBSEnableJindo com.apple.ClockAngel
      /System/Library/PrivateFrameworks/SpringBoardUIServices.framework/SpringBoardUIServices
-     /System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices $arm $kill
-     /var/mobile/Library/Logs/DynamicNotch/clockangel.launches
+     /System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices $arm $kill $legacy_kill
+     /var/jb/var/mobile/Library/DynamicNotch/clockangel.launches
      /var/jb/usr/lib/TweakInject/zDynamicNotch-ClockAngel.dylib" \
     "SBFEffectiveArtworkSubtype SBEnableJindo SBSystemApertureStatusBarPillElementProvider
      SBUISystemApertureLayoutMetrics sensorRegionSize minimumScreenEdgeInsets _exclusionArea
      interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
-     tweak.launches"
+     tweak.launches /var/mobile/Library/Logs/DynamicNotch/clockangel.launches" \
+    "$legacy_arm"
 
 [ "$fail" -eq 0 ] && echo "== ALL CHECKS PASSED" || { echo "== CHECKS FAILED"; exit 1; }

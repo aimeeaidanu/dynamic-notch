@@ -90,7 +90,7 @@ XPACLRI etc. write x30) clobber their implicit register. It needs no device and 
 (cd tweak && rm -rf packages .theos && gmake package FINALPACKAGE=1)   # -> tweak/packages/*.deb
 scripts/test-tweak-rules.sh                                            # must print "0 bad"
 scripts/test-decode-rules.sh                                           # must print "0 bad"
-scripts/verify-tweak-package.sh tweak/packages/com.aimeeaidanu.dynamicnotch_0.1.3_iphoneos-arm64.deb
+scripts/verify-tweak-package.sh tweak/packages/com.aimeeaidanu.dynamicnotch_0.1.4_iphoneos-arm64.deb
 ```
 
 The SpringBoard dylib compiles the ten ObjC files `tweak/src/*.m`, and the ClockAngel dylib (0.1.3) compiles

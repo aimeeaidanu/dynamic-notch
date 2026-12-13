@@ -20,7 +20,8 @@
 
 typedef BOOL (*DNCBoolFunction)(void);
 
-static const char kDNCGuardPath[] = "/var/mobile/Library/Logs/DynamicNotch/clockangel.launches";
+// Under /var/jb/var/mobile, which Dopamine 2.x makes read-write for every process (RESEARCH.md §8.15).
+static const char kDNCGuardPath[] = "/var/jb/var/mobile/Library/DynamicNotch/clockangel.launches";
 static const char kDNCInstalledPath[] = "/var/jb/usr/lib/TweakInject/zDynamicNotch-ClockAngel.dylib";
 
 typedef struct {
@@ -226,13 +227,14 @@ static void DNCStart(void) {
         DNTLog("start: inert, %{public}s", reason);
         return;
     }
-    int killErrno, armErrno;
-    DNTArming arming = DNTReadArmingErrors(&killErrno, &armErrno);  // 3: the same files as SpringBoard's
+    int legacyKillErrno, killErrno, armErrno;
+    DNTArming arming = DNTReadArmingErrors(&legacyKillErrno, &killErrno, &armErrno);  // 3: shared with SpringBoard
     if (arming != DNTArmingArmed) {
         // ENOENT is the normal "absent"; anything else (EPERM: a sandbox denial) is logged, because it
         // means this process cannot see the files at all, and then it stays inert.
-        DNTLog("start: inert, %{public}s (kill switch errno %{public}d, arm file errno %{public}d)",
-               DNTArmingName(arming), killErrno, armErrno);
+        DNTLog("start: inert, %{public}s (legacy kill switch errno %{public}d, kill switch errno %{public}d, "
+               "arm file errno %{public}d)",
+               DNTArmingName(arming), legacyKillErrno, killErrno, armErrno);
         return;
     }
     DNTGuardState history;

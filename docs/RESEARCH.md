@@ -2148,6 +2148,67 @@ pid changed, or that a fresh `clockangel` log line appeared.
 - If ClockAngel never calls `SBUIIsSystemApertureEnabled`, no `enabled:` line appears and hypothesis
   B″ is refuted (§8.13 failure criterion).
 
+### 8.15 Device test 4 (0.1.3) and 0.1.4: shared state under the jailbreak root
+
+**Device test 4 (owner, Console, 2026-12-13):**
+
+- Both dylibs and filters were installed. After an explicit ClockAngel restart:
+  - `17:59:07.322 start: process com.apple.ClockAngel, executable /Applications/ClockAngel.app/ClockAngel`
+  - `17:59:07.324 start: inert, not armed (no arm file) (kill switch errno 2, arm file errno 1)`
+- **Confirmed:**
+  - injection into ClockAngel works;
+  - the identity checks pass. The executable path is `/Applications/ClockAngel.app/ClockAngel`,
+    which closes the §8.14 open item.
+- **Confirmed:** ClockAngel's sandbox denies `lstat` on the existing arm file
+  `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` (EPERM). The absent kill switch
+  in the same folder gave ENOENT, so a denial does not hide absence there. The kill-switch rule
+  (anything but ENOENT counts as present) therefore stays fail-closed for that path.
+
+**Mechanism (Dopamine source, read 2026-12-13; verified on the 2.x branch and at the 2.0 ref):**
+
+- `systemwide_process_checkin` (`BaseBin/launchdhook/src/jbserver/jbdomain_systemwide.c`) issues
+  sandbox extensions to every process that checks in. Nothing in the issuance code checks the
+  process's identity, sandbox profile or entitlements.
+- systemhook (`BaseBin/systemhook/src/main.c`, `consume_tokenized_sandbox_extensions`) consumes them
+  in every injected process, and again after each `sandbox_apply`.
+- 2.x:
+  - `com.apple.app-sandbox.read` and `com.apple.sandbox.executable` on `JBROOT_PATH("")`;
+  - `com.apple.app-sandbox.read-write` on `JBROOT_PATH("/var/mobile")`
+    (comment: "Make /var/jb/var/mobile writable").
+- 2.0: only the read and executable extensions on the jailbreak root.
+- So every injected process, sandboxed ClockAngel included, can read `/var/jb`. On 2.x it can also
+  write `/var/jb/var/mobile`. This is the jailbreak's own supported mechanism. Tweak loading itself
+  depends on it, and ClockAngel loaded our dylib from `/var/jb/usr/lib/TweakInject`.
+
+**0.1.4 (smallest correction):** move the shared state into that storage. Nothing is added to
+ClockAngel's sandbox, no guard is removed, and nothing is forced on.
+
+- **Arm file (both components):**
+  `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed`. It only has to be
+  read. The pre-0.1.4 arm file no longer arms. The package check requires its exact path string to
+  be absent from both dylibs.
+- **Kill switch (both components):**
+  `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled`. The pre-0.1.4 path is
+  still honored with the same fail-closed rule (`DNTArmingDecideShared`, host-tested). A kill switch
+  at either path disables both components, each at its next process launch.
+- **ClockAngel guard:** `/var/jb/var/mobile/Library/DynamicNotch/clockangel.launches`, inside the
+  read-write extension. `DNTCrashGuardRecordAttempt` now creates the guard file's own directory (one
+  level, from the path) instead of a fixed constant. SpringBoard's path, and so its directory, are
+  unchanged.
+- **Logging:** when inert, ClockAngel logs all three `lstat` errnos.
+
+Unchanged:
+
+- the capability hook, identity, fingerprints, load rules and guard semantics;
+- every SpringBoard hook, the latch and the geometry. SpringBoard reads the arm file and kill switch
+  at the new paths (plus the legacy kill switch); its guard file is unchanged.
+
+**Residual risks:**
+
+- On a Dopamine release without the read-write extension (2.0), the ClockAngel guard cannot be
+  written. ClockAngel then refuses (logged) and stays stock. Fail-safe.
+- `/var/jb/var/mobile/Library/Preferences` must exist. It is the standard rootless preferences folder.
+
 ## 9. Sources
 
 - Header and symbol sources:

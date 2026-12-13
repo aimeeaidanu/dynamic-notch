@@ -28,6 +28,15 @@ static inline DNTArming DNTArmingDecide(int killResult, int killErrno, int armRe
     return DNTArmingArmed;
 }
 
+// 0.1.4 (RESEARCH.md §8.15): the arm file and kill switch live under the jailbreak root, which every
+// Dopamine process (sandboxed ClockAngel too) may read. The pre-0.1.4 kill switch path still counts,
+// with the same fail-closed rule, so either kill switch disables both components.
+static inline DNTArming DNTArmingDecideShared(int legacyKillResult, int legacyKillErrno, int killResult,
+                                              int killErrno, int armResult, int armIsRegular) {
+    if (legacyKillResult == 0 || legacyKillErrno != ENOENT) return DNTArmingKilled;
+    return DNTArmingDecide(killResult, killErrno, armResult, armIsRegular);
+}
+
 #pragma mark - Gate values
 
 enum {

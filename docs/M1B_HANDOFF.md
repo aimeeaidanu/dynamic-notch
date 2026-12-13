@@ -5,7 +5,8 @@ gate. Supervised device test 1 (0.1.0) ran: arming and resprings were stable, an
 and expanded, but a timer showed no Live Activity. 0.1.1 corrected the then most likely cause, the
 activity observer timing ([RESEARCH.md §8.10](RESEARCH.md)); device test 2 refuted it. 0.1.2 added
 diagnostic logging ([RESEARCH.md §8.11](RESEARCH.md)). Retest 3 placed the stall in ClockAngel (§8.13),
-and 0.1.3 adds the approved ClockAngel-only component (§8.14). It awaits device test 4. The PR description holds the council rounds, test output,
+and 0.1.3 adds the approved ClockAngel-only component (§8.14). Device test 4 showed ClockAngel's sandbox
+hiding the arm file; 0.1.4 moves the shared state under the jailbreak root (§8.15) and awaits device test 5. The PR description holds the council rounds, test output,
 package digests and final head SHA. The owner decisions from the M1a gate are recorded below and in
 [RESEARCH.md §8.9](RESEARCH.md).
 
@@ -45,7 +46,7 @@ package digests and final head SHA. The owner decisions from the M1a gate are re
 - Plain C hooks (no Logos). The pill hook carries `ns_consumed` / `ns_returns_retained`; the compiled
   code is balanced (§8.9).
 - Disabled by default: the package does nothing until
-  `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` exists.
+  `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` exists (0.1.4 location, RESEARCH.md §8.15).
 
 ## 3. Owner and coordinator decisions (M1a gate)
 

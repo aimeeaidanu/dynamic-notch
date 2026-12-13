@@ -48,8 +48,10 @@ M1a and contains:
 1. **Guard layer** (constructor, before anything else; order in RESEARCH.md §8.2):
    - Exact target: SpringBoard, `iPhone14,7`, iOS 16.4.1, `/var/jb`.
    - Arming: disabled by default. It runs only if the arm file
-     `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` exists. The kill switch
-     `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` overrides it.
+     `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` exists (since 0.1.4, under the jailbreak
+     root so that sandboxed ClockAngel can read it, RESEARCH.md §8.15). The kill switch
+     `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled`, or the pre-0.1.4
+     `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled`, overrides it.
    - Crash guard: refuses on the third attempted launch within 10 minutes and then stays off until the
      owner deletes its file (RESEARCH.md §8.2 steps 3 and 6). It writes its record after the read-only
      checks and **before** the first call into SpringBoard code, so a crash there is counted while

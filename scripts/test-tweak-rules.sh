@@ -30,6 +30,15 @@ static void test_arming(void) {
     CHECK(DNTArmingDecide(0, 0, -1, 0) == DNTArmingKilled, "kill switch alone -> killed");
     CHECK(DNTArmingDecide(-1, EACCES, 0, 1) == DNTArmingKilled, "kill switch state unknown (EACCES) -> killed");
     CHECK(DNTArmingDecide(-1, ENOTDIR, 0, 1) == DNTArmingKilled, "kill switch state unknown (ENOTDIR) -> killed");
+    // 0.1.4: the pre-0.1.4 kill switch still wins, fail-closed (EPERM: ClockAngel's sandbox, file present).
+    CHECK(DNTArmingDecideShared(-1, ENOENT, -1, ENOENT, 0, 1) == DNTArmingArmed, "shared arm file only -> armed");
+    CHECK(DNTArmingDecideShared(-1, ENOENT, -1, ENOENT, -1, 0) == DNTArmingNotArmed, "no files -> not armed");
+    CHECK(DNTArmingDecideShared(0, 0, -1, ENOENT, 0, 1) == DNTArmingKilled, "legacy kill switch -> killed");
+    CHECK(DNTArmingDecideShared(-1, EPERM, -1, ENOENT, 0, 1) == DNTArmingKilled, "legacy kill switch unreadable -> killed");
+    CHECK(DNTArmingDecideShared(-1, ENOENT, 0, 0, 0, 1) == DNTArmingKilled, "shared kill switch -> killed");
+    CHECK(DNTArmingDecideShared(-1, ENOENT, -1, EPERM, 0, 1) == DNTArmingKilled, "shared kill switch unreadable -> killed");
+    CHECK(DNTArmingDecideShared(-1, ENOENT, -1, ENOENT, -1, 0) == DNTArmingNotArmed &&
+          DNTArmingDecideShared(-1, ENOENT, -1, ENOENT, 0, 0) == DNTArmingNotArmed, "arm path missing or not regular -> not armed");
 }
 
 static void test_guard_parse(void) {

@@ -637,11 +637,15 @@ applies, including the standing rule in §11.6 and the stop conditions in §11.7
 
 **Capture.** Console.app streaming can miss lines. This time collect the full log from the Mac after
 the test instead; this reads the phone's log over the cable and changes nothing on it (it needs the
-Mac's administrator password):
+Mac's administrator password). On macOS, call `/usr/bin/log` by its full path: in zsh, the default
+shell, a bare `log` is a shell builtin and fails with `too many arguments`. Checked on macOS 14.6:
+`collect` needs root (`Must be root to run 'collect' command`), and `--device`, `--last` and `--output`
+are documented options; `show` accepts `--archive`, `--info`, `--debug`, `--start`, `--end`,
+`--predicate` and `--style`. `--device` was not run by the agent, because it connects to the phone:
 
 ```sh
 mkdir -p diagnostics/test3
-sudo log collect --device --last 15m --output diagnostics/test3/test3.logarchive
+sudo /usr/bin/log collect --device --last 15m --output diagnostics/test3/test3.logarchive
 ```
 
 Run it within 15 minutes of the respring (or use a larger `--last`). The archive holds all of the
@@ -664,7 +668,7 @@ committed, and the agent reads it only if you ask. Console.app streaming at the 
 the tweak's lines, which hold no personal data:
 
 ```sh
-log show --archive diagnostics/test3/test3.logarchive --style compact \
+/usr/bin/log show --archive diagnostics/test3/test3.logarchive --info --debug --style compact \
     --predicate 'subsystem == "com.aimeeaidanu.dynamicnotch"' > diagnostics/test3/dynamicnotch.txt
 ```
 
@@ -672,7 +676,7 @@ If you are willing, also the Apple lines from the 40 seconds around the timer st
 times; this file can contain personal data, so look through it first):
 
 ```sh
-log show --archive diagnostics/test3/test3.logarchive --style compact \
+/usr/bin/log show --archive diagnostics/test3/test3.logarchive --info --debug --style compact \
     --start '2026-12-13 16:20:00' --end '2026-12-13 16:20:40' \
     --predicate 'process == "SpringBoard" OR process == "MobileTimer" OR eventMessage CONTAINS[c] "aperture" OR eventMessage CONTAINS[c] "activit"' \
     > diagnostics/test3/timer-window.txt
@@ -687,10 +691,12 @@ log show --archive diagnostics/test3/test3.logarchive --style compact \
 | `trace: SBUIIsSystemApertureEnabled island (YES) for call at SB+0x697c9c …` | SpringBoard created a hosted-scene island element |
 | `trace: S native for unlisted call at <image>+0x… (…)` | A caller outside the allowlist ran; the times show which ones run at the timer start |
 | `activity (after _enableActivities:): SpringBoard._activitySystemApertureElementObserver = …` | The observer exists (a class name) or not (`nil`) |
-| `activity (…): observer ivars 1: …`, `activity (…): SBActivityManager ivars 1: …` | The observer's and the manager's state, including `has-observer` or `no-observer` |
-| `activity (1 s after the first activity start): …` | The same state just after the first activity started |
+| `activity: observer class ivars (N): …` | The observer class's ivar names and types (metadata only), for a later check |
+| `activity (1 s after the first activity start): …` | Whether the observer still exists just after the first activity started |
 | `resolve: SBUIIsSystemApertureEnabled frame mismatch; its callers are not traced` | Not expected; the tweak runs as 0.1.1 without the caller lines. Report it |
 | `trace: all 64 entries used; …` | The trace is full; later new callers are not logged. Not a fault |
 
-`a non-system image` or `a non-system class` in a line means something outside Apple's code; the
-tweak does not log its name.
+`a non-system image` or `an object of another class` in a line means something outside Apple's
+code or not the expected class; the tweak does not log its name. Without `--info --debug`, `log show`
+prints only default-level lines; the tweak's own lines are default or error level, Apple's may not be.
+Debug lines are often not kept on the phone, so their absence proves nothing.

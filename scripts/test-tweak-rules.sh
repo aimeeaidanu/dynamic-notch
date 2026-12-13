@@ -401,6 +401,21 @@ static void test_trace(void) {
     CHECK(!DNTIsSystemImagePath("/System/Libraryx/y"), "prefix must end at a slash");
     CHECK(!DNTIsSystemImagePath(NULL) && !DNTIsSystemImagePath(""), "NULL and empty are not system");
 
+    uintptr_t low = 0x16f000000, high = 0x16f100000;
+    CHECK(DNTFrameRecordInStack(0x16f0fff00, low, high), "aligned record inside the stack");
+    CHECK(DNTFrameRecordInStack(high - 16, low, high) && !DNTFrameRecordInStack(high - 8, low, high),
+          "the record must end at or below the stack top");
+    CHECK(!DNTFrameRecordInStack(high, low, high) && !DNTFrameRecordInStack(low - 16, low, high), "outside the stack");
+    CHECK(!DNTFrameRecordInStack(0x16f0fff08, low, high), "misaligned record (8) refused");
+    CHECK(!DNTFrameRecordInStack(0x16f0fff04, low, high), "misaligned record (4) refused");
+    CHECK(!DNTFrameRecordInStack(0, low, high), "null refused");
+    CHECK(!DNTFrameRecordInStack(UINTPTR_MAX & ~(uintptr_t)0xf, low, UINTPTR_MAX), "no wrap at the top of the address space");
+    CHECK(!DNTFrameRecordInStack(low, low, low + 8) && !DNTFrameRecordInStack(low, high, low), "empty or inverted stack refused");
+    CHECK(DNTCallerRecordPlausible(0x16f0fff40, 0x16f0fff00, low, high), "caller record above ours");
+    CHECK(!DNTCallerRecordPlausible(0x16f0fff00, 0x16f0fff00, low, high), "caller record equal to ours refused");
+    CHECK(!DNTCallerRecordPlausible(0x16f0ffec0, 0x16f0fff00, low, high), "caller record below ours refused");
+    CHECK(!DNTCallerRecordPlausible(0x200000000, 0x16f0fff00, low, high), "caller record outside the stack refused");
+
     // The trace's frame check covers SBUIIsSystemApertureEnabled from its entry to the 6f18c window.
     CHECK(kDNTSites[DNTEnabledSite].image == DNTImageUIServices && kDNTSites[DNTEnabledSite].offset == 0x6f18c,
           "enabled index is SBUI 6f18c");

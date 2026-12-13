@@ -3,7 +3,6 @@
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
-#import <stdarg.h>
 #import <stdatomic.h>
 
 // -[SBActivityManager _activityStartedWithContentUpdate:]+0x2cc calls SBUIIsSystemApertureEnabled
@@ -68,112 +67,32 @@ void DNTTraceUnlistedCall(uintptr_t returnAddress, const char *latch, int mainTh
 static void DNTScheduleDump(const char *when, int64_t delayNanoseconds);
 
 void DNTTraceEnabledCall(uintptr_t callerReturnAddress, int island, const char *latch, int mainThread) {
+    // Before the table: the dump is scheduled even when every trace slot is used.
+    if (island && sSpringBoardBase && callerReturnAddress == sSpringBoardBase + kDNTActivityStartedCall + 4 &&
+        !atomic_load(&sActivityDumped) && !atomic_exchange(&sActivityDumped, true)) {
+        DNTScheduleDump("1 s after the first activity start", NSEC_PER_SEC);
+    }
     if (!DNTTraceFirst(DNTTraceKey(callerReturnAddress, island, 1))) return;
     char call[96];
     DNTDescribeCall(callerReturnAddress, call, sizeof(call));
     DNTLog("trace: SBUIIsSystemApertureEnabled %{public}s for call at %{public}s (latch %{public}s, %{public}s thread)",
            island ? "island (YES)" : "native (NO)", call, latch, mainThread ? "main" : "background");
-    if (island && sSpringBoardBase && callerReturnAddress == sSpringBoardBase + kDNTActivityStartedCall + 4 &&
-        !atomic_exchange(&sActivityDumped, true)) {
-        DNTScheduleDump("1 s after the first activity start", NSEC_PER_SEC);
-    }
 }
 
 void DNTTraceActivityGate(void) {
     if (!atomic_exchange(&sGateDumped, true)) DNTScheduleDump("after _enableActivities:", 0);
 }
 
-static const char *DNTClassLabel(Class cls) {
-    if (!cls) return "nil";
-    return DNTIsSystemImagePath(class_getImageName(cls)) ? class_getName(cls) : "a non-system class";
-}
-
-typedef struct {
-    char text[800];
-    size_t used;
-    int part;
-} DNTLine;
-
-static void DNTLineFlush(DNTLine *line, const char *when, const char *label) {
-    if (line->used == 0) return;
-    DNTLog("activity (%{public}s): %{public}s ivars %{public}d: %{public}s", when, label, ++line->part, line->text);
-    line->used = 0;
-    line->text[0] = '\0';
-}
-
-static void DNTLineAppend(DNTLine *line, const char *when, const char *label, const char *format, ...)
-    __attribute__((format(printf, 4, 5)));
-static void DNTLineAppend(DNTLine *line, const char *when, const char *label, const char *format, ...) {
-    char item[200];
-    va_list arguments;
-    va_start(arguments, format);
-    vsnprintf(item, sizeof(item), format, arguments);
-    va_end(arguments);
-    size_t length = strlen(item);
-    if (line->used + length + 2 > sizeof(line->text)) DNTLineFlush(line, when, label);
-    if (line->used + length + 2 > sizeof(line->text)) return;
-    if (line->used) line->text[line->used++] = ' ';
-    memcpy(line->text + line->used, item, length + 1);
-    line->used += length;
-}
-
-static BOOL DNTIsCollection(id value) {
-    return [value isKindOfClass:[NSArray class]] || [value isKindOfClass:[NSSet class]] ||
-           [value isKindOfClass:[NSOrderedSet class]] || [value isKindOfClass:[NSDictionary class]] ||
-           [value isKindOfClass:[NSHashTable class]] || [value isKindOfClass:[NSMapTable class]];
-}
-
-static BOOL DNTCanContain(id value) {
-    return [value isKindOfClass:[NSArray class]] || [value isKindOfClass:[NSSet class]] ||
-           [value isKindOfClass:[NSOrderedSet class]] || [value isKindOfClass:[NSHashTable class]];
-}
-
-// Object-typed ivars of the object's own class: nil or the value's class, the count of Foundation
-// collections, and whether a collection contains `member`. Reads with object_getIvar only.
-static void DNTLogObjectIvars(const char *when, const char *label, id object, id member) {
-    unsigned count = 0;
-    Ivar *ivars = class_copyIvarList(object_getClass(object), &count);
-    DNTLine line = { { 0 }, 0, 0 };
-    for (unsigned i = 0; ivars && i < count; i++) {
-        const char *type = ivar_getTypeEncoding(ivars[i]);
-        const char *name = ivar_getName(ivars[i]);
-        if (!type || type[0] != '@' || !name) continue;
-        id value = object_getIvar(object, ivars[i]);
-        if (!value) {
-            DNTLineAppend(&line, when, label, "%s=nil", name);
-        } else if (DNTIsCollection(value)) {
-            const char *contains = !member || !DNTCanContain(value) ? ""
-                                   : [value containsObject:member] ? ",has-observer"
-                                                                   : ",no-observer";
-            DNTLineAppend(&line, when, label, "%s=%s(%lu%s)", name, DNTClassLabel(object_getClass(value)),
-                          (unsigned long)[value count], contains);
-        } else {
-            DNTLineAppend(&line, when, label, "%s=%s", name, DNTClassLabel(object_getClass(value)));
-        }
-    }
-    free(ivars);
-    if (line.used == 0 && line.part == 0) DNTLineAppend(&line, when, label, "(no object ivars)");
-    DNTLineFlush(&line, when, label);
-}
-
-// The value of the first ivar declared on `cls` itself exactly as `encoding`, or nil.
-static id DNTIvarValue(id object, Class cls, const char *encoding) {
-    unsigned count = 0;
-    Ivar *ivars = class_copyIvarList(cls, &count);
-    id found = nil;
-    for (unsigned i = 0; ivars && i < count && !found; i++) {
-        const char *type = ivar_getTypeEncoding(ivars[i]);
-        if (type && strcmp(type, encoding) == 0) found = object_getIvar(object, ivars[i]);
-    }
-    free(ivars);
-    return found;
-}
-
+// Verified state only: SpringBoard's `_activitySystemApertureElementObserver` ivar, whose name and type
+// run 2 recorded (RESEARCH.md §7.7). The observer's own ivars were never dumped, so only their names
+// and type encodings (class metadata, no instance reads) are logged, once, for a later check.
 static void DNTDumpActivityState(const char *when) {
+    static BOOL layoutLogged;  // main queue only
     Class springBoard = objc_getClass("SpringBoard");
+    Class observerClass = objc_getClass("SBActivitySystemApertureElementObserver");
     UIApplication *app = UIApplication.sharedApplication;
-    if (!springBoard || ![app isKindOfClass:springBoard]) {
-        DNTLog("activity (%{public}s): SpringBoard application object not found", when);
+    if (!springBoard || !observerClass || ![app isKindOfClass:springBoard]) {
+        DNTLog("activity (%{public}s): SpringBoard or the observer class not found", when);
         return;
     }
     Ivar ivar = class_getInstanceVariable(springBoard, "_activitySystemApertureElementObserver");
@@ -184,28 +103,36 @@ static void DNTDumpActivityState(const char *when) {
     }
     id observer = object_getIvar(app, ivar);
     DNTLog("activity (%{public}s): SpringBoard._activitySystemApertureElementObserver = %{public}s", when,
-           DNTClassLabel(object_getClass(observer)));
-    if (!observer) return;
-    DNTLogObjectIvars(when, "observer", observer, nil);
-    id manager = DNTIvarValue(observer, object_getClass(observer), "@\"SBActivityManager\"");
-    if (!manager) manager = DNTIvarValue(app, springBoard, "@\"SBActivityManager\"");
-    if (manager) {
-        DNTLogObjectIvars(when, "SBActivityManager", manager, observer);
-    } else {
-        DNTLog("activity (%{public}s): no SBActivityManager ivar on the observer or SpringBoard", when);
+           !observer ? "nil" : object_getClass(observer) == observerClass ? "SBActivitySystemApertureElementObserver"
+                                                                          : "an object of another class");
+    if (!observer || layoutLogged) return;
+    layoutLogged = YES;
+    unsigned count = 0;
+    Ivar *ivars = class_copyIvarList(observerClass, &count);
+    char line[800];
+    size_t used = 0;
+    line[0] = '\0';
+    for (unsigned i = 0; ivars && i < count; i++) {
+        const char *name = ivar_getName(ivars[i]);
+        const char *encoding = ivar_getTypeEncoding(ivars[i]);
+        int written = snprintf(line + used, sizeof(line) - used, "%s%s:%s", used ? " " : "", name ? name : "?",
+                               encoding ? encoding : "?");
+        if (written < 0 || (size_t)written >= sizeof(line) - used) {
+            line[used] = '\0';
+            DNTLog("activity: observer class ivars (list truncated): %{public}s", line);
+            free(ivars);
+            return;
+        }
+        used += (size_t)written;
     }
+    free(ivars);
+    DNTLog("activity: observer class ivars (%{public}u): %{public}s", count, used ? line : "none");
 }
 
 static void DNTScheduleDump(const char *when, int64_t delayNanoseconds) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delayNanoseconds), dispatch_get_main_queue(), ^{
-        // Diagnostics must never take SpringBoard down: an exception from a collection message is
-        // logged and dropped (without -fobjc-arc-exceptions it can leak, never over-release).
         @autoreleasepool {
-            @try {
-                DNTDumpActivityState(when);
-            } @catch (NSException *exception) {
-                DNTLogError("activity (%{public}s): state dump stopped by an exception", when);
-            }
+            DNTDumpActivityState(when);
         }
     });
 }

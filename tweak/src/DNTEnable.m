@@ -133,12 +133,21 @@ static void DNTLogNativeAnswer(int site, int hadToken, int latch, int mainThread
 
 // x30 matched 6f18c + 4, so the frame record our frame points to is SBUIIsSystemApertureEnabled's
 // (built at +0x0c/+0x10, x29 untouched until +0x50: verified words, RESEARCH.md §8.11). Its saved x30
-// is that function's caller. Both records are on this thread's stack, above ours; anything else
-// (a frame pointer that does not lead up the stack within 64 KiB) is not read. 0 if not found.
-static uintptr_t DNTEnabledCaller(const uintptr_t *frame) {
-    const uintptr_t *callerFrame = (const uintptr_t *)frame[0];
-    if (callerFrame <= frame || (uintptr_t)callerFrame - (uintptr_t)frame > 0x10000) return 0;
-    return (uintptr_t)ptrauth_strip((void *)callerFrame[1], ptrauth_key_return_address);
+// is that function's caller. Both records must be aligned and inside this thread's stack, the
+// caller's above ours, and both are read with vm_read_overwrite (DNTRead), so a bad pointer is
+// refused or fails the read instead of faulting. 0 if anything does not hold.
+static uintptr_t DNTEnabledCaller(uintptr_t frame) {
+    pthread_t thread = pthread_self();
+    uintptr_t high = (uintptr_t)pthread_get_stackaddr_np(thread);  // the stack grows down from here
+    size_t size = pthread_get_stacksize_np(thread);
+    if (!high || size == 0 || high < size) return 0;
+    uintptr_t low = high - size;
+    uintptr_t callerFrame = 0;
+    if (!DNTFrameRecordInStack(frame, low, high) || !DNTRead(frame, &callerFrame, sizeof(callerFrame))) return 0;
+    uintptr_t record[2];
+    if (!DNTCallerRecordPlausible(callerFrame, frame, low, high) || !DNTRead(callerFrame, record, sizeof(record))) return 0;
+    uintptr_t caller = (uintptr_t)ptrauth_strip((void *)record[1], ptrauth_key_return_address);
+    return caller && (caller & 3) == 0 ? caller : 0;
 }
 
 // Never calls the original: S is a once-cached getter whose native value (2532) was read in %ctor.
@@ -174,7 +183,7 @@ static long DNTSubtypeReplacement(void) {
     }
     // Diagnostic trace (RESEARCH.md §8.11), after the answer is fixed; it never changes it.
     if (site == DNTEnabledSite && DNTTraceEnabledFrameVerified()) {
-        uintptr_t caller = DNTEnabledCaller((const uintptr_t *)__builtin_frame_address(0));
+        uintptr_t caller = DNTEnabledCaller((uintptr_t)__builtin_frame_address(0));
         if (caller) DNTTraceEnabledCall(caller, answer == DNTSubtypeIsland, DNTLatchName(latch), mainThread);
     }
     if (site == DNTActivitySite && answer == DNTSubtypeIsland) DNTTraceActivityGate();

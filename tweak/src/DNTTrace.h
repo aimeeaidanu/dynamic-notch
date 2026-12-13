@@ -18,6 +18,7 @@ void DNTTraceUnlistedCall(uintptr_t returnAddress, const char *_Nonnull latch, i
 /// A call to SBUIIsSystemApertureEnabled, seen at its S call (6f18c): first time per caller and answer.
 void DNTTraceEnabledCall(uintptr_t callerReturnAddress, int island, const char *_Nonnull latch, int mainThread);
 
-/// da298 got the island answer, so -[SpringBoard _enableActivities:] takes the observer branch. Once:
-/// logs the observer ivar and its state on the main queue after _enableActivities: returns.
+/// da298 got the island answer, so -[SpringBoard _enableActivities:] takes the observer branch. Once,
+/// on the main queue after _enableActivities: returns: logs whether SpringBoard's observer ivar is set
+/// and, the first time it is, the observer class's ivar names and types (metadata only).
 void DNTTraceActivityGate(void);

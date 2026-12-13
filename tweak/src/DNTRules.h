@@ -252,6 +252,17 @@ static inline uintptr_t DNTTraceKey(uintptr_t returnAddress, int island, int via
     return (returnAddress & ~(uintptr_t)3) | (island ? DNTTraceIsland : 0) | (viaEnabled ? DNTTraceViaEnabled : 0);
 }
 
+// Frame-record walk for the trace (RESEARCH.md §8.11): a frame record (saved x29, saved x30) may be
+// read at `record` only if it is 16-byte aligned and lies wholly inside the thread's stack
+// [low, high), with no wrap-around. A caller's record must also lie strictly above `below`.
+static inline int DNTFrameRecordInStack(uintptr_t record, uintptr_t low, uintptr_t high) {
+    return (record & 0xf) == 0 && low < high && high - low >= 16 && record >= low && record <= high - 16;
+}
+
+static inline int DNTCallerRecordPlausible(uintptr_t record, uintptr_t below, uintptr_t low, uintptr_t high) {
+    return record > below && DNTFrameRecordInStack(record, low, high);
+}
+
 typedef enum {
     DNTTraceSeen = 0,  // already recorded (or key 0): log nothing
     DNTTraceNew,       // recorded now, by this caller only: log it once

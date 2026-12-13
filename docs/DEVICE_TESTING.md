@@ -869,3 +869,45 @@ changed: the same hook, guards and SpringBoard behavior.
 from either component after step 3 (copy the errnos in the line), or on `guard: refusing, cannot
 create log directory (errno 1)` or `cannot write guard file`: then the jailbreak root is not
 writable for ClockAngel.
+
+### 11.13 Controlled retest of 0.1.4: both components active (owner)
+
+Device test 5 never had both components active at once (RESEARCH.md §8.16):
+- while SpringBoard was armed, ClockAngel was an old, unhooked process;
+- when ClockAngel was hooked, SpringBoard's guard had tripped after the third respring.
+
+This retest uses the installed 0.1.4. Do not reinstall. **Budget: one armed respring and one
+ClockAngel restart for steps 1–9.** A second armed respring is allowed only for step 10.
+
+1. Cancel every timer and leave the Clock app.
+2. In Filza, delete `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` (it says `tripped`) and
+   `/var/jb/var/mobile/Library/DynamicNotch/clockangel.launches`. The latter still counts the
+   18:27:38 ClockAngel launch, because ClockAngel was suspended before its 30 s confirmation
+   (RESEARCH.md §8.16).
+3. Check that `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` exists, and
+   that there is no `.disabled` file at either path.
+4. **Respring once** (note the time). Wait 30 s, unlock. Expected, category `tweak`:
+   `guard: attempt recorded (1 stored launch times)`, `hooks: installed; ready`,
+   `latch: decided yes …`.
+5. **Restart ClockAngel once:** `ps -A | grep '[C]lockAngel'`, `killall ClockAngel`, then the `ps` again.
+   The old pid must be gone. Do not restart it again in this test: an idle ClockAngel is suspended
+   after about 20 s, before its guard confirmation, so every restart counts.
+6. **Start a 5-minute timer** in Clock (note the time). Expected:
+   - `clockangel` from a **new** pid: `start`, `load: ok`, `resolve: ok`, `guard: attempt recorded (1
+     …)`, `hooks: installed; ready`, then one or more `enabled: … original NO, answer YES, for call at
+     …` lines. Copy every caller; new callers beyond `SpringBoardUIServices+0x6386c` are the key data.
+   - `tweak`: `SBUIIsSystemApertureEnabled island (YES) for call at SB+0x697c9c` and `SB+0x25b980`
+     (only if not already logged in this SpringBoard launch).
+7. Go to the Home Screen: **compact** timer in the island. Touch and hold: **expanded**. Lock and wake:
+   **Lock Screen**. Unlock and **cancel** the timer. Take screenshots, and note the time of each step.
+8. With a new timer in the island: the §11.6 stage 3 camera and microphone checks. Then cancel it.
+9. Collect the archive right away (§11.10 commands) into `diagnostics/test6/test6.logarchive`. Check
+   that `Info.plist` exists.
+10. **Kill switch (both components), last:** create
+    `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled`, respring (armed
+    launch 2 of 2 in ten minutes), restart ClockAngel, and start a timer. Expected: both categories log
+    `start: inert, kill switch present …`, and no timer appears in the island. Cancel the timer.
+
+**Stop and report** under the §11.11 conditions, and if the island stays empty after step 7 while
+step 6's lines all appear. In that case, send the archive: SpringBoard's registration lines ("Asked
+to register element", "Elements ordered by promotion") decide the next step.

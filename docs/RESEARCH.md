@@ -2118,7 +2118,8 @@ ClockAngel stock.
 - ClockAngel is an `osservice`: it is launched on demand (it was already running before the
   16:55:40 respring and was reused by the new SpringBoard, §8.13), suspended, and jetsammed.
   SpringBoard's rule ("three launches within ten minutes") would trip on normal relaunches.
-- So the ClockAngel guard counts only **unconfirmed** launches:
+- So the ClockAngel guard counts only **unconfirmed** launches (but see §8.16: an idle ClockAngel is
+  suspended before the confirmation fires):
   - each armed launch records its time, through the same parse, decide and serialize rules as
     SpringBoard's;
   - 30 s after `ready` (`DNCStableSeconds`, on a utility queue), the file is removed
@@ -2212,6 +2213,71 @@ Unchanged:
   App Store apps. Such a process could create the arm file (it takes effect at the next respring),
   delete the new kill switch, or reset `clockangel.launches`. The impact is low on a personal device,
   and the pre-0.1.4 kill switch path is still protected by the normal sandbox.
+
+### 8.16 Device test 5 (0.1.4): both components never active together
+
+**Archive.** `diagnostics/test5/test5.logarchive` (gitignored, personal data) is complete: it has
+`Info.plist`, and every message decodes. It covers 18:22:00–18:28:40.
+
+**Crashes: none.**
+- No crash report was written (no ReportCrash or OSAnalytics crash type).
+- The only reports are five jetsam events (`per-process-limit`) of the Notes Spotlight extension, at
+  18:22:09, :10, :19, :21 and 18:27:32. They are memory-limit kills of an unrelated process. They also
+  happen before the 18:22:17 SpringBoard launch, so they do not follow from it.
+- ClockAngel 11730 ended at 18:26:30 by `SIGTERM | sent by killall`: the owner's restart.
+- SpringBoard launches with the tweak: 18:22:17 (pid 11747), 18:23:45 (11766) and 18:27:33 (11790).
+  The first two decided the latch "yes" normally. Each is preceded by the usual Spotlight exit at
+  respring.
+- The third launch logged `guard: tripped now (third attempted launch within 10 minutes); stock
+  launch`. This is the intended behavior for three deliberate resprings in 5 min 16 s (DEVICE_TESTING
+  §11.5).
+
+**Why the island test did not happen.** The two components were never active at the same time.
+- 18:22:40 and 18:24:39: SpringBoard was armed. It created the element (`697c9c`, `25b980` YES), and
+  ClockAngel connected the System Aperture role ("got Jindo flag!", the notch `obstructedArea`). But
+  the ClockAngel process was 11730, which predates the archive and logged no `clockangel` line. Its
+  scene connections caused no `enabled:` line, so its hook was not active (most likely it was
+  launched before 0.1.4 was installed or armed). As in retest 3, no element registered.
+- 18:27:38: ClockAngel 11799 was armed and hooked, but SpringBoard 11790 was stock (tripped).
+  SpringBoard requested no System Aperture scene, only the Lock Screen list-item role (18:27:38.616
+  and 18:27:45.744).
+
+**ClockAngel capability call (confirmed, log):**
+`18:27:38.627 enabled: SBUIIsSystemApertureEnabled original NO, answer YES, for call at
+SpringBoardUIServices+0x6386c (main thread)`.
+- It ran 72 ms after `ready`, in the same millisecond as the list-item scene's
+  `sceneWillEnterForeground`. So it is on the Lock Screen list-item path, not the aperture path. No
+  other caller was logged until the archive ends, and in particular not
+  `activateWithElementProvider:` (`66b68`).
+- `6386c` is the bl in SBUI function `63858`, a run-2 scanned caller (§8.11). Its words, decoded
+  (offline, run 2):
+  - `stp`/`stp`/`add x29` frame;
+  - `mov x19, x0`, then `bl SBUIIsSystemApertureEnabled`;
+  - `cbz w0, +0x14`, which skips when NO;
+  - `mov x0, x19`, then `bl SBUI+0xc9f00`;
+  - `bl` to a shared-cache stub.
+- `SBUI+0xc9f00` lies in SBUI's `objc_msgSend$…` selector-stub range, alongside `0xbf080`
+  `bundleIdentifier`, `0xc2b40` `isEqualToString:` and `0xc3500` `mainBundle`.
+- **Inference:** `63858(obj)` sends one message to its argument only when the aperture is enabled,
+  then retains or claims the result. The selector is not known offline.
+- The list-item scene behaved normally with the YES: foreground and active, its window visible at
+  18:27:56. Its only error is the known benign UIKit "Default Configuration" fallback.
+- The answer path itself is confirmed on device: the original is NO from
+  `SBSIsSystemApertureAvailable`, and the answer is YES from `SBSEnableJindo`.
+
+**Defect found: the ClockAngel guard confirmation comes too late (P2, not corrected in this round).**
+- runningboard suspended ClockAngel 11799 at 18:27:59.688, 21.1 s after `ready`. It briefly resumed
+  at 18:28:00.239, then was suspended again at 18:28:00.354. So the 30 s confirmation
+  (`DNCStableSeconds`) had not fired when the archive ends, and `clockangel.launches` still holds this
+  launch.
+- An idle ClockAngel that is suspended, then ended (by jetsam or `killall`), stays counted. So normal
+  relaunches **can** add up. Three such launches within ten minutes trip the ClockAngel guard. That
+  is fail-safe (ClockAngel stays stock), but it contradicts the §8.14 claim.
+- Correction candidates, for a later reviewed build:
+  - a confirmation delay well below the observed ~21 s;
+  - confirming after the first hooked call plus a short delay.
+- Until then, the retest procedure (DEVICE_TESTING §11.13) works around it: it deletes the file and
+  restarts ClockAngel only once.
 
 ## 9. Sources
 

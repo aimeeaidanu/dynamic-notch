@@ -51,10 +51,11 @@ LC_ALL=C sort -o "$work/files" "$work/files"
 check "payload entries (files, symlinks, anything but directories) are exactly the two dylibs and their two filters in $dir" \
     "cmp -s '$work/files' '$work/expected-files'"
 
-# check_dylib NAME BUNDLE HOOK_IMPORTS N_MSHOOKFUNCTION N_MSHOOKMESSAGEEX "PRESENT…" "ABSENT…" ["ABSENT LINES…"]
-# ABSENT matches substrings; ABSENT LINES match whole strings (for a path that is a suffix of an allowed one).
+# check_dylib NAME BUNDLE HOOK_IMPORTS N_MSHOOKFUNCTION N_MSHOOKMESSAGEEX "PRESENT…" "ABSENT…" ["ABSENT LINES…"] ["PRESENT LINES…"]
+# PRESENT/ABSENT match substrings; the LINES variants match whole strings, for a path that is a suffix of
+# another one (ld64 does not tail-merge these C strings, so each path is its own strings(1) line).
 check_dylib() {
-    name=$1 bundle=$2 hooks=$3 want_fun=$4 want_msg=$5 present=$6 absent=$7 absent_lines=${8:-}
+    name=$1 bundle=$2 hooks=$3 want_fun=$4 want_msg=$5 present=$6 absent=$7 absent_lines=${8:-} present_lines=${9:-}
     bin="$work/root/$dir/$name.dylib"
     plist="$work/root/$dir/$name.plist"
     out="$work/$name"
@@ -118,6 +119,7 @@ check_dylib() {
     echo "== $name scope strings"
     for s in $present; do check "present: $s" "grep -qF -- '$s' '$out/strings'"; done
     for s in $absent; do check "absent: $s" "! grep -qF -- '$s' '$out/strings'"; done
+    for s in $present_lines; do check "present (whole string): $s" "grep -qxF -- '$s' '$out/strings'"; done
     for s in $absent_lines; do check "absent (whole string): $s" "! grep -qxF -- '$s' '$out/strings'"; done
 }
 
@@ -133,23 +135,23 @@ legacy_arm=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
 check_dylib zDynamicNotch com.apple.springboard '_MSHookFunction\n_MSHookMessageEx\n' 1 2 \
     "SBFEffectiveArtworkSubtype SBSEnableJindo SBEnableJindo SBUIIsSystemApertureEnabled
      SBSystemApertureStatusBarPillElementProvider SBUISystemApertureLayoutMetrics sensorRegionSize
-     minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape $arm $kill $legacy_kill
+     minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape $arm $kill
      /var/mobile/Library/Logs/DynamicNotch/tweak.launches /var/jb/usr/lib/TweakInject/zDynamicNotch.dylib" \
     "interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
      clockangel.launches com.apple.ClockAngel" \
-    "$legacy_arm"
+    "$legacy_arm" "$legacy_kill"
 
 # ClockAngel: one function hook, nothing from the SpringBoard side's scope.
 check_dylib zDynamicNotch-ClockAngel com.apple.ClockAngel '_MSHookFunction\n' 1 0 \
     "SBUIIsSystemApertureEnabled SBSIsSystemApertureAvailable SBSEnableJindo com.apple.ClockAngel
      /System/Library/PrivateFrameworks/SpringBoardUIServices.framework/SpringBoardUIServices
-     /System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices $arm $kill $legacy_kill
+     /System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices $arm $kill
      /var/jb/var/mobile/Library/DynamicNotch/clockangel.launches
      /var/jb/usr/lib/TweakInject/zDynamicNotch-ClockAngel.dylib" \
     "SBFEffectiveArtworkSubtype SBEnableJindo SBSystemApertureStatusBarPillElementProvider
      SBUISystemApertureLayoutMetrics sensorRegionSize minimumScreenEdgeInsets _exclusionArea
      interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
      tweak.launches /var/mobile/Library/Logs/DynamicNotch/clockangel.launches" \
-    "$legacy_arm"
+    "$legacy_arm" "$legacy_kill"
 
 [ "$fail" -eq 0 ] && echo "== ALL CHECKS PASSED" || { echo "== CHECKS FAILED"; exit 1; }

@@ -431,7 +431,7 @@ at the next respring **and** the next ClockAngel launch. A respring does not res
    different `.deb` digest but the same payload digests; TOOLCHAIN.md §Reproducibility.)
 2. **Install** as in §3 steps 1–3, but check that Filza shows `com.aimeeaidanu.dynamicnotch` version
    `0.1.4`. If Filza offers **Respring**, tap **Done** instead. **Upgrading over 0.1.0 or 0.1.1:**
-   before installing, delete the arm file and `tweak.launches` in Filza so that the §11.3
+   before installing, delete the pre-0.1.4 arm file in `/var/mobile/Library/Preferences/` and `tweak.launches` in Filza so that the §11.3
    preconditions hold again, then install over the old version and continue with steps 3–6 as written.
 3. **Optional inert check.** Respring. Nothing must change, and the guard file must not appear.
    Console.app shows `start: inert, not armed (no arm file)`.

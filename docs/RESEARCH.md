@@ -2208,6 +2208,10 @@ Unchanged:
 - On a Dopamine release without the read-write extension (2.0), the ClockAngel guard cannot be
   written. ClockAngel then refuses (logged) and stays stock. Fail-safe.
 - `/var/jb/var/mobile/Library/Preferences` must exist. It is the standard rootless preferences folder.
+- On Dopamine 2.x, `/var/jb/var/mobile` is writable by every injected process, including sandboxed
+  App Store apps. Such a process could create the arm file (it takes effect at the next respring),
+  delete the new kill switch, or reset `clockangel.launches`. The impact is low on a personal device,
+  and the pre-0.1.4 kill switch path is still protected by the normal sandbox.
 
 ## 9. Sources
 

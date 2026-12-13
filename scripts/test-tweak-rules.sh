@@ -37,8 +37,10 @@ static void test_arming(void) {
     CHECK(DNTArmingDecideShared(-1, EPERM, -1, ENOENT, 0, 1) == DNTArmingKilled, "legacy kill switch unreadable -> killed");
     CHECK(DNTArmingDecideShared(-1, ENOENT, 0, 0, 0, 1) == DNTArmingKilled, "shared kill switch -> killed");
     CHECK(DNTArmingDecideShared(-1, ENOENT, -1, EPERM, 0, 1) == DNTArmingKilled, "shared kill switch unreadable -> killed");
-    CHECK(DNTArmingDecideShared(-1, ENOENT, -1, ENOENT, -1, 0) == DNTArmingNotArmed &&
-          DNTArmingDecideShared(-1, ENOENT, -1, ENOENT, 0, 0) == DNTArmingNotArmed, "arm path missing or not regular -> not armed");
+    CHECK(DNTArmingDecideShared(-1, ENOENT, -1, ENOENT, 0, 0) == DNTArmingNotArmed, "arm path not a regular file -> not armed");
+    CHECK(DNTArmingDecideShared(-1, ENOENT, -1, ENOENT, -1, 0) == DNTArmingNotArmed, "device test 4: arm file EPERM -> not armed");
+    CHECK(DNTArmingDecideShared(-1, EACCES, -1, ENOENT, 0, 1) == DNTArmingKilled &&
+          DNTArmingDecideShared(-1, ENOTDIR, -1, ENOENT, 0, 1) == DNTArmingKilled, "legacy EACCES/ENOTDIR with arm file -> killed");
 }
 
 static void test_guard_parse(void) {

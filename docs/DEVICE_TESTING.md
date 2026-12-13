@@ -911,3 +911,38 @@ ClockAngel restart for steps 1–9.** A second armed respring is allowed only fo
 **Stop and report** under the §11.11 conditions, and if the island stays empty after step 7 while
 step 6's lines all appear. In that case, send the archive: SpringBoard's registration lines ("Asked
 to register element", "Elements ordered by promotion") decide the next step.
+
+### 11.14 Remaining M1b acceptance on 0.1.4 (owner)
+
+**Device test 6 passed** (RESEARCH.md §8.17):
+- stage 1 for this launch;
+- stage 2's timer item for **compact and expanded** with native transitions;
+- ClockAngel's guard confirmation while the timer was active.
+
+Still open, in §11.6 order. Use one armed respring and one ClockAngel restart per session, as in
+§11.13; if a session needs more, delete both guard files first.
+
+1. **Timer, the rest of stage 2:**
+   - Lock Screen presentation;
+   - minimal, which needs a second activity, for example Now Playing;
+   - tap to open Clock;
+   - cancel from the expanded view, after which the element must disappear from the island.
+2. **Now Playing, a call, and tap or swipe on the island**, then rotation into a landscape app and back.
+3. **Stage 3, blocking: privacy indicators and status bar.**
+   - Camera, microphone and screen-recording indicators in idle, compact, minimal and expanded states.
+   - Time and battery legible in idle, compact and minimal, and back after a collapse.
+   - Then the 10-minute soak.
+4. **Stage 4 (Face ID) and stage 5 (system integration).** Stage 5 includes app status bars around the
+   notch edges and the Emergency SOS screen; cancel it only.
+5. **Stage 6 for both components.**
+   - Kill switch at the jailbreak-root path: both log `inert, kill switch present` after a respring
+     **and** a ClockAngel restart.
+   - Disarm.
+   - SpringBoard crash guard set to `tripped`.
+   - ClockAngel guard set to `tripped`: ClockAngel stays stock, and the timer stays off the island.
+   - DynamicPeninsula refusal.
+6. **Rollback (§11.9):** remove the package, respring **and** restart ClockAngel. Then confirm there is
+   no island, no `dynamicnotch` log line from either process, and the stock notch.
+
+Record the times and screenshots for each item. Note any Auto Layout conflict that appears in a new
+place: ClockAngel's expanded-layout conflict (RESEARCH.md §8.17) is known and is not a stop.

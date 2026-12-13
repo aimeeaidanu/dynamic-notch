@@ -2279,6 +2279,90 @@ SpringBoardUIServices+0x6386c (main thread)`.
 - Until then, the retest procedure (DEVICE_TESTING §11.13) works around it: it deletes the file and
   restarts ClockAngel only once.
 
+### 8.17 Device test 6 (0.1.4): the native timer appears in the notch
+
+**Result (confirmed, device and log).** With both components armed together, the native Clock timer
+Live Activity registered with System Aperture and was shown in the notch.
+- It switched between compact and expanded (`custom`) 16 times, by user gesture, using native
+  animations.
+- **0.1.4 is the functional baseline.** Its activation architecture is fixed: one SpringBoard
+  call-site hook, the geometry layer, and one ClockAngel capability hook. No further capability hook is
+  planned.
+
+**Archive.** `diagnostics/test6/test6.logarchive` (gitignored) is complete: it has `Info.plist`, every
+message decodes, and it covers 18:39:00–18:42:26.
+- It ends with the timer still running (end date 18:45:40).
+- So Lock Screen, cancel, privacy indicators, kill switch and rollback are **not** in this archive.
+
+**Sequence:**
+
+| Time | Process | Event |
+| --- | --- | --- |
+| 18:39:12 | SpringBoard 11790 | The previous launch, stock (tripped), ended by the respring. |
+| 18:39:14.288 | SpringBoard 11880 | `guard: attempt recorded (1 …)`, then hooks ready. |
+| 18:39:15.023 | SpringBoard 11880 | `latch: decided yes at SB+0x749360`; geometry 125 × 36.667 → notch, top inset 11.333 → 0. |
+| 18:39:20.287 | SpringBoard | A native element (the Focus indicator notice) registered and was removed at 18:39:26 (view 166 × 35). |
+| 18:40:19 | ClockAngel 11799 | Ended by `killall`: the single planned restart. |
+| 18:40:41.172 | ClockAngel 11904 | Launched on demand for the timer: identity, `load: ok`, `resolve: ok`, `guard: attempt recorded (1 …)`, ready at .176. |
+| 18:40:41.221 | SpringBoard | `Activity started, creating system aperture element`; the System Aperture scene is created for `osservice<com.apple.ClockAngel>:11904`. |
+| 18:40:41.227 / .228 | SpringBoard | `SBUIIsSystemApertureEnabled island (YES)` at `SB+0x697c9c`, `SB+0x25b980`. |
+| 18:40:41.235–.237 | ClockAngel | `Scene will connect … SystemAperture`, `got Jindo flag!`. |
+| 18:40:41.244 | ClockAngel | `enabled: … original NO, answer YES, for call at SpringBoardUIServices+0x6386c`: the only caller logged. |
+| 18:40:41.252 | SpringBoard | **`Asked to register element: … elementIdentifier: systemApertureElementIdentifierTimer; clientIdentifier: com.apple.ClockAngel`**, view controller added, `System aperture element is created and activate successfully`. |
+| 18:40:41.261 | SpringBoard | Preferred layout mode `compact` (client); `Elements ordered by promotion`. |
+| 18:40:45.662 | ClockAngel | `transitioned to compact view` (after the Clock app left the foreground; while it is frontmost, SpringBoard suppresses the element for `com.apple.mobiletimer`, as stock). |
+| 18:40:48.291 → 18:41:59.654 | SpringBoard / ClockAngel | 16 `custom` (reason `user`) and `compact` (reason `client`) assertions, each matched by ClockAngel `transitioned to custom/compact view`. |
+| 18:41:12.668 | ClockAngel | `guard: launch confirmed stable; record cleared`, 31.5 s after ready. |
+
+**Why test 6 worked where retest 3 did not.** The decisive difference is the ClockAngel answer at
+`6386c`.
+- In retest 3, an unhooked ClockAngel connected the System Aperture scene, but SpringBoard never got
+  a registration.
+- Here, the hooked ClockAngel answered YES at `6386c` 8 ms before the registration.
+- **Inference (not traced):** `63858` is on the element-source path that publishes the element to
+  SpringBoard. In test 5, the same call came from the list-item path only because SpringBoard was stock
+  and asked for no aperture scene.
+
+**Crashes and errors.**
+- There are no crash reports and no SpringBoard or ClockAngel exits other than the deliberate respring
+  (SIGTERM, 18:39:12) and `killall` (18:40:19).
+- New error lines around the timer start: SpringBoard `activityuiservices` `Snapshot failed` (×2) and
+  CoreGraphics `invalid context` at 18:40:41.2, and `CGAffineTransformInvert: singular matrix` at
+  18:40:55. **Not yet classified**: compare against a stock island log before calling them
+  ours.
+
+**Auto Layout conflicts (for geometry refinement, M2).** All 172 conflicts are classified:
+- **ClockAngel (4), ours to refine.** They come from the expanded timer layout inside
+  `SBUISystemApertureSecureWindow` (367.333 × 440.8). The layout is two `SBUISystemApertureButton`s:
+  16 pt leading, 10 pt gap, equal width, `width == height`, 17 pt top and bottom, and the second
+  button's trailing edge `<=` the leading edge of the `SBUISystemApertureObstructedAreaLayoutGuide`,
+  whose width is **161.333** (our notch geometry).
+  - 18:40:48.327 / .333 (first expansion): the content height is 82.133, so the buttons are 48.133
+    pt, and the row needs 16 + 48.133 + 10 + 48.133 = 122.27 pt. Only (367.333 − 161.333) / 2 =
+    **103.0 pt** is left of the obstructed area. UIKit breaks `width == height`, then the
+    trailing-`<=` constraint.
+  - 18:40:53.121 / .122 (collapse): the content height is 33.8, under the 17 + 17 margins. UIKit
+    breaks a `bottom == … − 17` constraint. This is an animation transient.
+  - No later expansion logged a conflict.
+  - **Inference:** on an island device, a 125 pt guide leaves about 121–123 pt, which fits the
+    row. So the expanded layout loses about 18 pt per side to the wider notch.
+- **SpringBoard (168), not ours.** They are all from Control Center module views, at 18:39:1x–4x,
+  before any activity:
+  - 160 width conflicts (`width == 55` against `_UITemporaryLayoutWidth == 0`) in a Control Center
+    module that is not part of DynamicNotch;
+  - 8 in Apple's hearing Control Center module (`HACC…`).
+  - The same 55-pt conflict appears 32 times in the **stock** launch 11790 before the respring, so it
+    predates our hooks.
+- **Refinement direction (M2, not approved).**
+  - Candidates: an expanded-mode obstructed-area width that keeps the buttons clear of the notch, or a
+    per-mode `sensorRegionSize`.
+  - Constraint: any change must keep privacy indicators and the notch cut-out covered.
+  - This needs its own evidence (screenshots of the expanded timer next to the notch) and a review.
+
+**ClockAngel guard.** It confirmed here because the active element kept ClockAngel running for more than
+30 s. The §8.16 defect stands for idle launches. That correction is part of the M1b close-out
+(ROADMAP).
+
 ## 9. Sources
 
 - Header and symbol sources:

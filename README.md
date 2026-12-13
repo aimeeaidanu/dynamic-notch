@@ -22,7 +22,7 @@ haptics stay Apple's own; DynamicNotch only enables the native system and fits i
   the island. It is **disabled by default** until armed. Supervised device tests 1 (0.1.0) and 2
   (0.1.1) were stable but showed no timer activity. Retest 3 (0.1.2, diagnostics) traced the stall to
   ClockAngel, the out-of-process renderer. Device test 4 (0.1.3) showed ClockAngel's sandbox hiding the
-  arm file; 0.1.4 moves the shared state under the jailbreak root and awaits its test. Design: [docs/RESEARCH.md](docs/RESEARCH.md)
+  arm file; 0.1.4 moves the shared state under the jailbreak root and shows the native Clock timer in the notch (device test 6); remaining M1b acceptance is in progress. Design: [docs/RESEARCH.md](docs/RESEARCH.md)
   §8; procedure: [docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md) §11; handoff:
   [docs/M1B_HANDOFF.md](docs/M1B_HANDOFF.md).
 - `probe/` is the read-only SpringBoard diagnostic used for M0 and M1a (two device runs done).

@@ -40,13 +40,15 @@ New `tweak/` package (`com.aimeeaidanu.dynamicnotch`): `zDynamicNotch.dylib` (Sp
 The exact plan, with fingerprints and site offsets, is RESEARCH.md §8; the implementation record
 is §8.9.
 
-Status: **stage 1 implemented** (steps 1–3 below), pending the M1b review gate. Supervised device
-test 1 (0.1.0) was stable and the notch animated, but a timer showed no Live Activity; 0.1.1
-corrected the activity observer timing (RESEARCH.md §8.10), and test 2 showed that this was not the
-cause. 0.1.2 added diagnostic logging (RESEARCH.md §8.11). Its retest placed the stall in ClockAngel
-(§8.13), and 0.1.3 adds the approved ClockAngel component (§8.14). Device test 4 showed its sandbox
-hiding the arm file; 0.1.4 moves the shared state under the jailbreak root (§8.15) and awaits device
-test 5 (DEVICE_TESTING.md §11.12). The package is disabled by default until armed.
+Status: **functional baseline reached in 0.1.4.**
+- Device test 6 showed the native Clock timer in the notch, compact and expanded, with both components
+  active (RESEARCH.md §8.17).
+- 0.1.4 is the known-good baseline. Its activation architecture is frozen, and no further capability
+  hook is planned.
+- Earlier history: 0.1.0–0.1.2 (§8.10–§8.11), the ClockAngel discovery (§8.13), 0.1.3 (§8.14), and
+  0.1.4's jailbreak-root shared state (§8.15, test 5 §8.16).
+- Remaining work: the M1b close-out below.
+The package is disabled by default until armed.
 
 - **Guard layer**, which runs completely in the constructor **before any hook is installed**. If any check
   fails, nothing is installed. Hooks that are installed but pass through while DynamicPeninsula runs
@@ -93,7 +95,8 @@ The probe can stay in the repo as a development-only diagnostic.
 **Acceptance on device (owner supervised):**
 
 - [ ] Idle island is invisible and fits inside the notch.
-- [ ] Timer Live Activity shows in compact, minimal and expanded states. Expansion and collapse use the native
+- [ ] Timer Live Activity shows in compact, minimal and expanded states. *(Compact and expanded:
+      passed in test 6, §8.17. Minimal, Lock Screen and cancel: still open.)* Expansion and collapse use the native
       animation and haptics.
 - [ ] Now Playing, an incoming or ongoing call, and Emergency SOS are fully usable.
 - [ ] Face ID unlock works and the lock glyph animates correctly, with no duplicate glyph.
@@ -116,12 +119,38 @@ is such evidence (RESEARCH.md §8.7 risk 9).
 The first removal candidate is `c5834` (`_completeStartupAfterMainSceneConnect:`), which is
 allowlisted on an untraced island-parity hypothesis (RESEARCH.md §7.7).
 
-## M2: polish
+## M1b close-out
 
-- Make the idle and compact shapes follow the notch outline (the "ears"), with shadows and blend.
-- Landscape and orientation behavior, Reachability, and the always-on wallpaper dim state.
-- Tune the expanded layout margins for the wider notch.
-- Optional preferences, kept minimal.
+M1b stays open, and PR #3 stays open, until every acceptance item above passes on device
+(DEVICE_TESTING.md §11.6, the remaining run in §11.14).
+- The only code change planned before acceptance is the ClockAngel guard correction.
+- Geometry stays as is for M1b unless a blocking item (privacy) fails.
+
+1. **ClockAngel guard confirmation (P2, RESEARCH.md §8.16).** Confirm stability before the ~20 s idle
+   suspension: either a short delay, or a short delay after the first hooked call.
+   - Keep the three-launch trip rule.
+   - Add a host test and one focused review.
+   - Ship it as 0.1.5. Its only difference from 0.1.4 is this timing; the verifier and the hook scope
+     are unchanged.
+2. **Remaining device acceptance** (§11.14): Lock Screen, minimal, cancel, privacy indicators
+   (blocking), status bar, Now Playing, calls, Face ID, system integration, the safety controls on
+   both components, and rollback.
+3. **Close-out record:** results and checksums in PR #3, then merge after the owner accepts.
+
+## M2: polish (plan; each item needs evidence and approval before code)
+
+1. **Expanded layout on the wider notch.** The expanded timer's buttons overflow the space left of
+   the 161.333-pt obstructed area by about 19 pt (RESEARCH.md §8.17).
+   - Measure on device with screenshots.
+   - Evaluate an expanded-mode obstructed width, or per-mode metrics, against the privacy-indicator
+     constraint.
+   - It must stay in the geometry layer: no new capability hook.
+2. **Compact and idle shape.** Make them follow the notch outline (the "ears"), with shadow and blend.
+   The compact view is 166 × 35 against a 161.333 × 33.667 notch (test 6).
+3. **Classify the new error lines** (`Snapshot failed`, CoreGraphics invalid context, singular
+   matrix) against a stock island log.
+4. **Orientation, Reachability, and the always-on wallpaper dim state.**
+5. **Optional preferences**, kept minimal.
 
 ## Out of scope
 

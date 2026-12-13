@@ -8,8 +8,16 @@
 /// DNPIsExactTarget. On NO, *reason is a static description.
 BOOL DNTIsExactTarget(const char *_Nonnull *_Nonnull reason);
 
+/// The device, firmware and jailbreak part of DNTIsExactTarget, without the process check: the
+/// ClockAngel dylib checks its own process identity first (DNCIdentity).
+BOOL DNTIsExactDevice(const char *_Nonnull *_Nonnull reason);
+
 /// Reads the kill switch and the arm file (lstat only, nothing is opened or written).
 DNTArming DNTReadArming(void);
+
+/// The same, also returning each lstat's errno (0 on success), so a sandboxed process can log why a
+/// file it cannot see counts as "kill switch" or "not armed".
+DNTArming DNTReadArmingErrors(int *_Nonnull killErrno, int *_Nonnull armErrno);
 
 /// Short description for logs.
 const char *_Nonnull DNTArmingName(DNTArming arming);

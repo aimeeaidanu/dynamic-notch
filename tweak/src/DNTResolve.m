@@ -2,22 +2,9 @@
 #import "DNTFingerprints.h"
 #import "DNTLog.h"
 #import <dlfcn.h>
-#import <mach/mach.h>
-#import <ptrauth.h>
 #import <stdlib.h>
 
 #pragma mark - Helpers
-
-BOOL DNTRead(uintptr_t address, void *buffer, size_t length) {
-    if (address == 0 || length == 0) return NO;
-    vm_size_t outSize = 0;
-    kern_return_t kr = vm_read_overwrite(mach_task_self(), (vm_address_t)address, length, (vm_address_t)buffer, &outSize);
-    return kr == KERN_SUCCESS && outSize == length;
-}
-
-uintptr_t DNTStrip(const void *pointer) {
-    return (uintptr_t)ptrauth_strip(pointer, ptrauth_key_asia);
-}
 
 uint32_t DNTSiteOffset(int index) {
     return (index >= 0 && index < DNTStage1SiteCount) ? kDNTSites[index].offset : 0;
@@ -28,40 +15,11 @@ const char *DNTSiteImage(int index) {
     return kDNTSites[index].image == DNTImageSpringBoard ? "SB" : "SBUI";
 }
 
-static BOOL DNTCodeMatches(uintptr_t address, const uint32_t *expected, size_t count) {
-    uint32_t words[17];
-    if (count > sizeof(words) / sizeof(words[0]) || !DNTRead(address, words, count * sizeof(uint32_t))) return NO;
-    return DNTWordsEqual(words, expected, count);
-}
-
 // Base of the image that contains `address`, if its file name is `name`; else 0.
 static uintptr_t DNTImageBase(uintptr_t address, const char *name) {
     Dl_info info;
     if (!address || !dladdr((const void *)address, &info) || !info.dli_fname || !info.dli_fbase) return 0;
     return strcmp(DNTLastComponent(info.dli_fname), name) == 0 ? (uintptr_t)info.dli_fbase : 0;
-}
-
-static BOOL DNTDecodeAt(uintptr_t pc, DNTStub *stub) {
-    uint32_t words[4];
-    stub->kind = DNPStubNone;
-    stub->value = 0;
-    if (!DNTRead(pc, words, sizeof(words))) return NO;
-    *stub = DNTDecodeStub(words, pc);
-    return stub->kind != DNPStubNone;
-}
-
-// Where a stub branches: direct, through a pointer slot, or one B hop to either. 0 if not a stub.
-static uintptr_t DNTResolveStub(uintptr_t stubAddress) {
-    DNTStub stub;
-    if (!DNTDecodeAt(stubAddress, &stub)) return 0;
-    if (stub.kind == DNPStubHop && !DNTDecodeAt(stub.value, &stub)) return 0;
-    if (stub.kind == DNPStubDirect) return stub.value;
-    if (stub.kind == DNPStubSlot) {
-        uint64_t pointer = 0;
-        if (!DNTRead(stub.value, &pointer, sizeof(pointer))) return 0;
-        return DNTStrip((const void *)(uintptr_t)pointer);
-    }
-    return 0;  // a second hop is not followed
 }
 
 // The method defined on `cls` itself (not inherited) for `name`, without triggering a resolver.

@@ -1,5 +1,6 @@
 // DNTCrashGuard: the launch-rate guard (RESEARCH.md §8.2 steps 3 and 6). The rules are in DNTRules.h;
-// this file only reads and writes /var/mobile/Library/Logs/DynamicNotch/tweak.launches.
+// this file only reads and writes the guard file it is given, inside kDNTGuardDirectory. Each dylib
+// has its own file: SpringBoard tweak.launches, ClockAngel clockangel.launches (RESEARCH.md §8.14).
 #pragma once
 
 #import <Foundation/Foundation.h>
@@ -7,9 +8,15 @@
 
 /// Step 3, read-only. YES with *history (none or 1–2 times) if the launch may continue; NO (logged)
 /// if the file is tripped, malformed or unreadable. Writes nothing.
-BOOL DNTCrashGuardCheck(DNTGuardState *_Nonnull history);
+BOOL DNTCrashGuardCheck(const char *_Nonnull path, DNTGuardState *_Nonnull history);
 
 /// Step 6: decide and persist before the first native call. YES once this attempt is recorded; NO
 /// (logged) if the guard trips now or the record cannot be written. Either way the file is the only
 /// thing written.
-BOOL DNTCrashGuardRecordAttempt(const DNTGuardState *_Nonnull history);
+BOOL DNTCrashGuardRecordAttempt(const char *_Nonnull path, const DNTGuardState *_Nonnull history);
+
+/// ClockAngel only: removes this launch's record once it has run long enough to count as stable, so
+/// normal on-demand relaunches never accumulate (RESEARCH.md §8.14). Logged either way.
+void DNTCrashGuardConfirm(const char *_Nonnull path);
+
+extern const char kDNTGuardDirectory[];

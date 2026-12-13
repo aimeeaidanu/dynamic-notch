@@ -2,7 +2,8 @@
 # Host check of the tweak's pure decision rules (tweak/src/DNTRules.h) and its stage-1 fingerprint
 # table (tweak/src/DNTFingerprints.h): arming, crash guard, latch, pill token, call-site answers,
 # notch tolerance, load-order names, the TweakInject directory scan, the run-2 stub evidence the
-# call-site table depends on, and the diagnostic caller trace (set, image names, frame words).
+# call-site table depends on, the diagnostic caller trace (set, image names, frame words), and the
+# ClockAngel dylib's fingerprint, identity, answer and file-name rules.
 # The exact headers the tweak compiles are built with the CLT clang and run on the Mac. Nothing is
 # installed and no device is touched. Usage: scripts/test-tweak-rules.sh
 set -eu
@@ -14,6 +15,7 @@ cat > "$work/harness.c" <<'HARNESS'
 #include <stdio.h>
 #include "DNTFingerprints.h"
 #include "DNTRules.h"
+#include "clockangel/DNCRules.h"
 
 static int ok, bad;
 #define CHECK(cond, ...) do { if (cond) ok++; else { bad++; printf("bad: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -424,6 +426,58 @@ static void test_trace(void) {
     CHECK(kDNTEnabledWords[3] == 0xa9027bfd && kDNTEnabledWords[4] == 0x910083fd, "stp x29, x30, [sp, #0x20]; add x29, sp, #0x20");
 }
 
+// ClockAngel dylib (RESEARCH.md §8.14): its whole-function fingerprint agrees with the SpringBoard
+// tables and the run-2 report, the control flow outside SpringBoard ends in the +0xa0 tail call, and
+// the identity, answer and file-name rules.
+static void test_clockangel(void) {
+    CHECK(memcmp(kDNCEnabledWords, kDNTEnabledWords, sizeof(kDNTEnabledWords)) == 0, "first 16 words are kDNTEnabledWords");
+    CHECK(memcmp(kDNCEnabledWords + 16, kDNTSites[DNTEnabledSite].words, 9 * sizeof(uint32_t)) == 0,
+          "+0x40...+0x60 are the 6f18c site window");
+    // Run 2: the bl at +0x50 reaches the S stub 0x1d8eaa4d0, which fixes the function's address; the
+    // two tail calls must then reach the report's SBSEnableJindo and SBSIsSystemApertureAvailable stubs.
+    uintptr_t f = 0x1d8eaa4d0 - (DNPBranchImm26Target(kDNCEnabledWords[0x50 / 4], 0x50) - 0x50) - 0x50;
+    CHECK(DNPIsDirectCall(kDNCEnabledWords[0x50 / 4]) && DNPBranchImm26Target(kDNCEnabledWords[0x50 / 4], f + 0x50) == 0x1d8eaa4d0,
+          "+0x50 bl reaches the S stub");
+    CHECK(DNPIsDirectBranch(kDNCEnabledWords[DNCEnableJindoBranch / 4]) &&
+          DNPBranchImm26Target(kDNCEnabledWords[DNCEnableJindoBranch / 4], f + DNCEnableJindoBranch) == 0x1d8eaa660,
+          "+0x80 b reaches the SBSEnableJindo stub");
+    CHECK(DNPIsDirectBranch(kDNCEnabledWords[DNCAvailableBranch / 4]) &&
+          DNPBranchImm26Target(kDNCEnabledWords[DNCAvailableBranch / 4], f + DNCAvailableBranch) == 0x1d8eaa680,
+          "+0xa0 b reaches the SBSIsSystemApertureAvailable stub");
+    CHECK(kDNCEnabledWords[0x40 / 4] == 0xaa0003f5, "+0x40 mov x21, x0 (isEqualToString: result)");
+    CHECK(DNPLocalBranchTarget(kDNCEnabledWords[0x4c / 4], 0x4c) == 0x84, "+0x4c cbz w21 -> +0x84 (not SpringBoard)");
+    CHECK(DNPLocalBranchTarget(kDNCEnabledWords[0x60 / 4], 0x60) == 0xa4, "+0x60 b.ne -> +0xa4 (return 0)");
+    CHECK(kDNCEnabledWords[0xa4 / 4] == 0x52800000 && kDNCEnabledWords[DNCEnabledWordCount - 1] == 0xd65f0fff,
+          "+0xa4 mov w0, #0; ends with retab");
+    int branches = 0;
+    for (int i = 0x84 / 4; i < 0xa0 / 4; i++) branches += DNPLocalBranchTarget(kDNCEnabledWords[i], (uintptr_t)i * 4) != 0;
+    CHECK(branches == 1 && kDNCEnabledWords[0x98 / 4] == 0xb6f00050, "+0x84...+0x9c: epilogue, only the PAC check branch");
+    CHECK(kDNCAvailableWords[0] == 0xd503237f && kDNCAvailableWords[16] == 0x17fffff7 &&
+          DNPIsDirectCall(kDNCAvailableWords[15]), "SBSIsSystemApertureAvailable: pacibsp ... bl dispatch_once; b back");
+
+    CHECK(DNCIsClockAngelExecutablePath("/Applications/ClockAngel.app/ClockAngel"), "/Applications path");
+    CHECK(DNCIsClockAngelExecutablePath("/System/Library/CoreServices/ClockAngel.app/ClockAngel"), "/System/Library path");
+    CHECK(!DNCIsClockAngelExecutablePath("/var/jb/Applications/ClockAngel.app/ClockAngel"), "jailbreak root refused");
+    CHECK(!DNCIsClockAngelExecutablePath("/private/var/containers/Bundle/Application/X/ClockAngel.app/ClockAngel"), "container refused");
+    CHECK(!DNCIsClockAngelExecutablePath("/Applications/MobileTimer.app/MobileTimer"), "Clock app refused");
+    CHECK(!DNCIsClockAngelExecutablePath("/System/Library/../../var/ClockAngel.app/ClockAngel"), "relative component refused");
+    CHECK(!DNCIsClockAngelExecutablePath("/System/Library/X/NotClockAngel.app/ClockAngel"), "suffix must start at a slash");
+    CHECK(!DNCIsClockAngelExecutablePath("/Applications/ClockAngel.app/ClockAngelX") && !DNCIsClockAngelExecutablePath("") &&
+          !DNCIsClockAngelExecutablePath(NULL) && !DNCIsClockAngelExecutablePath("Applications/ClockAngel.app/ClockAngel"),
+          "near misses, empty, NULL and relative refused");
+
+    CHECK(DNCEnabledAnswer(1, 0, 0, 1) == 1, "ready, original NO, Jindo YES -> YES");
+    CHECK(DNCEnabledAnswer(1, 0, 0, 0) == 0, "Jindo NO -> NO (nothing to enable)");
+    CHECK(DNCEnabledAnswer(1, 0, 1, 0) == 1, "original YES stays YES");
+    CHECK(DNCEnabledAnswer(0, 0, 0, 1) == 0 && DNCEnabledAnswer(0, 0, 1, 0) == 1, "before ready: original");
+    CHECK(DNCEnabledAnswer(1, 1, 0, 1) == 0 && DNCEnabledAnswer(1, 1, 1, 0) == 1, "DynamicPen* seen: original");
+
+    CHECK(strcmp(DNCOwnImageName, DNTOwnImageName) < 0 && !DNTDirectoryEntrySortsAfter(DNCOwnImageName),
+          "ClockAngel dylib never counts as sorting after the SpringBoard dylib");
+    CHECK(!DNTIsPeninsulaName(DNCOwnImageName) && DNTHasDylibSuffix(DNCOwnImageName), "ClockAngel dylib name");
+    CHECK(DNCStableSeconds >= 10 && DNCStableSeconds <= 60 && DNCTraceSlotCount > 0, "guard window and trace size");
+}
+
 int main(void) {
     test_arming();
     test_guard_parse();
@@ -437,6 +491,7 @@ int main(void) {
     test_directory_scan();
     test_stubs();
     test_trace();
+    test_clockangel();
     printf("%d ok, %d bad\n", ok, bad);
     return bad != 0;
 }

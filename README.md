@@ -16,11 +16,12 @@ haptics stay Apple's own; DynamicNotch only enables the native system and fits i
 
 ## Status: M1b stage 1 implemented (pending review gate; supervised device testing in progress)
 
-- `tweak/` is the first functional build: a SpringBoard-only tweak that enables the native System
-  Aperture at ten verified call sites and sizes the island to the measured notch. It is **disabled by
-  default** until armed. Supervised device tests 1 (0.1.0) and 2 (0.1.1) were stable but showed no
-  timer activity; 0.1.2 adds diagnostic logging only, to locate where the timer stops, and awaits
-  the retest. Design: [docs/RESEARCH.md](docs/RESEARCH.md)
+- `tweak/` is the first functional build: a SpringBoard tweak that enables the native System
+  Aperture at ten verified call sites and sizes the island to the measured notch. Since 0.1.3 it also
+  has a ClockAngel-only component (one hook), so that the Clock timer's Live Activity can reach
+  the island. It is **disabled by default** until armed. Supervised device tests 1 (0.1.0) and 2
+  (0.1.1) were stable but showed no timer activity. Retest 3 (0.1.2, diagnostics) traced the stall to
+  ClockAngel, the out-of-process renderer; 0.1.3 awaits its device test. Design: [docs/RESEARCH.md](docs/RESEARCH.md)
   §8; procedure: [docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md) §11; handoff:
   [docs/M1B_HANDOFF.md](docs/M1B_HANDOFF.md).
 - `probe/` is the read-only SpringBoard diagnostic used for M0 and M1a (two device runs done).

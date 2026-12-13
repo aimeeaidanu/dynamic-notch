@@ -19,6 +19,10 @@ BOOL DNTIsExactTarget(const char **reason) {
         *reason = "process is not SpringBoard";
         return NO;
     }
+    return DNTIsExactDevice(reason);
+}
+
+BOOL DNTIsExactDevice(const char **reason) {
     if (!DNTSysctlEquals("hw.machine", "iPhone14,7")) {
         *reason = "device is not iPhone14,7";
         return NO;
@@ -40,13 +44,19 @@ BOOL DNTIsExactTarget(const char **reason) {
 }
 
 DNTArming DNTReadArming(void) {
+    int killErrno, armErrno;
+    return DNTReadArmingErrors(&killErrno, &armErrno);
+}
+
+DNTArming DNTReadArmingErrors(int *killErrno, int *armErrno) {
     // lstat: a symlink (even a dangling one) at the kill-switch path counts as present, and only a
     // regular file, not a symlink, arms.
     struct stat st;
     int killResult = lstat(kDNTKillSwitchPath, &st);
-    int killErrno = killResult == 0 ? 0 : errno;
+    *killErrno = killResult == 0 ? 0 : errno;
     int armResult = lstat(kDNTArmPath, &st);
-    return DNTArmingDecide(killResult, killErrno, armResult, armResult == 0 && S_ISREG(st.st_mode));
+    *armErrno = armResult == 0 ? 0 : errno;
+    return DNTArmingDecide(killResult, *killErrno, armResult, armResult == 0 && S_ISREG(st.st_mode));
 }
 
 const char *DNTArmingName(DNTArming arming) {

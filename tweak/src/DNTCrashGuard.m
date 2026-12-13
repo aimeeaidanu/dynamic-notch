@@ -5,13 +5,12 @@
 #import <time.h>
 #import <unistd.h>
 
-static const char kDNTGuardDirectory[] = "/var/mobile/Library/Logs/DynamicNotch";
-static const char kDNTGuardPath[] = "/var/mobile/Library/Logs/DynamicNotch/tweak.launches";
+const char kDNTGuardDirectory[] = "/var/mobile/Library/Logs/DynamicNotch";
 
-BOOL DNTCrashGuardCheck(DNTGuardState *history) {
+BOOL DNTCrashGuardCheck(const char *path, DNTGuardState *history) {
     *history = (DNTGuardState){ DNTGuardNone, 0, { 0, 0 } };
     // O_NOFOLLOW: a symlink is refused (ELOOP). O_NONBLOCK: a FIFO cannot block the open.
-    int fd = open(kDNTGuardPath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) {
         if (errno == ENOENT) return YES;  // no history
         DNTLogError("guard: refusing, guard file unreadable (errno %{public}d); delete it to clear", errno);
@@ -45,7 +44,7 @@ BOOL DNTCrashGuardCheck(DNTGuardState *history) {
     return YES;
 }
 
-BOOL DNTCrashGuardRecordAttempt(const DNTGuardState *history) {
+BOOL DNTCrashGuardRecordAttempt(const char *path, const DNTGuardState *history) {
     DNTGuardState next;
     DNTGuardAction action = DNTGuardDecide(history, (int64_t)time(NULL), &next);
     if (action == DNTGuardRefuse) {
@@ -71,7 +70,7 @@ BOOL DNTCrashGuardRecordAttempt(const DNTGuardState *history) {
     // SpringBoard starts before the first unlock.
     NSError *error = nil;
     NSData *data = [NSData dataWithBytes:buffer length:length];
-    if (![data writeToFile:@(kDNTGuardPath)
+    if (![data writeToFile:@(path)
                    options:NSDataWritingAtomic | NSDataWritingFileProtectionNone
                      error:&error]) {
         DNTLogError("guard: refusing, cannot write guard file (%{public}@ %{public}ld)", error.domain,
@@ -84,4 +83,14 @@ BOOL DNTCrashGuardRecordAttempt(const DNTGuardState *history) {
     }
     DNTLog("guard: attempt recorded (%{public}d stored launch times)", next.count);
     return YES;
+}
+
+void DNTCrashGuardConfirm(const char *path) {
+    // unlink removes a symlink itself, never its target. ENOENT: the owner already cleared it.
+    if (unlink(path) == 0 || errno == ENOENT) {
+        DNTLog("guard: launch confirmed stable; record cleared");
+        return;
+    }
+    int error = errno;
+    DNTLogError("guard: cannot clear the launch record (errno %{public}d); it still counts", error);
 }

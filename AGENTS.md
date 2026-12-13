@@ -71,7 +71,8 @@ Use `gmake` (GNU make 4.x), not `/usr/bin/make` (3.81). Theos lives at `~/theos`
 ```
 mk/toolchain.mk        shared Theos target/toolchain settings and install safety rail
 probe/                 M0 read-only SpringBoard diagnostic (no hooks)
-tweak/                 M1b SpringBoard tweak, stage 1 (zDynamicNotch.dylib; disabled until armed)
+tweak/                 M1b tweak, stage 1 (zDynamicNotch.dylib in SpringBoard, zDynamicNotch-ClockAngel.dylib
+                       in com.apple.ClockAngel only; disabled until armed)
 scripts/               package verification (probe and tweak), host rule tests, offline disassembly
 docs/                  architecture, research, toolchain, device testing, roadmap
 diagnostics/           (gitignored) device reports pulled with owner approval

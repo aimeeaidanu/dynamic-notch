@@ -4,6 +4,7 @@
 
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#import "DNTMemory.h"
 #import "DNTRules.h"
 
 typedef struct {
@@ -34,9 +35,3 @@ BOOL DNTResolveTargets(DNTTargets *_Nonnull targets);
 /// Image-relative offset and image tag ("SB" or "SBUI") of stage-1 site `index`, for logs.
 uint32_t DNTSiteOffset(int index);
 const char *_Nonnull DNTSiteImage(int index);
-
-/// vm_read_overwrite; NO instead of a fault.
-BOOL DNTRead(uintptr_t address, void *_Nonnull buffer, size_t length);
-
-/// ptrauth_strip(pointer, ptrauth_key_asia).
-uintptr_t DNTStrip(const void *_Nullable pointer);

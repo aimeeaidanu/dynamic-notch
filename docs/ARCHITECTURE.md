@@ -106,7 +106,9 @@ M1a and contains:
 4. **Untouched on purpose**:
    - the exclusion area and the apps' status bar (the notch layout is already correct for the hardware);
    - MobileGestalt;
-   - UIKit in app processes (the filter is SpringBoard only);
+   - UIKit in app processes (the SpringBoard dylib's filter is SpringBoard only; the 0.1.3 ClockAngel
+     dylib's filter is `com.apple.ClockAngel` only, and it hooks only `SBUIIsSystemApertureEnabled`
+     there, RESEARCH.md §8.14);
    - privacy indicator drawing and Face ID logic, except as the native island hosts them.
 
 ### Why C over B

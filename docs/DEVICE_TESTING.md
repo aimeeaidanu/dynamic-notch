@@ -353,8 +353,10 @@ Fill the "Observed" column from the `Screen` section and record the result in RE
 
 ## 11. M1b tweak (stage 1)
 
-The tweak is `com.aimeeaidanu.dynamicnotch` 0.1.2 (0.1.1 plus diagnostic logging only, §11.10). It installs one file into SpringBoard,
-`zDynamicNotch.dylib`, with the filter `com.apple.springboard`. The design is in RESEARCH.md §8 and
+The tweak is `com.aimeeaidanu.dynamicnotch` 0.1.3. It installs two dylibs, each with a one-process
+filter: `zDynamicNotch.dylib` (SpringBoard, `com.apple.springboard`; behavior unchanged since 0.1.2) and
+`zDynamicNotch-ClockAngel.dylib` (`com.apple.ClockAngel` only; one `SBUIIsSystemApertureEnabled`
+hook, RESEARCH.md §8.14). §11.11 is the 0.1.3 procedure. The design is in RESEARCH.md §8 and
 ARCHITECTURE.md. The owner runs every step and approves each device action (install, arm, respring,
 remove) in the current session. Agents never touch the phone.
 
@@ -364,7 +366,7 @@ remove) in the current session. Agents never touch the phone.
 | --- | --- |
 | Activates only in SpringBoard on iPhone14,7, iOS 16.4.1 (20E252), with `/var/jb`. | Change MobileGestalt, caches, system files or the Jindo flag (`SBSEnableJindo` stays native). |
 | Does nothing until it is **armed** (§11.4). Installed and unarmed means inert. | Hook privacy indicators, the recording indicator, ProudLock, `UISDisplayContext` or `interSensorRegionInWindowSpace`. |
-| When armed, refuses to start if any fingerprint, call target, load-order rule or the native value 2532 differs, and logs one reason. | Hook anything in other processes. App-visible display geometry stays stock. |
+| When armed, refuses to start if any fingerprint, call target, load-order rule or the native value 2532 differs, and logs one reason. | Hook any process other than SpringBoard and ClockAngel. App-visible display geometry stays stock. |
 | Returns the Dynamic Island subtype (2556) from `SBFEffectiveArtworkSubtype` at ten verified SpringBoard call sites (tier A), once the latch has passed its checks (at SB+0x749360, or earlier at SB+0xda298 if every check already passes there). All other callers get the native 2532. | Refuse, unhook or fight DynamicPeninsula live. With DynamicPeninsula loaded it stays inert (§11.6 stage 6). |
 | Sizes the island to the measured notch (`sensorRegionSize` → 161.333 × 33.667 pt, `minimumScreenEdgeInsets.top` → 0). | Run maintainer scripts or respring by itself. |
 | Counts armed launches in `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` and launches stock after the third within ten minutes. | Clear that file on success. Three deliberate resprings within ten minutes also trip it (§11.5). |
@@ -384,9 +386,13 @@ status bar may overlap the island (RESEARCH.md §8.7 risk 8). §11.7 says what t
 | `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` | owner | Empty regular file. Without it the tweak stays inert. |
 | `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` | owner | Kill switch. Any file (or an unreadable state) beats the arm file. |
 | `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` | tweak | Crash guard: one or two launch times, or `tripped`. Delete it to clear the guard. |
+| `…/DynamicLibraries/zDynamicNotch-ClockAngel.dylib` and `.plist` | the package | The ClockAngel component (0.1.3). |
+| `/var/mobile/Library/Logs/DynamicNotch/clockangel.launches` | ClockAngel component | Its own crash guard: unconfirmed ClockAngel launches (removed 30 s after each good start), or `tripped`. Delete it to clear. |
 
 The arm file and the kill switch are read at SpringBoard launch (constructor) and again once, when the
-latch is decided. Changing them takes effect at the next respring.
+latch is decided, and by the ClockAngel component at each ClockAngel launch. Changing them takes effect
+at the next respring **and** the next ClockAngel launch. A respring does not restart ClockAngel
+(§11.11).
 
 ### 11.3 Preconditions (owner)
 
@@ -415,15 +421,15 @@ latch is decided. Changing them takes effect at the next respring.
    rebuild:
 
    ```sh
-   shasum -a 256 diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.2_iphoneos-arm64.deb
-   scripts/verify-tweak-package.sh diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.2_iphoneos-arm64.deb
+   shasum -a 256 diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.3_iphoneos-arm64.deb
+   scripts/verify-tweak-package.sh diagnostics/release/com.aimeeaidanu.dynamicnotch_0.1.3_iphoneos-arm64.deb
    ```
 
    The first must print the `.deb` digest from the PR. The second must print `ALL CHECKS PASSED` and
-   the dylib and plist digests from the PR. (A self-built `.deb` from the reviewed commit has a
+   the two dylib and two plist digests from the PR. (A self-built `.deb` from the reviewed commit has a
    different `.deb` digest but the same payload digests; TOOLCHAIN.md §Reproducibility.)
 2. **Install** as in §3 steps 1–3, but check that Filza shows `com.aimeeaidanu.dynamicnotch` version
-   `0.1.2`. If Filza offers **Respring**, tap **Done** instead. **Upgrading over 0.1.0 or 0.1.1:**
+   `0.1.3`. If Filza offers **Respring**, tap **Done** instead. **Upgrading over 0.1.0 or 0.1.1:**
    before installing, delete the arm file and `tweak.launches` in Filza so that the §11.3
    preconditions hold again, then install over the old version and continue with steps 3–6 as written.
 3. **Optional inert check.** Respring. Nothing must change, and the guard file must not appear.
@@ -597,7 +603,7 @@ Stop at the first step that works.
 
 | # | Situation | Action |
 | --- | --- | --- |
-| 1 | The tweak misbehaves but the phone is usable | Create `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` in Filza, respring. |
+| 1 | The tweak misbehaves but the phone is usable | Create `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` in Filza, respring, then restart ClockAngel (§11.11 "Restart ClockAngel"). |
 | 2 | SpringBoard crashes repeatedly | Wait: the third armed launch within ten minutes writes `tripped` and launches stock. Then do step 1 and remove the package (§11.9). |
 | 3 | You cannot reach Filza | Remove the arm file or create the kill switch from NewTerm or Filza as soon as you can; otherwise continue below. |
 | 4 | Still crashing | Dopamine app → disable **Tweak Injection** → userspace reboot → remove the package → re-enable Tweak Injection → userspace reboot (§6 step 3). |
@@ -624,9 +630,11 @@ If Settings shows a version below 2.0, stop and tell the agent before installing
 2. Sileo → **Installed** → **DynamicNotch** → **Remove** → confirm. (NewTerm:
    `sudo dpkg -r com.aimeeaidanu.dynamicnotch`.)
 3. In Filza delete `com.aimeeaidanu.dynamicnotch.armed` and `.disabled` from
-   `/var/mobile/Library/Preferences/`, and `tweak.launches` from `/var/mobile/Library/Logs/DynamicNotch/`.
+   `/var/mobile/Library/Preferences/`, and `tweak.launches` and `clockangel.launches` from
+   `/var/mobile/Library/Logs/DynamicNotch/`.
 4. Restore Choicy to the §11.3 screenshots.
-5. Respring. Check that DynamicPeninsula works again (start a timer).
+5. Respring, then restart ClockAngel and check that its pid changed (§11.11). Check that DynamicPeninsula
+   works again (start a timer). No `clockangel` line may appear any more.
 6. Compare Sileo's Installed tab with the §11.3 screenshots: they must match (DynamicNotch is gone).
 
 ### 11.10 Retest 3: the 0.1.2 diagnostic build (owner)
@@ -717,3 +725,105 @@ times; this file can contain personal data, so look through it first):
 code or not the expected class; the tweak does not log its name. Without `--info --debug`, `log show`
 prints only default-level lines; the tweak's own lines are default or error level, Apple's may not be.
 Debug lines are often not kept on the phone, so their absence proves nothing.
+
+### 11.11 0.1.3: the ClockAngel component (owner)
+
+0.1.3 adds `zDynamicNotch-ClockAngel.dylib`. It loads only into `com.apple.ClockAngel`, the Clock
+activity renderer that hosts the timer's island and Lock Screen scenes. In that process it makes
+`SBUIIsSystemApertureEnabled` answer the native `SBSEnableJindo()` (RESEARCH.md §8.14). The SpringBoard
+dylib behaves exactly as in 0.1.2. Every §11 rule applies: the standing rule in §11.6 (privacy
+indicators, status bar), the stop conditions in §11.7, and approval for each device action.
+
+**Restart ClockAngel (needed at install, kill-switch, rollback and recovery).** A respring does **not**
+restart ClockAngel: in retest 3 the same ClockAngel process (pid 8833) served the new SpringBoard. So
+after every respring that should change ClockAngel's state:
+
+1. Cancel any running timer, and leave the Clock app.
+2. In NewTerm, note the pid (no output means it is not running):
+
+   ```sh
+   ps -A | grep '[C]lockAngel'
+   ```
+
+3. End it. If you get `Operation not permitted`, use `sudo killall ClockAngel` instead:
+
+   ```sh
+   killall ClockAngel
+   ```
+
+4. Run step 2 again. Expected: no output, or a **different** pid. The same pid means it did not
+   restart: stop. iOS relaunches ClockAngel when the next timer starts.
+5. Avoid ending a ClockAngel that started less than 30 s ago while the component is armed: such a
+   launch counts toward its crash guard (below). Wait for the `guard: launch confirmed stable` line
+   (or 30 s) first.
+
+Without NewTerm, the log is the proof: each ClockAngel launch with the component logs
+`start: process com.apple.ClockAngel, …` with the new pid in the line's `ClockAngel[pid]` prefix.
+
+**ClockAngel crash guard.** It is separate from SpringBoard's and uses its own file,
+`/var/mobile/Library/Logs/DynamicNotch/clockangel.launches`.
+
+- Each armed ClockAngel launch records its time.
+- 30 s after a good start, the record is removed, so normal on-demand relaunches never add up.
+- Three launches in a row that die within 30 s, inside ten minutes, write `tripped`. ClockAngel then
+  stays stock until you delete the file.
+- If the file exists while no timer is running, a ClockAngel launch did not survive 30 s: report it.
+
+**Steps** (note the clock time of each step to the second; Console.app streaming with the filter
+`subsystem:com.aimeeaidanu.dynamicnotch`, or collect the archive afterwards as in §11.10):
+
+1. **Mac:** check the package as in §11.4 step 1 (0.1.3 digests from the PR).
+2. **Install** 0.1.3 over 0.1.2 (§11.4 step 2; tap **Done**, not Respring). The arm file from earlier
+   tests may stay. Delete `tweak.launches` if it exists, and make sure `clockangel.launches` does not
+   exist.
+3. **Respring**, wait 30 s after the Lock Screen appears, unlock. Expected (category `tweak`): the
+   §11.4 lines as before.
+4. **Restart ClockAngel** (above). Record the old pid, and confirm it is gone.
+5. **Timer start.** Open Clock, start a 5-minute timer (note the time). Expected, category
+   `clockangel`, from the new ClockAngel pid:
+
+   ```
+   start: process com.apple.ClockAngel, executable /…/ClockAngel.app/ClockAngel
+   load: ok (no DynamicPen* image loaded)
+   resolve: ok (SBUIIsSystemApertureEnabled 46 words, SBSIsSystemApertureAvailable, SBSEnableJindo)
+   guard: attempt recorded (1 stored launch times)
+   hooks: installed; ready (SBUIIsSystemApertureEnabled answers SBSEnableJindo() in ClockAngel)
+   enabled: SBUIIsSystemApertureEnabled original NO, answer YES, for call at <image>+0x… (… thread)
+   guard: launch confirmed stable; record cleared                         about 30 s later
+   ```
+
+   Copy the executable path into the report; it is recorded in RESEARCH.md §8.14. While Clock is in
+   front, the island shows no timer: that is native behavior.
+6. **Compact.** Go to the Home Screen. Expected: the timer in the island (icon and countdown) at the
+   notch, in the notch's size. Screenshot. Check the status bar time and battery as in the §11.6
+   standing rule.
+7. **Expanded.** Touch and hold the island. Expected: the expanded timer with its controls. Then tap
+   outside to collapse it. Screenshot or screen-record.
+8. **Lock Screen.** Lock the phone, wake it: the timer shows on the Lock Screen. Unlock.
+9. **Cancel.** Open Clock and cancel the timer (or use the expanded island's cancel control, note
+   which). Expected: the timer leaves the island and the Lock Screen, and the island returns to idle.
+10. **Privacy indicators.** Run §11.6 stage 3's camera and microphone checks once with a timer in
+    the island (start a new timer first, cancel it afterwards).
+11. **Kill switch (both components).** Create the kill switch (§11.8 step 1), respring, restart
+    ClockAngel, and start a timer. Expected: `tweak` logs `start: inert, kill switch present`, and
+    `clockangel` logs `start: inert, kill switch present (kill switch errno 0, …)` from the new pid.
+    No timer appears in the island. Cancel the timer. Delete the kill switch afterwards only if
+    testing continues.
+
+**Report:** the step times, screenshots, the old and new ClockAngel pids, the `clockangel` and
+`tweak` lines, and whether `clockangel.launches` exists after step 9.
+
+**Stop and report** (the coordinator decides; do not retry) if any of these happens:
+
+- `refusing` or `inert` from `clockangel` in steps 5–10. `inert … errno 1` means ClockAngel's
+  sandbox hides the arming files, so the component cannot work there.
+- `load: refusing, a DynamicPen* image is loaded`: DynamicPeninsula also loads into ClockAngel.
+  Changing Choicy for ClockAngel is your decision, not part of this test.
+- No `enabled:` line after a timer start: ClockAngel never asked, and the hypothesis is refuted
+  (RESEARCH.md §8.13).
+- ClockAngel restarts repeatedly (new pids, `guard: attempt recorded (2 …)`), or `guard: tripped`.
+- Anything the §11.6 standing rule or §11.7 covers.
+
+**Rollback:** §11.9. It includes the ClockAngel restart and deleting `clockangel.launches`. After
+it, start a timer once: no `clockangel` line may appear, and the ClockAngel pid must differ from the
+one before the rollback.

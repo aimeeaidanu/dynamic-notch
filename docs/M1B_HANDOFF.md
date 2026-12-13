@@ -3,8 +3,9 @@
 Status: **M1b stage 1 is implemented** in `tweak/` on the M1b branch and stops at the M1b review
 gate. Supervised device test 1 (0.1.0) ran: arming and resprings were stable, and the notch animated
 and expanded, but a timer showed no Live Activity. 0.1.1 corrected the then most likely cause, the
-activity observer timing ([RESEARCH.md §8.10](RESEARCH.md)); device test 2 refuted it. 0.1.2 adds
-diagnostic logging only ([RESEARCH.md §8.11](RESEARCH.md)) and awaits retest 3. The PR description holds the council rounds, test output,
+activity observer timing ([RESEARCH.md §8.10](RESEARCH.md)); device test 2 refuted it. 0.1.2 added
+diagnostic logging ([RESEARCH.md §8.11](RESEARCH.md)). Retest 3 placed the stall in ClockAngel (§8.13),
+and 0.1.3 adds the approved ClockAngel-only component (§8.14). It awaits device test 4. The PR description holds the council rounds, test output,
 package digests and final head SHA. The owner decisions from the M1a gate are recorded below and in
 [RESEARCH.md §8.9](RESEARCH.md).
 
@@ -14,7 +15,7 @@ package digests and final head SHA. The owner decisions from the M1a gate are re
 | --- | --- |
 | Base | `main` at `d797a29a28dd072f9ae87f2cb3c0f9bb3b2d1b63` (merge of PR #2) |
 | M1b branch | `m1b/native-island-stage1`, PR into `main`; no merge before the gate |
-| New code | `tweak/` (Theos subproject, package `com.aimeeaidanu.dynamicnotch` 0.1.2, dylib `zDynamicNotch.dylib`, filter `com.apple.springboard`) |
+| New code | `tweak/` (Theos subproject, package `com.aimeeaidanu.dynamicnotch` 0.1.3: `zDynamicNotch.dylib`, filter `com.apple.springboard`; `zDynamicNotch-ClockAngel.dylib`, filter `com.apple.ClockAngel`) |
 | New scripts | `scripts/verify-tweak-package.sh` (tweak package check), `scripts/test-tweak-rules.sh` (host test of the pure rules and the fingerprint table) |
 | Unchanged | `probe/`, `scripts/verify-package.sh` (still the probe's strict read-only check; it rejects the tweak) |
 | CI | None. Keep it that way (AGENTS.md rule 6) |
@@ -122,7 +123,8 @@ ladder and rollback. Nothing happens on the phone without the owner's approval f
 1. Owner review at the M1b gate (PR description: council results, digests, risks).
 2. Done: supervised device test 1 with 0.1.0 (results in RESEARCH.md §8.10).
 3. Done: device test 2 with 0.1.1 (RESEARCH.md §8.11). With the owner's approval for each action:
-   retest 3 with 0.1.2 per DEVICE_TESTING.md §11.10 (full log archive), then the privacy-indicator
-   and Now Playing checks that tests 1 and 2 did not reach.
+   done: retest 3 with 0.1.2 (RESEARCH.md §8.12, §8.13). Next: device test 4 with 0.1.3 per
+   DEVICE_TESTING.md §11.11, then the privacy-indicator and Now Playing checks that tests 1 and 2 did
+   not reach.
 4. From device evidence only: a separately reviewed privacy-indicator correction if needed (risk 8),
    removal of `c5834` if it is implicated, or a stage-2 site after the promotion rule.

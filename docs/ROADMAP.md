@@ -35,15 +35,17 @@ RESEARCH.md §6, run 2 (clean baseline, probe 0.0.3) in §7. Every step 2 questi
 
 ## M1b: minimal native island in the notch
 
-New `tweak/` package (`com.aimeeaidanu.dynamicnotch`, dylib `zDynamicNotch.dylib`), SpringBoard only.
+New `tweak/` package (`com.aimeeaidanu.dynamicnotch`): `zDynamicNotch.dylib` (SpringBoard) and, since
+0.1.3, `zDynamicNotch-ClockAngel.dylib` (`com.apple.ClockAngel` only, RESEARCH.md §8.14).
 The exact plan, with fingerprints and site offsets, is RESEARCH.md §8; the implementation record
 is §8.9.
 
 Status: **stage 1 implemented** (steps 1–3 below), pending the M1b review gate. Supervised device
 test 1 (0.1.0) was stable and the notch animated, but a timer showed no Live Activity; 0.1.1
 corrected the activity observer timing (RESEARCH.md §8.10), and test 2 showed that this was not the
-cause. 0.1.2 adds diagnostic logging only (RESEARCH.md §8.11) and awaits the retest
-(DEVICE_TESTING.md §11.10). The package is disabled by default until armed.
+cause. 0.1.2 added diagnostic logging (RESEARCH.md §8.11). Its retest placed the stall in ClockAngel
+(§8.13), and 0.1.3 adds the approved ClockAngel component (§8.14). It awaits device test 4
+(DEVICE_TESTING.md §11.11). The package is disabled by default until armed.
 
 - **Guard layer**, which runs completely in the constructor **before any hook is installed**. If any check
   fails, nothing is installed. Hooks that are installed but pass through while DynamicPeninsula runs

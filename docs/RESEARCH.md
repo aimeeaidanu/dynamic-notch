@@ -1621,6 +1621,8 @@ the record (§8.7); disabled by default until armed.
 | `DNTGeometry.m` | The two metric hooks and the notch check. |
 | `DNTLog.m` | os_log handle. |
 | `DNTTrace.m` | 0.1.2 diagnostic only (§8.11): one-time caller trace and activity-observer state dumps. Changes no answer. |
+| `DNTMemory.m` | Shared (0.1.3): `DNTRead`, `DNTStrip`, `DNTCodeMatches`, `DNTResolveStub`. |
+| `clockangel/DNCTweak.m`, `clockangel/DNCRules.h` | The ClockAngel dylib (§8.14): identity, resolution, the one `SBUIIsSystemApertureEnabled` hook, its own guard file. It also compiles `DNTLog`, `DNTEnvironment`, `DNTCrashGuard` and `DNTMemory`. |
 
 **Code-generation evidence** (disassembly of the linked `zDynamicNotch.dylib`, `otool -tvV`; Confirmed,
 for the M1b build):
@@ -2031,6 +2033,118 @@ description and below. The §8.12 instruction for chronod applies to ClockAngel,
     separate proposal; it is not folded into this one.
 - **Review.** One independent reviewer, since this is a new runtime hook. Install, respring and the
   device test need the owner's explicit approval.
+
+### 8.14 0.1.3: the ClockAngel dylib (approved §8.13 proposal)
+
+The coordinator approved the §8.13 proposal for 0.1.3. The SpringBoard dylib's behavior is unchanged:
+the same sites, answers, latch, guards and geometry. Its code changed only by refactoring:
+
+- `DNTRead`, `DNTStrip`, `DNTCodeMatches` and `DNTResolveStub` moved verbatim into `DNTMemory.m`.
+- The crash guard takes its file path as a parameter. SpringBoard passes the same `tweak.launches`.
+- `DNTIsExactTarget` is split into a SpringBoard process check plus `DNTIsExactDevice`.
+- `DNTReadArmingErrors` also returns the two `lstat` errnos.
+- The log category is `tweak` in SpringBoard and `clockangel` in ClockAngel.
+
+**Package.** It ships two dylibs, each with its own filter:
+
+- `zDynamicNotch.dylib`: `Bundles = (com.apple.springboard)`.
+- `zDynamicNotch-ClockAngel.dylib`: `Bundles = (com.apple.ClockAngel)`.
+
+`-` sorts before `.`, so the new file sorts just before `zDynamicNotch.dylib`. The SpringBoard load-order
+rules (§7.6, rules 3–5) therefore never count it as sorting after ours (host test).
+
+`verify-tweak-package.sh` enforces:
+
+- exactly these four payload files and the two exact filters;
+- per dylib, the hooking imports:
+  - SpringBoard: `MSHookFunction` ×1 and `MSHookMessageEx` ×2, as before;
+  - ClockAngel: `MSHookFunction` ×1 only, with no Objective-C hook;
+- the shared ban on mutating imports;
+- per-dylib scope strings, present and absent. The ClockAngel dylib contains no
+  `SBFEffectiveArtworkSubtype`, MobileGestalt, geometry, pill or privacy-indicator names.
+
+**ClockAngel `%ctor`** (`src/clockangel/DNCTweak.m`). Every refusal logs one reason and leaves
+ClockAngel stock.
+
+1. **Identity.**
+   - The main bundle identifier is `com.apple.ClockAngel`, and `CFBundleExecutable` is `ClockAngel`.
+   - The realpath of `_NSGetExecutablePath` equals the realpath of the bundle's `executablePath`.
+   - That path is `/Applications/ClockAngel.app/ClockAngel`, or `…/ClockAngel.app/ClockAngel` under
+     `/System/Library/`. It is never under `/var` and never contains a relative component.
+   - The exact location is **not yet confirmed**: no device listing has it. It is logged at start
+     (`start: process com.apple.ClockAngel, executable …`), and the first test records it here.
+2. `DNTIsExactDevice`: iPhone14,7, iOS 16.4.1, build 20E252, `/var/jb`.
+3. **Arming.** The same arm file and kill switch as SpringBoard. When the component is inert, both
+   errnos are logged: ENOENT is the normal absence; EPERM would mean ClockAngel's sandbox hides the
+   files, and then it stays inert.
+4. **Guard check**, read-only, on its own file: `clockangel.launches`.
+5. **Load rules.** No `DynamicPen*` image is loaded, and our image is the installed file.
+6. **Resolution.** `dladdr` must name exactly
+   `/System/Library/PrivateFrameworks/SpringBoardUIServices.framework/SpringBoardUIServices` for
+   `SBUIIsSystemApertureEnabled`, and `…/SpringBoardServices.framework/SpringBoardServices` for
+   `SBSIsSystemApertureAvailable` and `SBSEnableJindo`. Then:
+   - `SBUIIsSystemApertureEnabled`'s **whole function** (46 run-2 words) must match;
+   - `SBSIsSystemApertureAvailable` (17 words) and `SBSEnableJindo` (5 words) must match;
+   - the B at +0x80 must reach `SBSEnableJindo`, and the B at +0xa0 must reach
+     `SBSIsSystemApertureAvailable`, both through their stubs.
+
+   The host test ties the 46 words to the SpringBoard tables (`kDNTEnabledWords`, the `6f18c` window)
+   and to the run-2 stub addresses. It also checks the control flow: +0x4c `cbz w21` → +0x84 (not
+   SpringBoard) → epilogue → +0xa0 tail call.
+7. **Guard record.** The attempt is recorded before the first native call.
+8. **`SBSEnableJindo()` must be YES** (natively true), or the component refuses. `SBSEnableJindo` is
+   called, never hooked.
+9. **Add-image callback.** A `DynamicPen*` image loaded later makes every later call answer natively.
+10. **The hook.** `MSHookFunction(SBUIIsSystemApertureEnabled, replacement, NULL)`. The entry must
+    have changed, then `ready` is set.
+
+**Replacement.**
+
+- It never calls the original. Outside SpringBoard the verified function returns exactly
+  `SBSIsSystemApertureAvailable()`, so the replacement calls that for the **original result**.
+- It answers `original || SBSEnableJindo()` (`DNCEnabledAnswer`). Before `ready`, or once a
+  `DynamicPen*` image has loaded, it answers `original`.
+- `SBSIsSystemApertureAvailable` and its once-cache stay native.
+- Each distinct caller and answer is logged once (32 slots), with the original and the answer:
+  `enabled: SBUIIsSystemApertureEnabled original NO, answer YES, for call at <image>+0x…`.
+  - `x30` is the caller for a BL through a stub. For a caller's own tail call, it is that caller's
+    caller.
+  - The image name is `ClockAngel`, an Apple image, or "a non-system image".
+
+**Crash guard: independent, and tolerant of on-demand relaunches.**
+
+- ClockAngel is an `osservice`: it is launched on demand (it was already running before the
+  16:55:40 respring and was reused by the new SpringBoard, §8.13), suspended, and jetsammed.
+  SpringBoard's rule ("three launches within ten minutes") would trip on normal relaunches.
+- So the ClockAngel guard counts only **unconfirmed** launches:
+  - each armed launch records its time, through the same parse, decide and serialize rules as
+    SpringBoard's;
+  - 30 s after `ready` (`DNCStableSeconds`, on a utility queue), the file is removed
+    (`guard: launch confirmed stable; record cleared`);
+  - a launch that dies earlier, a crash on presentation, stays counted;
+  - three consecutive unconfirmed launches within ten minutes write `tripped`, and ClockAngel stays
+    stock until the file is deleted.
+- Limits:
+  - A crash that comes later than 30 s after launch (for example on expanding) is not counted. Each
+    one only restarts ClockAngel, not SpringBoard. The kill switch stops it at the next ClockAngel
+    launch.
+  - A ClockAngel that is suspended and jetsammed within its first 30 s also counts. Three in a row
+    within ten minutes is not expected.
+- SpringBoard's `tweak.launches` is not read or written by ClockAngel, and the reverse holds too.
+
+**Restarts.** A respring does **not** restart ClockAngel (§8.13: the same pid 8833 before and after
+the respring). The install, kill-switch, rollback and recovery steps in DEVICE_TESTING.md §11.11
+therefore end ClockAngel explicitly (`killall ClockAngel` with no timer running) and check that the
+pid changed, or that a fresh `clockangel` log line appeared.
+
+**Known risks:**
+
+- ClockAngel may be sandboxed. Then the arming files read as EPERM and the component stays inert,
+  or the guard file cannot be written and it refuses. Either way it is logged and stock.
+- If `DynamicPenUIKit.dylib` loads into ClockAngel, the component refuses. That is the same rule as
+  in SpringBoard; any Choicy change for ClockAngel is the owner's decision.
+- If ClockAngel never calls `SBUIIsSystemApertureEnabled`, no `enabled:` line appears and hypothesis
+  B″ is refuted (§8.13 failure criterion).
 
 ## 9. Sources
 

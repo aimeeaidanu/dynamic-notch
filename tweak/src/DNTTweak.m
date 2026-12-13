@@ -10,6 +10,8 @@
 
 typedef long (*DNTSubtypeFunction)(void);
 
+static const char kDNTGuardPath[] = "/var/mobile/Library/Logs/DynamicNotch/tweak.launches";
+
 static void DNTStart(void) {
     const char *reason = "";
     if (!DNTIsExactTarget(&reason)) {  // 1
@@ -22,11 +24,11 @@ static void DNTStart(void) {
         return;
     }
     DNTGuardState history;
-    if (!DNTCrashGuardCheck(&history)) return;  // 3
+    if (!DNTCrashGuardCheck(kDNTGuardPath, &history)) return;  // 3
     if (!DNTLoadOrderAllows()) return;          // 4
     DNTTargets targets;
     if (!DNTResolveTargets(&targets)) return;   // 5
-    if (!DNTCrashGuardRecordAttempt(&history)) return;  // 6: counted from here on
+    if (!DNTCrashGuardRecordAttempt(kDNTGuardPath, &history)) return;  // 6: counted from here on
     long native = ((DNTSubtypeFunction)targets.subtypeSymbol)();  // 7: may run S's once-block
     if (native != DNTSubtypeNative) {
         DNTLogError("start: refusing, native SBFEffectiveArtworkSubtype() = %{public}ld, expected 2532", native);

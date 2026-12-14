@@ -5,12 +5,14 @@
 #
 # The tweak counterpart of scripts/verify-package.sh (which stays the probe's read-only gate and
 # rejects this package). Checks: rootless layout and arch, firmware pin, no maintainer scripts, and
-# exactly the two approved dylibs, each with its exact process filter (RESEARCH.md §8.14, §8.20):
+# exactly the three approved dylibs, each with its exact process filter (RESEARCH.md §8.14, §8.20, §8.28):
 #   zDynamicNotch.dylib            Bundles=[com.apple.springboard]; MSHookFunction (1 call site:
 #                                  SBFEffectiveArtworkSubtype) and MSHookMessageEx (3 call sites, 4 hooks)
 #   zDynamicNotch-Client.dylib     Bundles=[com.apple.ClockAngel, com.apple.MediaRemoteUI]; MSHookFunction
 #                                  (1 call site: SBUIIsSystemApertureEnabled) and, since 0.2.3,
 #                                  MSHookMessageEx (1 call site: SBUISystemApertureButton, ClockAngel only)
+#   zDynamicNotch-StatusBar.dylib  Bundles=[com.apple.UIKit] (0.2.7); MSHookMessageEx only (1 call site:
+#                                  -[_UIStatusBarVisualProvider_Split setupInContainerView:])
 # For each: arm64e new-ABI Mach-O, minos 16.4, rootless rpaths, CydiaSubstrate (ElleKit) via @rpath,
 # code signature, no other hooking or mutating import, its scope strings present and the excluded
 # scopes absent.
@@ -46,10 +48,10 @@ check "payload listing non-empty and every path under /var/jb" paths_rootless
 check "no maintainer scripts (preinst/postinst/prerm/postrm/extrainst_/triggers)" \
     "! grep -qE ' (preinst|postinst|prerm|postrm|extrainst_|triggers|config)( |\$)' '$work/info'"
 (cd "$work/root" && find . ! -type d | sort) > "$work/files"
-printf './%s/zDynamicNotch-Client.dylib\n./%s/zDynamicNotch-Client.plist\n./%s/zDynamicNotch.dylib\n./%s/zDynamicNotch.plist\n' \
-    "$dir" "$dir" "$dir" "$dir" | LC_ALL=C sort > "$work/expected-files"
+printf './%s/zDynamicNotch-Client.dylib\n./%s/zDynamicNotch-Client.plist\n./%s/zDynamicNotch-StatusBar.dylib\n./%s/zDynamicNotch-StatusBar.plist\n./%s/zDynamicNotch.dylib\n./%s/zDynamicNotch.plist\n' \
+    "$dir" "$dir" "$dir" "$dir" "$dir" "$dir" | LC_ALL=C sort > "$work/expected-files"
 LC_ALL=C sort -o "$work/files" "$work/files"
-check "payload entries (files, symlinks, anything but directories) are exactly the two dylibs and their two filters in $dir" \
+check "payload entries (files, symlinks, anything but directories) are exactly the three dylibs and their three filters in $dir" \
     "cmp -s '$work/files' '$work/expected-files'"
 
 # check_dylib NAME BUNDLES HOOK_IMPORTS (BUNDLES: the exact JSON array body, e.g. "a","b") N_MSHOOKFUNCTION N_MSHOOKMESSAGEEX "PRESENT…" "ABSENT…" ["ABSENT LINES…"] ["PRESENT LINES…"]
@@ -136,6 +138,7 @@ arm=/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
 kill=/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled
 legacy_kill=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled
 legacy_arm=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
+island=com.aimeeaidanu.dynamicnotch.island
 
 # SpringBoard: MSHookFunction on S; MSHookMessageEx on pill init, the shared getter helper (called
 # twice) and the island container's layoutSubviews (0.2.0, notch shape, RESEARCH.md §8.22).
@@ -143,9 +146,9 @@ check_dylib zDynamicNotch '"com.apple.springboard"' '_MSHookFunction\n_MSHookMes
     "SBFEffectiveArtworkSubtype SBSEnableJindo SBEnableJindo SBUIIsSystemApertureEnabled
      SBSystemApertureStatusBarPillElementProvider SBUISystemApertureLayoutMetrics sensorRegionSize
      minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape SBSystemApertureContainerView $arm $kill
-     /var/mobile/Library/Logs/DynamicNotch/tweak.launches /var/jb/usr/lib/TweakInject/zDynamicNotch.dylib" \
+     $island /var/mobile/Library/Logs/DynamicNotch/tweak.launches /var/jb/usr/lib/TweakInject/zDynamicNotch.dylib" \
     "interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
-     clockangel.launches com.apple.ClockAngel com.apple.MediaRemoteUI" \
+     clockangel.launches com.apple.ClockAngel com.apple.MediaRemoteUI _UIStatusBarVisualProvider_Split" \
     "$legacy_arm" "$legacy_kill"
 
 # Client: one function hook in the exact allowlist and the timer-button fit (0.2.3), nothing from the
@@ -160,7 +163,18 @@ check_dylib zDynamicNotch-Client '"com.apple.ClockAngel","com.apple.MediaRemoteU
     "SBFEffectiveArtworkSubtype SBEnableJindo SBSystemApertureStatusBarPillElementProvider
      SBUISystemApertureLayoutMetrics sensorRegionSize minimumScreenEdgeInsets _exclusionArea
      SBSystemApertureContainerView interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
-     tweak.launches clockangel.launches clockangel.rate" \
+     tweak.launches clockangel.launches clockangel.rate $island _UIStatusBarVisualProvider_Split" \
+    "$legacy_arm" "$legacy_kill"
+
+# Status bar (0.2.7): one method hook in every UIKit app, the published island span, nothing from the
+# SpringBoard or client scopes. Arming is read only in SpringBoard; apps follow the published state.
+check_dylib zDynamicNotch-StatusBar '"com.apple.UIKit"' '_MSHookMessageEx\n' 0 1 \
+    "_UIStatusBarVisualProvider_Split _UIStatusBarVisualProvider_DynamicSplit setupInContainerView:
+     cutoutLayoutGuide /System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore $island $arm $kill" \
+    "SBFEffectiveArtworkSubtype SBSEnableJindo SBUIIsSystemApertureEnabled SBSystemApertureContainerView
+     SBUISystemApertureLayoutMetrics sensorRegionSize minimumScreenEdgeInsets _exclusionArea MobileGestalt
+     MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext tweak.launches clockangel.launches
+     com.apple.ClockAngel com.apple.MediaRemoteUI SBUISystemApertureButton" \
     "$legacy_arm" "$legacy_kill"
 
 [ "$fail" -eq 0 ] && echo "== ALL CHECKS PASSED" || { echo "== CHECKS FAILED"; exit 1; }

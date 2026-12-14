@@ -4,6 +4,7 @@
 #import "DNTCrashGuard.h"
 #import "DNTEnable.h"
 #import "DNTEnvironment.h"
+#import "DNTIsland.h"
 #import "DNTLoadOrder.h"
 #import "DNTLog.h"
 #import "DNTResolve.h"
@@ -18,6 +19,7 @@ static void DNTStart(void) {
         DNTLog("start: inert, %{public}s", reason);
         return;
     }
+    DNTIslandClear();  // the status bars stay native until this launch's shape hook is ready
     DNTArming arming = DNTReadArming();  // 2
     if (arming != DNTArmingArmed) {
         DNTLog("start: inert, %{public}s", DNTArmingName(arming));

@@ -166,8 +166,9 @@ Progress:
 - [x] 0.2.6: notch-template geometry (ear 6.733, bottom 22.444, circular) at every size, using
   extended native background layers. Device test 15: pass; visual baseline (tag
   `m2-0.2.6-visual-baseline`). Silhouette frozen unless a concrete defect is found.
-- [ ] Status-bar overlap: SpringBoard can reposition only its own status bars and can only hide parts in
-  apps; in-app repositioning needs a UIKit notch-provider hook (owner decision, RESEARCH §8.27).
+- [ ] 0.2.7: status bars make room for the compact island. SpringBoard publishes the island span; a
+  UIKit status-bar dylib widens the notch provider's cutout in every app (RESEARCH §8.28). Device
+  test 16 pending.
 - [ ] Spacing and positioning polish.
 
 ## Out of scope

@@ -1291,3 +1291,22 @@ respring.
 4. Expanded timer: buttons stay circles (unchanged). Long timer readable.
 
 **Rollback:** reinstall 0.2.5 or the 0.1.6 baseline, or create the `.disabled` kill switch.
+
+### 11.26 Install and test 0.2.7 (owner, M2)
+
+0.2.7 adds `zDynamicNotch-StatusBar.dylib` (all UIKit apps) and the island span in the SpringBoard dylib
+(RESEARCH §8.28). The silhouette is unchanged. Install, **respring**, then reopen the apps you test:
+apps already running before the respring keep their old status bar until relaunched.
+
+1. Timer and music compact, Home Screen and one or two apps: the time moves left and the icons move
+   right, clear of the island. Time and battery stay readable. Nothing overlaps the island.
+2. The island grows, shrinks and expands: the items follow with a smooth animation. When it returns to
+   the bare notch, the status bar is exactly as before.
+3. Music and timer together (detached island): the items clear both.
+4. Lock Screen and Control Center: no clipped or overlapping items.
+5. Logs: `statusbar: ready`, one `statusbar: … cutout … wide` line per process, `island: span …`
+   lines from SpringBoard. If `statusbar: cutout guide constraints not as expected` appears, send the
+   lines after it.
+
+**Rollback:** create the `.disabled` kill switch and respring (apps then stay native on relaunch), or
+reinstall the 0.2.6 baseline.

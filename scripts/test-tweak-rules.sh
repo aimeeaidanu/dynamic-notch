@@ -3,7 +3,8 @@
 # table (tweak/src/DNTFingerprints.h): arming, crash guard, latch, pill token, call-site answers,
 # notch tolerance, load-order names, the TweakInject directory scan, the run-2 stub evidence the
 # call-site table depends on, the diagnostic caller trace (set, image names, frame words), and the
-# Live Activity client dylib's fingerprint, allowlist, answer and file-name rules.
+# Live Activity client dylib's fingerprint, allowlist, answer and file-name rules, and the 0.2.7
+# island span encoding and status-bar cutout rule.
 # The exact headers the tweak compiles are built with the CLT clang and run on the Mac. Nothing is
 # installed and no device is touched. Usage: scripts/test-tweak-rules.sh
 set -eu
@@ -13,9 +14,11 @@ trap 'rm -rf "$work"' EXIT
 
 cat > "$work/harness.c" <<'HARNESS'
 #include <stdio.h>
+#include <math.h>
 #include "DNTFingerprints.h"
 #include "DNTRules.h"
 #include "client/DNCRules.h"
+#include "DNTIslandRules.h"
 
 static int ok, bad;
 #define CHECK(cond, ...) do { if (cond) ok++; else { bad++; printf("bad: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -511,6 +514,51 @@ static void test_client(void) {
     CHECK(!DNTIsPeninsulaName(DNCOwnImageName) && DNTHasDylibSuffix(DNCOwnImageName), "client dylib name");
 }
 
+// 0.2.7: published island span and the notch status bar's cutout (RESEARCH.md §8.28).
+static int near(double a, double b) { return fabs(a - b) < 0.001; }
+static void test_island(void) {
+    DNTIslandSpan in = { 114.333, 275.667, 33.667 }, out;
+    CHECK(DNTIslandEncode(0, &in) == 0, "inactive encodes to 0");
+    CHECK(!DNTIslandIsActive(0) && !DNTIslandDecode(0, &out), "0: inactive, no span");
+    uint64_t bare = DNTIslandEncode(1, NULL);
+    CHECK(DNTIslandIsActive(bare) && !DNTIslandDecode(bare, &out), "active without span");
+    uint64_t s = DNTIslandEncode(1, &in);
+    CHECK(DNTIslandDecode(s, &out) && near(out.minX, 343 / 3.0) && near(out.maxX, 827 / 3.0) && near(out.maxY, 101 / 3.0),
+          "span round-trips in pixels");
+    CHECK(!DNTIslandDecode(s | (1ULL << 50), &out), "stray bits rejected");
+    CHECK(!DNTIslandDecode(s & ~DNTIslandActiveBit, &out), "span without active bit rejected");
+    DNTIslandSpan flipped = { 200, 100, 30 };
+    CHECK(!DNTIslandDecode(DNTIslandEncode(1, &flipped), &out), "empty span rejected");
+    DNTIslandSpan negative = { -5, 100, 30 };
+    CHECK(DNTIslandDecode(DNTIslandEncode(1, &negative), &out) && out.minX == 0, "negative x clamps to 0");
+
+    double notch = 484.0 / 3.0, screen = 390, mid = 195;
+    DNTCutout native = { notch, 0 };
+    DNTCutout c = DNTIslandCutout(&native, mid, notch, screen, 1, NULL);
+    CHECK(near(c.width, notch) && near(c.offset, 0), "no span: native");
+    c = DNTIslandCutout(&native, mid, notch, screen, 1, &in);
+    CHECK(near(c.width, notch) && near(c.offset, 0), "idle island (the notch): native");
+    DNTIslandSpan compact = { 85, 305, 33.667 };
+    c = DNTIslandCutout(&native, mid, notch, screen, 1, &compact);
+    CHECK(near(c.width, 220) && near(c.offset, 0), "centred compact island: cutout = island");
+    c = DNTIslandCutout(&native, mid, notch, screen, 0, &compact);
+    CHECK(near(c.width, 220) && near(c.offset, 0), "centred compact island without centre constraint");
+    DNTIslandSpan right = { 114.333, 320, 33.667 };  // pill plus a detached circle on the right
+    c = DNTIslandCutout(&native, mid, notch, screen, 1, &right);
+    CHECK(near(c.width, 320 - 114.333) && near(c.offset, (114.333 + 320) / 2 - 195), "asymmetric span moves the centre");
+    c = DNTIslandCutout(&native, mid, notch, screen, 0, &right);
+    CHECK(near(c.width, 250) && near(c.offset, 0), "asymmetric span without centre: symmetric widening");
+    DNTIslandSpan wide = { 10, 380, 40 };
+    c = DNTIslandCutout(&native, mid, notch, screen, 1, &wide);
+    CHECK(near(c.width, 390 - 2 * DNTIslandMinSide) && near(c.offset, 0), "wide island: room kept at both edges");
+    DNTCutout margin = { notch + 10, 3 };  // Apple's 5 pt margin each side is kept beside the island
+    c = DNTIslandCutout(&margin, mid, notch, screen, 1, &compact);
+    CHECK(near(c.width, 230) && near(c.offset, 3), "native margin kept, native offset kept");
+    DNTIslandSpan narrow = { 150, 240, 20 };
+    c = DNTIslandCutout(&native, mid, notch, screen, 1, &narrow);
+    CHECK(near(c.width, notch) && near(c.offset, 0), "never narrower than native");
+}
+
 int main(void) {
     test_arming();
     test_guard_parse();
@@ -526,6 +574,7 @@ int main(void) {
     test_stubs();
     test_trace();
     test_client();
+    test_island();
     printf("%d ok, %d bad\n", ok, bad);
     return bad != 0;
 }

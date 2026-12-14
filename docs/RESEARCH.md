@@ -2931,6 +2931,37 @@ expanded controls and simultaneous activities render correctly. 0.2.6 is the M2 
 `m2-0.2.6-visual-baseline`, `diagnostics/release/baseline-0.2.6/`, SHA-256 `f71d23b0…0035`). The
 silhouette is frozen unless a concrete defect is found.
 
+### 8.28 M2 0.2.7: the notch status bar makes room for the compact island (app-side)
+
+**Owner decision (2026-12-14):** an app-side UIKit hook, after §8.27.
+
+**Design.**
+- **SpringBoard publishes** the span of every visible island container that lies in the status-bar band
+  (top ≤ 47 pt and height ≤ 47 pt, the Split provider's height; an expanded island covers the bar and is
+  left out). It runs from the shape hook's layout pass, which does not change the silhouette.
+  - The span is the union of min x, max x and max y, in pixels, in the 64-bit state of the Darwin notify
+    name `com.aimeeaidanu.dynamicnotch.island` (`DNTIslandRules.h`).
+  - Every launch on the target clears the state first. Only an installed shape hook marks it active. A
+    stock, killed or tripped SpringBoard therefore leaves apps native.
+- **`zDynamicNotch-StatusBar.dylib`** loads into every UIKit process (filter `com.apple.UIKit`) and acts
+  only in an `.app` on the exact device with no DynamicPen* image.
+  - It hooks `-[_UIStatusBarVisualProvider_Split setupInContainerView:]`, after checking that it is
+    Split's own method in UIKitCore, the encoding `@24@0:8@16`, and that `cutoutLayoutGuide` is `@16@0:8`.
+  - It skips `DynamicSplit`, which has its own avoidance.
+  - Outside SpringBoard it installs only if the state is already active. In SpringBoard, whose state is
+    still the previous launch's at that point, it installs only with the arm file.
+  - On each state change, the guide's width constraint (and its centre-X constraint, if there is one)
+    is set so the cutout covers the span. Apple's margin beyond the notch is kept, and the cutout is
+    never narrower than native.
+  - The cutout stops 64 pt short of each edge, so the time and the battery keep room.
+  - Changes animate with a 0.45 s critically damped spring. Apple's regions move the items; nothing is
+    hidden or drawn.
+- **Hypotheses for device test 16:**
+  - the guide has exactly one constant width constraint and at most one centre-X constraint (otherwise
+    it logs its constraints once and stays native);
+  - Apple's leading and trailing regions are pinned to the guide;
+  - the notch is centred (exclusion area 114.333–275.667 of 390, §2).
+
 ## 9. Sources
 
 - Header and symbol sources:

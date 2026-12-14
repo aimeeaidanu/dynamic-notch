@@ -208,7 +208,11 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
   empties the status bars (RESEARCH §8.38).
 - [x] 0.3.3: status-bar part diagnostics and a placement-off A/B switch. Test 26: placement off keeps
   the items; our shift triggers UIKit's item-frame overflow (RESEARCH §8.39).
-- [ ] 0.3.4: overflow check off while items are shifted. Test 27 pending.
+- [x] 0.3.4: overflow check off while items are shifted. Test 27 passed: **M3 stability baseline**
+  `m3-0.3.4-stability-baseline`.
+- [ ] 0.3.5: diagnostics removed, quiet observers; app zoom from the island. Test 28 (calls, third-party
+  Live Activity) pending; then narrow the client filter to the observed processes.
+- [ ] Stuck silent-mode alert (Apple's ringer element during a touch; lower priority).
 - [ ] Calls and Emergency SOS verified usable before their path is opened.
 
 ## Out of scope

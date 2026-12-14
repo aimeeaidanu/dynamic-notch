@@ -19,7 +19,6 @@ cat > "$work/harness.c" <<'HARNESS'
 #include "DNTRules.h"
 #include "client/DNCRules.h"
 #include "DNTIslandRules.h"
-#include "DNTGateRules.h"
 
 static int ok, bad;
 #define CHECK(cond, ...) do { if (cond) ok++; else { bad++; printf("bad: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -218,13 +217,15 @@ static void test_answers(void) {
     for (int i = 0; i < DNTStage1SiteCount; i++) CHECK(DNTSiteIndex(returns, returns[i]) == i, "site %d matches its return address", i);
     CHECK(DNTSiteIndex(returns, sb + 0x749360) == -1, "the bl address itself is not a return address");
     CHECK(DNTSiteIndex(returns, 0) == -1, "null ra");
-    static const uint32_t tierB[] = { 0x65dac, 0x3b4e80, 0x457c0c, 0x4ab1d8, 0x5d0954, 0x1afcc8, 0x25815c, 0x47bfbc };
+    static const uint32_t tierB[] = { 0x65dac, 0x3b4e80, 0x4ab1d8, 0x5d0954, 0x25815c, 0x47bfbc };
     for (size_t i = 0; i < sizeof(tierB) / sizeof(tierB[0]); i++) {
         CHECK(DNTSiteIndex(returns, sb + tierB[i] + 4) == -1, "tier-B SB+0x%x excluded", tierB[i]);
     }
     // M3 promotions (0.3.1): lock element, proud lock (SBUI), ringer, charging.
     CHECK(DNTSiteIndex(returns, sb + 0x14dff0 + 4) == 10 && DNTSiteIndex(returns, sbui + 0x15db8 + 4) == 11 &&
           DNTSiteIndex(returns, sb + 0x324bc0 + 4) == 12 && DNTSiteIndex(returns, sb + 0x6c10d4 + 4) == 13, "M3 sites 10-13");
+    CHECK(DNTSiteIndex(returns, sb + 0x1afcc8 + 4) == 14 && DNTSiteIndex(returns, sb + 0x457c0c + 4) == 15,
+          "switcher zoom sites 14-15");
     CHECK(DNTSiteIndex(returns, sb + 0x15db8 + 4) == -1, "SBUI 15db8 in the SB image does not match");
     CHECK(DNTSiteIndex(returns, sb + 0x26793c + 4) == -1 && DNTSiteIndex(returns, sb + 0x3c0b14 + 4) == -1, "untraced 26793c/3c0b14 excluded");
     CHECK(DNTSiteIndex(returns, sb + 0x6f18c + 4) == -1, "SBUI offset in the SB image does not match");
@@ -404,7 +405,7 @@ static void test_stubs(void) {
         if (site->image == DNTImageSpringBoard) sbSites++;
         else sbuiSites++;
     }
-    CHECK(sbSites == 12 && sbuiSites == 2, "tier A + M3: 12 SpringBoard sites and 2 SpringBoardUIServices sites");
+    CHECK(sbSites == 14 && sbuiSites == 2, "tier A + M3: 14 SpringBoard sites and 2 SpringBoardUIServices sites");
     CHECK(kDNTSites[DNTDecisionSite].offset == 0x749360 && kDNTSites[DNTPillSiteIndex].offset == 0x4fe9ec, "decision and pill indices");
     CHECK(kDNTSites[DNTActivitySite].offset == 0x0da298 && kDNTSites[DNTActivitySite].image == DNTImageSpringBoard,
           "activity index is SpringBoard da298");
@@ -596,27 +597,7 @@ static void test_island(void) {
           DNTClassifySpan(&long_, nl, nr, nh) == DNTIslandActive, "compact activities: active");
 }
 
-static void test_gate(void) {
-    // BL / B at 0x1000 to 0x2000: imm26 = 0x400 words.
-    uint32_t calls[2] = { 0x94000400, 0x14000400 };
-    CHECK(DNTCodeRefersTo(calls, 2, 0, 0x1000, 0x2000) == DNTRefCall, "bl reaches the target");
-    CHECK(DNTCodeRefersTo(calls, 2, 1, 0x1004, 0x2004) == DNTRefBranch, "b reaches the target");
-    CHECK(DNTCodeRefersTo(calls, 2, 0, 0x1000, 0x2004) == DNTRefNone, "bl elsewhere is not a reference");
-    // adrp x8, page(+0x5000); add x8, x8, #0x123  at 0x10000 -> 0x15123.
-    uint32_t adr[3] = { 0xB0000028, 0xD503201F, 0x91048D08 };
-    CHECK(DNTCodeRefersTo(adr, 3, 0, 0x10000, 0x15123) == DNTRefAddress, "adrp + add forms the target");
-    CHECK(DNTCodeRefersTo(adr, 3, 0, 0x10000, 0x15124) == DNTRefNone, "adrp + add elsewhere is not a reference");
-    uint32_t other[2] = { 0xB0000028, 0x91048D29 };  // add x9, x9: another register
-    CHECK(DNTCodeRefersTo(other, 2, 0, 0x10000, 0x15123) == DNTRefNone, "add on another register is not a reference");
-    CHECK(DNTCodeRefersTo(adr, 1, 0, 0x10000, 0x15123) == DNTRefNone, "adrp at the end of the text");
-    int sb = 0, ui = 0;
-    for (int i = 0; i < DNTGateFunctionCount; i++) {
-        if (kDNTGateFunctions[i].image) ui++;
-        else sb++;
-    }
-    CHECK(sb == 24 && ui == 2, "gate table: 24 SpringBoard and 2 SpringBoardUIServices functions");
-    CHECK(kDNTGateFunctions[0].start == 0x70701c && kDNTGateFunctions[1].start == 0x498390,
-          "the two pre-latch callers lead the table");
+static void test_observers(void) {
     // Client observers (0.3.0).
     CHECK(!DNCObserverName("com.apple.springboard", "/System/Library/CoreServices/SpringBoard.app/SpringBoard"),
           "SpringBoard: inert");
@@ -645,7 +626,7 @@ int main(void) {
     test_trace();
     test_client();
     test_island();
-    test_gate();
+    test_observers();
     printf("%d ok, %d bad\n", ok, bad);
     return bad != 0;
 }

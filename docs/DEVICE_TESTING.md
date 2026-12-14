@@ -1484,3 +1484,21 @@ Make sure the `nostatusbar` file is deleted. Install, respring, then:
 
 **Rollback:** reinstall 0.3.3 or 0.2.13, or create the `.disabled` kill switch and respring.
 
+Result (2026-12-14): passed; M3 stability baseline (RESEARCH §8.40).
+
+### 12.6 Install and test 0.3.5 (owner, M3 test 28)
+
+Install, respring, then note the time of each step:
+
+1. Start a timer, then tap the island: Clock should zoom out of the island (and back when you swipe
+   home).
+2. A short ordinary call (not an emergency number), outgoing and, if possible, incoming: does the call
+   show in the island? Can you answer, hang up, mute and open the full call screen?
+3. A third-party app with a Live Activity (delivery, sports, a timer app): start it. Compact, minimal and
+   expanded views?
+4. Quick regression: status bar, music, silent switch, charging, Face ID padlock, Maps, AirPods.
+5. Collect the log archive.
+
+**Rollback:** reinstall the 0.3.4 baseline (`diagnostics/release/baseline-0.3.4/`), or create the
+`.disabled` kill switch and respring.
+

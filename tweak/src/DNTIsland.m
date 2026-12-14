@@ -8,7 +8,7 @@ static NSHashTable<UIView *> *sContainers;  // weak: every container laid out so
 static DNTIslandSpan sLast;
 static BOOL sHadSpan, sPublished;
 static int sLogs;
-enum { DNTIslandLogLimit = 300 };  // 0.3.1: 40 ran out within minutes in test 23
+enum { DNTIslandLogLimit = 100 };
 
 static const char *DNTStateName(DNTIslandState state) {
     switch (state) {

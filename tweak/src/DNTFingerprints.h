@@ -46,6 +46,11 @@ static const DNTSite kDNTSites[DNTStage1SiteCount] = {
     { DNTImageSpringBoard, 0x324bc0, { 0x95a93e0c, 0x95a93e07, 0x9410915f, 0x34000220, 0x95a935d0, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000181 } },
     // -[SBStatusBarStateAggregator setBatteryChargingState:] (charging)
     { DNTImageSpringBoard, 0x6c10d4, { 0xf100091f, 0x540009a2, 0x9402201a, 0x34000a00, 0x959ac48b, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000961 } },
+    // 0.3.5 (§8.40): the app zooms out of / back into the island (native transition).
+    // -[SBFluidSwitcherViewController isJindoEnabled]
+    { DNTImageSpringBoard, 0x1afcc8, { 0xa9bf7bfd, 0x910003fd, 0x9416651d, 0x340000c0, 0x95af098e, 0xf127f01f, 0x52815d88, 0xfa481004, 0x1a9f17e0 } },
+    // -[SBMainSwitcherControllerCoordinator _shouldZoomFromSystemApertureForTransitionContext:]
+    { DNTImageSpringBoard, 0x457c0c, { 0x9404a343, 0x37000260, 0x940bc54c, 0x34000220, 0x95a469bd, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000181 } },
 };
 
 // SBUIIsSystemApertureEnabled +0x00...+0x3c (run 2). With the 6f18c site window (+0x40...+0x60) this

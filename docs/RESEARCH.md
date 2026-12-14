@@ -3303,6 +3303,30 @@ Owner: with placement on, items disappear; with the `nostatusbar` file (placemen
   own switch; set before the shift is applied). Apple's value is restored once nothing is shifted
   (idle). Placement, fades and animations are unchanged.
 
+### 8.40 M3 stability baseline (0.3.4) and 0.3.5
+
+Test 27 passed: status-bar placement and visibility stable, existing features intact. 0.3.4 is tagged
+`m3-0.3.4-stability-baseline` (`c8dd0d7`) and archived in `diagnostics/release/baseline-0.3.4/`
+(SHA-256 `78a1b8c6…1b87`). Geometry and the status bar stay as they are unless a concrete defect appears.
+
+**0.3.5:**
+- Diagnostics removed: the gate map (its findings are in §8.36), the status-bar state lines (§8.37–§8.39),
+  and the 300-line log caps (now 100). The `nostatusbar` A/B switch stays (no cost; it found §8.39).
+- Client observers are quiet: nothing is logged in a process until it asks, then its Apple executable
+  once and each caller once. The broad SpringBoardUIServices filter stays for one more test, to find the
+  processes behind calls and third-party Live Activities (neither was tried yet); it is narrowed to the
+  observed processes afterwards.
+- Native transition: `1afcc8` (`-[SBFluidSwitcherViewController isJindoEnabled]`) and `457c0c`
+  (`-[SBMainSwitcherControllerCoordinator _shouldZoomFromSystemApertureForTransitionContext:]`) are
+  allowlisted, so an app opened from an island activity zooms out of the island (and back), as on an
+  island phone. Both are hit at runtime after a timer starts (tests 16–25).
+- Calls: SpringBoard's `-[SBInCallPresentationSession _createJindoElementIfNeeded]` already sees YES; the
+  in-call process is observed. Test 28 makes a short ordinary call first; nothing call-related is enabled
+  until it shows the call UI stays usable.
+- Stuck silent-mode alert (§8.38, lower priority): Apple's ringer element loses its removal when it
+  expires during a touch on the island. Not reproduced since; if it recurs, the next step is to log
+  the aperture's pending-removal state around touches. No code change.
+
 ## 9. Sources
 
 - Header and symbol sources:

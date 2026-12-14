@@ -1,5 +1,4 @@
 #import "DNTTrace.h"
-#import "DNTGateMap.h"
 #import "DNTLog.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
@@ -61,7 +60,6 @@ void DNTTraceUnlistedCall(uintptr_t returnAddress, const char *latch, int mainTh
     DNTDescribeCall(returnAddress, call, sizeof(call));
     DNTLog("trace: S native for unlisted call at %{public}s (latch %{public}s, %{public}s thread)", call, latch,
            mainThread ? "main" : "background");
-    DNTGateMapNoteSite(returnAddress - 4);
 }
 
 #pragma mark - Activity observer state (main queue)
@@ -79,7 +77,6 @@ void DNTTraceEnabledCall(uintptr_t callerReturnAddress, int island, const char *
     DNTDescribeCall(callerReturnAddress, call, sizeof(call));
     DNTLog("trace: SBUIIsSystemApertureEnabled %{public}s for call at %{public}s (latch %{public}s, %{public}s thread)",
            island ? "island (YES)" : "native (NO)", call, latch, mainThread ? "main" : "background");
-    if (!island) DNTGateMapNoteSite(callerReturnAddress - 4);
 }
 
 void DNTTraceActivityGate(void) {

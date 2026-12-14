@@ -40,6 +40,8 @@ static _Atomic uintptr_t sSlots[DNCTraceSlotCount];
 static atomic_bool sFullLogged;
 static char sObserverName[128];
 static DNCClient sObserver;  // sClient == &sObserver: observe only, answers stay native
+static char sObserverPath[PATH_MAX];
+static atomic_bool sObserverNamed;
 
 static BOOL DNCObserving(void) {
     return sClient == &sObserver;
@@ -68,8 +70,9 @@ static const DNCClient *DNCIdentify(const char **reason) {
         return NULL;
     }
     strlcpy(sObserverName, name, sizeof(sObserverName));
-    // Apple processes only (no third-party identity): the path a later allowlist entry needs.
-    if (name == bundle) DNTLog("start: observing %{public}s, executable %{public}s", name, resolved);
+    // Apple processes only (no third-party identity): the path a later allowlist entry needs, logged with
+    // the first caller (0.3.5: observers log nothing until something asks).
+    if (name == bundle) strlcpy(sObserverPath, resolved, sizeof(sObserverPath));
     sObserver = (DNCClient){ sObserverName, NULL, sObserverName };
     return &sObserver;
 }
@@ -135,7 +138,7 @@ static BOOL DNCResolve(DNCTargets *targets) {
     targets->enabledAddress = enabledAddress;
     targets->availableSymbol = available;
     targets->enableJindoSymbol = jindo;
-    DNTLog("resolve: ok (SBUIIsSystemApertureEnabled 46 words, SBSIsSystemApertureAvailable, SBSEnableJindo)");
+    if (!DNCObserving()) DNTLog("resolve: ok (SBUIIsSystemApertureEnabled 46 words, SBSIsSystemApertureAvailable, SBSEnableJindo)");
     return YES;
 }
 
@@ -181,6 +184,9 @@ static void DNCLogCall(uintptr_t returnAddress, BOOL original, BOOL answer) {
     char call[96];
     DNCDescribeCall(returnAddress, call, sizeof(call));
     if (DNCObserving()) {
+        if (sObserverPath[0] && !atomic_exchange(&sObserverNamed, true)) {
+            DNTLog("observe: %{public}s is %{public}s", sClient->name, sObserverPath);
+        }
         DNTLog("observe: %{public}s asks SBUIIsSystemApertureEnabled at %{public}s, native answer %{public}s (%{public}s thread)",
                sClient->name, call, answer ? "YES" : "NO", pthread_main_np() ? "main" : "background");
         return;
@@ -235,10 +241,7 @@ static void DNCStart(void) {
         return;
     }
     atomic_store_explicit(&sReady, true, memory_order_release);
-    if (DNCObserving()) {
-        DNTLog("hooks: installed; observing (SBUIIsSystemApertureEnabled stays native in %{public}s)", sClient->name);
-        return;
-    }
+    if (DNCObserving()) return;  // quiet until a caller asks
     DNTLog("hooks: installed; ready (SBUIIsSystemApertureEnabled answers SBSEnableJindo() in %{public}s)", sClient->name);
     if (sClient == &kDNCClients[0]) DNCInstallControlsHook();  // ClockAngel: expanded timer buttons
 }

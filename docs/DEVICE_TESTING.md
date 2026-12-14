@@ -1105,3 +1105,52 @@ inferred from the pattern, as it was for ClockAngel in §8.13.
 
 If several out-of-process elements fail in the same way, the next step is one analysis of the shared
 SBUI client gate (§8.19 item 2), not a hook per feature.
+
+### 11.17 Before 0.1.6: media players and privacy indicators on 0.1.5 (owner)
+
+The coordinator requires two checks before 0.1.6 is implemented (RESEARCH §8.20):
+- whether the test 7 Lock Screen and Control Center results are real regressions, or only missing
+  island content;
+- the outstanding stage 3 privacy-indicator checks.
+
+This is **one session on the installed 0.1.5: no install and no respring.** SpringBoard and ClockAngel
+are already armed. The checks are visual. Take a screenshot at every check.
+
+**Reading the result:** in this build, **no island content for Now Playing is expected** (§8.20).
+
+**A. Media players** (Music, then the third-party music app)
+1. Play a song and lock the phone. Wake it without unlocking.
+   - **Expected:** the Lock Screen Now Playing player, with artwork and working pause and play.
+   - Press pause, then play.
+2. Unlock and open Control Center.
+   - **Expected:** the media module shows the song, and pause, play and skip work.
+   - Tap the AirPlay icon: the route picker must open. Close it without connecting.
+3. Pause.
+
+**Report** whether each player appeared and whether its controls worked. If a player is **missing**,
+note it, then continue to section B. Do not respring now: comparing with the kill switch (stock
+behavior) would be a separate, later step.
+
+**B. Privacy indicators** (§11.6 stage 3)
+
+| # | Island state | Steps | Expected |
+| --- | --- | --- | --- |
+| B1 | **Idle** (nothing in the island) | Open Camera for 5 s. Start a Voice Memos recording, go to the Home Screen for 5 s, then stop it. Start a screen recording from Control Center, go to the Home Screen for 5 s, stop it, and delete it | green dot in Camera; orange dot on the Home Screen; screen-recording indicator on the Home Screen |
+| B2 | **Compact** (timer running) | Start a 5-minute timer and go to the Home Screen. Repeat the Voice Memos and screen-recording checks from B1 | orange dot and screen-recording indicator visible next to the compact timer |
+| B3 | **Expanded** | While recording a Voice Memo, touch and hold the timer | orange dot still visible, or shown in the island the way stock shows it |
+| B4 | **Status bar** | After each step | time and battery legible |
+
+Then cancel the timer.
+
+**Stop** if any indicator is hidden or misplaced: this is the §11.6 standing rule. Create the
+`.disabled` kill switch, respring, and report.
+
+**C. MediaRemoteUI identity** (read-only, in a terminal on the phone): `ps -A | grep '[M]ediaRemoteUI'`.
+Report the full executable path and the pid.
+- In test 7 the pid (12805) was the same before and after the respring: **a respring does not restart
+  MediaRemoteUI.**
+- 0.1.6 will therefore need an explicit MediaRemoteUI restart after install (§11.18, to be written
+  with 0.1.6).
+
+No log archive is needed unless something fails. In that case, collect one as in §11.10 into
+`diagnostics/test8/`.

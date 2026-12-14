@@ -2844,6 +2844,38 @@ continuous corner curve, draws as a rounded diamond.
   receive, but where apps place items is decided in each app. The log shows which native controls
   16.4.1 offers.
 
+### 8.26 M2 0.2.5: fill-aligned silhouette, circular buttons that follow their size, consolidation
+
+**Device test 13 (owner, 0.2.4).**
+- The buttons are circles on the first expansion but square after reopening.
+- There is a slight indentation where the ear meets the side.
+- The newest archive in `diagnostics/` (`test11`) is from 0.2.2, so the 0.2.4 `statusbar:` lines are
+  still to be exported.
+
+**Indentation: cause.** The test 11 dump shows Apple's black fill (`_blobEnablingBlackFillView`)
+inset 0.667 pt inside the container: 235.7 × 32.3 in a 237 × 33.7 grouping view. The ears and bar were
+placed on the container's edge, so each ear ended 0.667 pt outside the visible straight side.
+- **0.2.5:** the bar and ears are laid out from the fill's frame in the grouping view. Each ear is a
+  quarter circle tangent to the screen edge and to the fill's side.
+- The fill's straight side then runs unbroken from the ear to Apple's bottom curve.
+- The outline (key lines) and shadow now fade in over one ear radius below the ears (gradient mask),
+  instead of starting with a hard edge next to the ear.
+
+**Square buttons: cause.** 0.2.4's clamp only lowered radii. A collapse transient (buttons a few
+points tall) lowered the background radius for good, so the next expansion drew squares. 0.2.5:
+- the circular layers are recognised once, while the button is a valid size (both sides ≥ 20 pt), by a
+  radius of at least 90 % of half the shorter side;
+- from then on, on every button layout and again on the next turn, their radius is half their current
+  shorter side, in both directions;
+- other layers, including the symbol and the press highlight, are untouched;
+- each new valid size is logged with the circular-layer count (`controls: button …`), up to 12, to
+  check repeated expansions.
+
+**Consolidation.** The layout metrics log, the frame log and the background layer dump are removed
+(their data is recorded in §8.22–§8.25). `DNTShape.m` is one module: corners, pieces, band.
+
+**Status bar.** The 0.2.4 runtime log is still in 0.2.5. The design of option B waits for its export.
+
 ## 9. Sources
 
 - Header and symbol sources:

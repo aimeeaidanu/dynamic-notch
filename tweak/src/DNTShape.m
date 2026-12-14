@@ -1,27 +1,28 @@
 #import "DNTShape.h"
 #import "DNTEnable.h"
 #import "DNTLog.h"
-#import "DNTMetricsLog.h"
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
 #import <substrate.h>
 
-// The visible island is not drawn inside the container's own subview tree: SBSystemApertureViewController
-// re-parents each container's background views into its shared _containerBackgroundParent and
-// _containerSubBackgroundParent (test 9, RESEARCH.md §8.22). So the shape is applied to the layer trees
-// of the container's background ivars, wherever they are parented. _contentView (element content) is
-// never touched.
+// The notch silhouette (RESEARCH.md §8.22–§8.26). SBSystemApertureViewController re-parents each
+// container's background views into shared parents, so the shape works on the container's background
+// ivars wherever they are parented. Element content (_contentView) is never touched.
 //
-// While the island is attached to the top edge over the notch (0.2.2, RESEARCH.md §8.23):
-// - every rounded background layer keeps Apple's radius and curve on the bottom corners only;
-// - three black pieces inside _backgroundGroupingView (below Apple's black fill) extend it to the screen
-//   edge and add concave "ears" like the physical notch's. They are subviews, so they move with
-//   Apple's own animations of that view, and their frames are set in the same layout pass as Apple's;
-// - the key lines and shadow get a band mask that hides their top band, so the outline and shadow
-//   start where the ears meet the island's sides.
-// A detached island (the minimal one in the ear) keeps all four corners; its pieces fade out.
+// While the island is attached to the top edge over the notch, each side is three sections, all
+// measured from Apple's black fill (the visible edge, inset 0.667 pt inside the container):
+//   1. a concave ear: a quarter circle tangent to the screen edge and to the fill's side;
+//   2. the fill's straight side;
+//   3. Apple's convex bottom corner (id0 curve), with a smaller radius.
+// - Radii: the bottom corners of every island-sized background layer (fill, gain map, backdrop, key
+//   lines, shadow, content clip) get the bottom radius plus their concentric offset; top corners square.
+// - The bar and the two ears are black subviews of _backgroundGroupingView, below the fill, aligned to
+//   the fill's frame. Autoresizing makes them follow Apple's animated resizes.
+// - The key lines and shadow fade in below the ears (gradient mask), so the outline never starts with
+//   a step at the ear.
+// A detached island (the minimal one in the ear) gets Apple's radii back and its pieces fade out.
 typedef void (*DNTLayoutIMP)(__unsafe_unretained UIView *, SEL);
 
 @interface DNTNotchPieceView : UIView
@@ -36,18 +37,14 @@ typedef void (*DNTLayoutIMP)(__unsafe_unretained UIView *, SEL);
 enum { DNTPieceBar = 0x444E5401, DNTPieceLeftEar, DNTPieceRightEar };
 static NSString *const kDNTBandMaskName = @"DNTNotchBand";
 
-// Each attached side is three sections, like the physical notch (0.2.3, RESEARCH.md §8.24): a concave
-// top ear, a straight edge, and Apple's convex bottom corner with a smaller radius. Both radii follow the
-// island's height and are capped so the straight edge always separates them (no S-curve). Compact
-// (33.667 pt): ear 6, straight 15.5, bottom 12.1. Expanded (82 pt): ear 6, straight 46.5, bottom 29.5.
-static const CGFloat kDNTEarRatio = 0.18, kDNTEarMax = 6.0;
-static const CGFloat kDNTBottomRatio = 0.36;
-// How far the bar reaches above the screen edge, so transforms and bounces never uncover the top.
-static const CGFloat kDNTOverscan = 24.0;
-// Overlap between adjacent black pieces, so anti-aliased edges never leave a seam.
-static const CGFloat kDNTSeam = 1.0;
+// Ear min(6, 0.18 h); bottom min(Apple's, 0.36 h). Compact (33.667): 6 / 15.5 straight / 12.1.
+static const CGFloat kDNTEarRatio = 0.18, kDNTEarMax = 6.0, kDNTBottomRatio = 0.36;
+static const CGFloat kDNTOverscan = 24.0;  // bar reach above the screen edge (bounces, squish)
+static const CGFloat kDNTSeam = 1.0;       // overlap between black pieces, so no anti-aliased seam
+static const CGFloat kDNTAttachedTop = 5.0;  // Apple's touch-down squish insets the island 4 pt
+static const CGFloat kDNTSilhouetteSlack = 6.0;  // island-sized layers: fill −1.3 … key lines +3.3
 
-enum { DNTLayerMaxDepth = 5, DNTFrameLogSlots = 24, DNTDumpMaxLines = 48 };
+enum { DNTLayerMaxDepth = 5 };
 
 static const char *const kDNTBackgroundIvars[] = {
     "_backgroundGroupingView", "_subBackgroundGroupingView", "_blobEnablingBlackFillView", "_gainMapView",
@@ -56,17 +53,9 @@ static const char *const kDNTBackgroundIvars[] = {
 enum { DNTBackgroundIvarCount = sizeof(kDNTBackgroundIvars) / sizeof(kDNTBackgroundIvars[0]) };
 enum { DNTIvarGrouping = 0, DNTIvarBlackFill = 2, DNTIvarDarkKeyLine = 5, DNTIvarLightKeyLine = 6, DNTIvarShadow = 7 };
 
-// A top edge within this distance of the screen edge counts as attached: Apple's touch-down squish
-// insets the island by 4 pt (test 9), and the corners should not flip during it.
-static const CGFloat kDNTAttachedTop = 5.0;
-
 static DNTLayoutIMP sOriginalLayout;
 static Ivar sContentViewIvar;
 static Ivar sBackgroundIvars[DNTBackgroundIvarCount];
-static CGSize sLoggedSizes[DNTFrameLogSlots];
-static int sLoggedSizeCount;
-static BOOL sDumped;
-static int sDumpLines;
 
 static const CACornerMask kDNTAllCorners =
     kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
@@ -78,21 +67,14 @@ static UIView *DNTBackgroundView(UIView *container, int index) {
 }
 
 typedef struct {
-    CALayer *content;   // element content: never touched
-    CALayer *keep;      // the container's own layer: keeps Apple's radius, the reference for the rest
+    CALayer *content;  // element content: never touched
+    CALayer *keep;     // the container's own layer: keeps Apple's radius, the reference
     CACornerMask mask;
-    CGFloat radius;     // bottom radius for a layer of the island's height
-    CGSize size;        // the island's size
+    CGFloat radius;    // bottom radius at the container's size
+    CGSize size;       // the container's size
 } DNTCorners;
 
-// Only the island's own silhouette layers: rounded, and within 6 pt of the island's size in both
-// directions (fill −1.3, key lines +3.3, shadow −2; test 10). Smaller rounded layers that may sit in
-// these trees keep Apple's shape.
-static const CGFloat kDNTSilhouetteSlack = 6.0;
-
-// Every rounded layer (and rounded mask layer) of a background view; stops at the element content.
-// Apple's layers are concentric with the island (radius + half their extra height: key lines +1.667,
-// fill −0.667, shadow −1), so each keeps that offset from the new radius.
+// Island-sized rounded layers only; each keeps its concentric offset (half its extra height).
 static void DNTApplyCorners(CALayer *layer, const DNTCorners *c, int depth) {
     if (!layer || layer == c->content || depth > DNTLayerMaxDepth) return;
     CGSize size = layer.bounds.size;
@@ -108,50 +90,8 @@ static void DNTApplyCorners(CALayer *layer, const DNTCorners *c, int depth) {
     for (CALayer *sublayer in layer.sublayers) DNTApplyCorners(sublayer, c, depth + 1);
 }
 
-// One-time description of the background layers, in case a layer draws the silhouette another way.
-static void DNTDumpLayer(CALayer *layer, CALayer *content, int depth, const char *role) {
-    if (!layer || layer == content || depth > 3 || sDumpLines >= DNTDumpMaxLines) return;
-    sDumpLines++;
-    NSString *filters = layer.filters.count ? [layer.filters componentsJoinedByString:@" "] : @"";
-    DNTLog("shape: layer %{public}.*s%{public}s%{public}s %{public}.1fx%{public}.1f r %{public}.3f %{public}s mc %{public}lu "
-           "clip %{public}d mask %{public}s shadow %{public}.2f%{public}s filters %{public}.160s",
-           depth * 2, "          ", role, NSStringFromClass([layer class]).UTF8String, layer.bounds.size.width,
-           layer.bounds.size.height, layer.cornerRadius, layer.cornerCurve.UTF8String,
-           (unsigned long)layer.maskedCorners, layer.masksToBounds,
-           layer.mask ? NSStringFromClass([layer.mask class]).UTF8String : "-", layer.shadowOpacity,
-           layer.shadowPath ? " path" : "", filters.UTF8String);
-    DNTDumpLayer(layer.mask, content, depth + 1, "(mask) ");
-    for (CALayer *sublayer in layer.sublayers) DNTDumpLayer(sublayer, content, depth + 1, "");
-}
-
-static void DNTDumpBackground(UIView *container, CALayer *content) {
-    sDumped = YES;
-    for (int i = 0; i < DNTBackgroundIvarCount; i++) {
-        UIView *view = DNTBackgroundView(container, i);
-        if (!view) continue;
-        UIView *parent = view.superview;
-        DNTLog("shape: %{public}s %{public}s in %{public}s (in container: %{public}d, parent filters %{public}.160s)",
-               kDNTBackgroundIvars[i], NSStringFromClass([view class]).UTF8String,
-               parent ? NSStringFromClass([parent class]).UTF8String : "-", [view isDescendantOfView:container],
-               parent.layer.filters.count ? [parent.layer.filters componentsJoinedByString:@" "].UTF8String : "");
-        DNTDumpLayer(view.layer, content, 1, "");
-    }
-}
-
-// Main thread (layoutSubviews). Each distinct container size once, up to DNTFrameLogSlots.
-static void DNTLogFrame(CGRect frame, CGFloat radius) {
-    CGSize size = CGSizeMake(round(frame.size.width * 2) / 2, round(frame.size.height * 2) / 2);
-    for (int i = 0; i < sLoggedSizeCount; i++) {
-        if (CGSizeEqualToSize(sLoggedSizes[i], size)) return;
-    }
-    if (sLoggedSizeCount >= DNTFrameLogSlots) return;
-    sLoggedSizes[sLoggedSizeCount++] = size;
-    DNTLog("shape: island {{%{public}.3f, %{public}.3f}, {%{public}.3f, %{public}.3f}} corner radius %{public}.3f",
-           frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, radius);
-}
-
-// Concave ear, in a (e + seam) × e piece: black between the screen edge, the island's side and a
-// quarter circle tangent to both. The seam column overlaps the island.
+// Concave ear, in an (e + seam) × e piece: black between the screen edge, the side and a quarter
+// circle tangent to both. The seam column lies over the fill.
 static CGPathRef DNTCreateEarPath(BOOL left, CGFloat e) {
     const CGFloat k = 0.5523 * e, w = e + kDNTSeam;
     CGMutablePathRef path = CGPathCreateMutable();
@@ -181,25 +121,23 @@ static UIView *DNTPiece(UIView *grouping, NSInteger tag, UIColor *color) {
         piece.tag = tag;
         piece.userInteractionEnabled = NO;
         piece.alpha = 0;
-        // Follow Apple's own animated resizes of the grouping view: the bar stretches, the right ear
-        // rides the right edge, everything stays pinned to the top.
+        // Follow Apple's animated resizes of the grouping view (the fill keeps fixed insets in it).
         UIViewAutoresizing pinTop = UIViewAutoresizingFlexibleBottomMargin;
         piece.autoresizingMask = tag == DNTPieceBar        ? pinTop | UIViewAutoresizingFlexibleWidth
                                  : tag == DNTPieceRightEar ? pinTop | UIViewAutoresizingFlexibleLeftMargin
                                                            : pinTop;
-        CAShapeLayer *layer = (CAShapeLayer *)piece.layer;
         if (tag == DNTPieceBar) {
             piece.backgroundColor = color;
         } else {
-            layer.fillColor = color.CGColor;
+            ((CAShapeLayer *)piece.layer).fillColor = color.CGColor;
         }
         [grouping insertSubview:piece atIndex:0];  // below Apple's black fill
     }];
     return piece;
 }
 
-// The ear path is static (paths don't follow UIKit animations); rebuilt only when the radius changes.
-static void DNTSetEar(UIView *ear, CGFloat radius) {
+// Paths don't follow UIKit animations, so the ear path changes only with its radius.
+static void DNTSetEarRadius(UIView *ear, CGFloat radius) {
     CAShapeLayer *layer = (CAShapeLayer *)ear.layer;
     if (layer.path && fabs(CGPathGetBoundingBox(layer.path).size.height - radius) < 0.01) return;
     CGPathRef path = DNTCreateEarPath(ear.tag == DNTPieceLeftEar, radius);
@@ -215,32 +153,35 @@ static void DNTSetPiece(UIView *piece, CGRect frame, CGFloat alpha) {
     if (piece.alpha != alpha) piece.alpha = alpha;
 }
 
-// The top extension and ears, in _backgroundGroupingView's coordinates. `top` is the screen edge.
+// Bar and ears, in _backgroundGroupingView's coordinates, aligned to the visible fill.
 static void DNTLayoutPieces(UIView *container, UIScreen *screen, BOOL attached, CGFloat ear) {
     UIView *grouping = DNTBackgroundView(container, DNTIvarGrouping);
     if (!grouping) return;
     BOOL exists = NO;
     for (UIView *view in grouping.subviews) exists |= [view isKindOfClass:[DNTNotchPieceView class]];
     if (!attached && !exists) return;
-    UIColor *color = DNTBackgroundView(container, DNTIvarBlackFill).backgroundColor ?: UIColor.blackColor;
+    UIView *fill = DNTBackgroundView(container, DNTIvarBlackFill);
+    CGRect edge = fill.superview == grouping ? [fill convertRect:fill.bounds toView:grouping]
+                                             : [container convertRect:container.bounds toView:grouping];
+    UIColor *color = fill.backgroundColor ?: UIColor.blackColor;
     UIView *bar = DNTPiece(grouping, DNTPieceBar, color);
     UIView *left = DNTPiece(grouping, DNTPieceLeftEar, color);
     UIView *right = DNTPiece(grouping, DNTPieceRightEar, color);
-    CGRect island = [container convertRect:container.bounds toView:grouping];
     CGFloat top = [grouping convertPoint:CGPointZero fromCoordinateSpace:screen.coordinateSpace].y;
-    CGFloat barTop = MIN(top, CGRectGetMinY(island)) - kDNTOverscan;
+    CGFloat barTop = MIN(top, CGRectGetMinY(edge)) - kDNTOverscan;
     CGFloat alpha = attached ? 1 : 0;
-    DNTSetPiece(bar, CGRectMake(CGRectGetMinX(island), barTop, CGRectGetWidth(island),
-                                CGRectGetMinY(island) + 2 * kDNTSeam - barTop), alpha);
-    DNTSetEar(left, ear);
-    DNTSetEar(right, ear);
-    DNTSetPiece(left, CGRectMake(CGRectGetMinX(island) - ear, top, ear + kDNTSeam, ear), alpha);
-    DNTSetPiece(right, CGRectMake(CGRectGetMaxX(island) - kDNTSeam, top, ear + kDNTSeam, ear), alpha);
+    DNTSetPiece(bar, CGRectMake(CGRectGetMinX(edge), barTop, CGRectGetWidth(edge),
+                                CGRectGetMinY(edge) + 2 * kDNTSeam - barTop), alpha);
+    DNTSetEarRadius(left, ear);
+    DNTSetEarRadius(right, ear);
+    DNTSetPiece(left, CGRectMake(CGRectGetMinX(edge) - ear, top, ear + kDNTSeam, ear), alpha);
+    DNTSetPiece(right, CGRectMake(CGRectGetMaxX(edge) - kDNTSeam, top, ear + kDNTSeam, ear), alpha);
 }
 
-// Key lines and shadow: while attached, a mask hides everything above the ears' lower end.
+// Key lines and shadow: hidden above the ears' lower end, then faded in over one ear radius.
 static void DNTLayoutBand(UIView *container, UIScreen *screen, BOOL attached, CGFloat ear) {
     static const int views[] = { DNTIvarDarkKeyLine, DNTIvarLightKeyLine, DNTIvarShadow };
+    static const CGFloat size = 6000;  // wider and taller than any island
     for (size_t i = 0; i < sizeof(views) / sizeof(views[0]); i++) {
         UIView *view = DNTBackgroundView(container, views[i]);
         CALayer *mask = view.layer.mask;
@@ -251,16 +192,18 @@ static void DNTLayoutBand(UIView *container, UIScreen *screen, BOOL attached, CG
         if (!attached) {
             if (ours) view.layer.mask = nil;
         } else {
+            CAGradientLayer *band = (CAGradientLayer *)mask;
             if (!ours) {
-                mask = [CALayer layer];
-                mask.name = kDNTBandMaskName;
-                mask.backgroundColor = UIColor.blackColor.CGColor;
-                view.layer.mask = mask;
+                band = [CAGradientLayer layer];
+                band.name = kDNTBandMaskName;
+                band.colors = @[ (id)UIColor.clearColor.CGColor, (id)UIColor.blackColor.CGColor ];
+                view.layer.mask = band;
             }
-            CGPoint edge = [view convertPoint:CGPointZero fromCoordinateSpace:screen.coordinateSpace];
-            CGFloat y = edge.y + ear;
-            CGRect frame = CGRectMake(-2000, y, 6000, 6000);  // wider and taller than any island
-            if (!CGRectEqualToRect(mask.frame, frame)) mask.frame = frame;
+            CGFloat y = [view convertPoint:CGPointZero fromCoordinateSpace:screen.coordinateSpace].y + ear;
+            CGRect frame = CGRectMake(-size / 3, y, size, size);
+            if (!CGRectEqualToRect(band.frame, frame)) band.frame = frame;
+            NSArray *locations = @[ @0, @(ear / size) ];
+            if (![band.locations isEqualToArray:locations]) band.locations = locations;
         }
         [CATransaction commit];
     }
@@ -269,22 +212,20 @@ static void DNTLayoutBand(UIView *container, UIScreen *screen, BOOL attached, CG
 static void DNTContainerLayout(__unsafe_unretained UIView *container, SEL _cmd) {
     sOriginalLayout(container, _cmd);
     if (!DNTLatchIsYes() || !container.window) return;
-    DNTLogLayoutMetricsOnce();
     UIScreen *screen = container.window.screen;
     if (!screen) return;
     CGRect frame = [container convertRect:container.bounds toCoordinateSpace:screen.coordinateSpace];
-    DNTLogFrame(frame, container.layer.cornerRadius);
-    UIView *contentView = object_getIvar(container, sContentViewIvar);
-    CALayer *content = [contentView isKindOfClass:[UIView class]] ? contentView.layer : nil;
     // Attached to the top edge over the notch: not the detached minimal island in the ear.
     CGFloat notchX = CGRectGetMidX(screen.bounds);
     BOOL attached = CGRectGetMinY(frame) <= kDNTAttachedTop && CGRectGetMinX(frame) < notchX &&
                     CGRectGetMaxX(frame) > notchX;
-    // Apple's radius is half the island's height (tests 9–10); detached, every layer gets it back.
-    CGFloat height = CGRectGetHeight(container.bounds), native = container.layer.cornerRadius;
-    CGFloat ear = MIN(kDNTEarMax, kDNTEarRatio * height);
-    DNTCorners corners = { content, container.layer, attached ? kDNTBottomCorners : kDNTAllCorners,
-                           attached ? MIN(native, kDNTBottomRatio * height) : native, container.bounds.size };
+    UIView *contentView = object_getIvar(container, sContentViewIvar);
+    CGSize size = container.bounds.size;
+    CGFloat native = container.layer.cornerRadius;  // Apple's: half the island's height (tests 9–10)
+    CGFloat ear = MIN(kDNTEarMax, kDNTEarRatio * size.height);
+    DNTCorners corners = { [contentView isKindOfClass:[UIView class]] ? contentView.layer : nil, container.layer,
+                           attached ? kDNTBottomCorners : kDNTAllCorners,
+                           attached ? MIN(native, kDNTBottomRatio * size.height) : native, size };
     DNTApplyCorners(container.layer, &corners, 0);
     for (int i = 0; i < DNTBackgroundIvarCount; i++) {
         UIView *view = DNTBackgroundView(container, i);
@@ -292,7 +233,6 @@ static void DNTContainerLayout(__unsafe_unretained UIView *container, SEL _cmd) 
     }
     DNTLayoutPieces(container, screen, attached, ear);
     DNTLayoutBand(container, screen, attached, ear);
-    if (attached && !sDumped && frame.size.width > 200) DNTDumpBackground(container, content);
 }
 
 static Ivar DNTObjectIvar(Class cls, const char *name) {

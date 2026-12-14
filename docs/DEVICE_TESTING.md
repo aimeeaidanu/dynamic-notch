@@ -1262,3 +1262,19 @@ respring.
    screenshots of a compact timer and of music + timer on the Home Screen and in an app.
 
 **Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch.
+
+### 11.24 Install and test 0.2.5 (owner, M2)
+
+0.2.5 changes both dylibs (RESEARCH §8.26). Install, **respring**, then `killall ClockAngel MediaRemoteUI`.
+
+1. Expanded timer, then collapse and expand again at least five times, including a quick collapse
+   during the expansion: both buttons are circles every time. Symbols are centred, and press, pause and
+   cancel work. Console, category `client`: `controls: button … radius …, N circular layers`, with
+   w = h on every line.
+2. Each side of the island: concave ear, then one straight edge, then the rounded bottom. No step or
+   indentation where the ear meets the side, in compact, expanded and while animating. The detached
+   island is round.
+3. Long timer: full countdown readable.
+4. About 20 s after the respring, export the `statusbar:` lines (category `tweak`) to `diagnostics/`.
+
+**Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch.

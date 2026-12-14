@@ -10,6 +10,7 @@ static DNCVoidIMP sOriginalLayout;
 static Class sButtonClass;
 static BOOL sMissLogged;
 static int sSizeLogs;
+static CGSize sLastLogged;
 static const CGFloat kDNCPin = 17.0;  // Apple's top and bottom inset (test 7 log)
 
 static BOOL DNCNear(CGFloat a, CGFloat b) {
@@ -76,15 +77,25 @@ static void DNCFitButtons(UIView *superview) {
     DNTLog("controls: %{public}lu timer buttons may shrink to fit beside the notch", (unsigned long)buttons.count);
 }
 
-// The button's round background keeps the radius Apple gave it for the native 48 pt size (test 12):
-// on a smaller button that radius exceeds half the side, which a continuous corner curve draws as a
-// rounded diamond. Any layer rounded beyond half its shorter side is set to exactly half: the native
-// ratio, so the button is a circle again. Layers with a smaller radius are left alone.
-static void DNCClampRound(CALayer *layer, int depth) {
+// Circular layers (0.2.5, RESEARCH.md §8.26). A button's round background has a radius set for its native
+// 48 pt size; after the fit it must follow the button's current size in both directions. A layer is
+// recognised once, while the button has a valid size (both sides ≥ 20 pt), by a radius of at least
+// 45 % of its shorter side (native: 50 %; diamond: more). From then on its radius is half its current
+// shorter side on every layout, so a collapse transient never leaves it square.
+static NSHashTable<CALayer *> *sCircles;
+static const CGFloat kDNCValidSide = 20.0;
+
+static void DNCRoundCircles(CALayer *layer, BOOL classify, int depth) {
     if (!layer || depth > 4) return;
     CGFloat half = MIN(CGRectGetWidth(layer.bounds), CGRectGetHeight(layer.bounds)) / 2;
-    if (half > 0 && layer.cornerRadius > half + 0.01) layer.cornerRadius = half;
-    for (CALayer *sublayer in layer.sublayers) DNCClampRound(sublayer, depth + 1);
+    if (classify && half * 2 >= kDNCValidSide && layer.cornerRadius >= 0.9 * half) [sCircles addObject:layer];
+    if ([sCircles containsObject:layer] && fabs(layer.cornerRadius - half) > 0.01) layer.cornerRadius = half;
+    for (CALayer *sublayer in layer.sublayers) DNCRoundCircles(sublayer, classify, depth + 1);
+}
+
+static void DNCRound(UIView *button) {
+    CGSize size = button.bounds.size;
+    DNCRoundCircles(button.layer, MIN(size.width, size.height) >= kDNCValidSide, 0);
 }
 
 static BOOL DNCHasPins(UIView *button, UIView *superview) {
@@ -97,25 +108,31 @@ static BOOL DNCHasPins(UIView *button, UIView *superview) {
 static void DNCButtonLayout(__unsafe_unretained UIView *button, SEL _cmd) {
     sOriginalLayout(button, _cmd);
     if (!button.window || ![button isKindOfClass:sButtonClass]) return;
-    DNCClampRound(button.layer, 0);
+    DNCRound(button);
     UIView *button_ = button, *superview = button.superview;
     BOOL fit = superview && DNCHasPins(button, superview);
     // Next turn: constraints are not changed during a layout pass, and a background view that sets
     // its own radius in its own layout pass has run by then.
     dispatch_async(dispatch_get_main_queue(), ^{
         if (fit && button_.superview == superview && button_.window) DNCFitButtons(superview);
-        DNCClampRound(button_.layer, 0);
-        if (!fit && sSizeLogs < 4 && button_.window) {  // the first few fitted sizes, for the device test
+        DNCRound(button_);
+        CGSize size = button_.bounds.size;
+        // Each new valid size once (up to 12): repeated expansions after collapses, for test 14.
+        if (!fit && button_.window && sSizeLogs < 12 && MIN(size.width, size.height) >= kDNCValidSide &&
+            !CGSizeEqualToSize(size, sLastLogged)) {
             sSizeLogs++;
+            sLastLogged = size;
             CGRect frame = [button_ convertRect:button_.bounds toView:nil];
-            DNTLog("controls: button {{%{public}.2f, %{public}.2f}, {%{public}.2f, %{public}.2f}} radius %{public}.2f",
-                   frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, button_.layer.cornerRadius);
+            DNTLog("controls: button {{%{public}.2f, %{public}.2f}, {%{public}.2f, %{public}.2f}} radius %{public}.2f, "
+                   "%{public}lu circular layers", frame.origin.x, frame.origin.y, frame.size.width, frame.size.height,
+                   button_.layer.cornerRadius, (unsigned long)sCircles.count);
         }
     });
 }
 
 void DNCInstallControlsHook(void) {
     sButtonClass = objc_getClass("SBUISystemApertureButton");
+    sCircles = [NSHashTable weakObjectsHashTable];
     SEL sel = @selector(layoutSubviews);
     Method method = sButtonClass ? class_getInstanceMethod(sButtonClass, sel) : NULL;
     if (!method || strcmp(method_getTypeEncoding(method), "v16@0:8") != 0) {

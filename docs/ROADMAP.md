@@ -159,7 +159,9 @@ Progress:
 - [x] 0.2.3: three-section sides (ear, straight edge, smaller bottom radius), expanded timer buttons fit
   left of the notch, compact cap removed. Device test 12: silhouette better; buttons became diamonds.
 - [x] 0.2.4: circular timer buttons, silhouette limited to island-sized layers, read-only status-bar
-  runtime log. Awaiting device test 13 (DEVICE_TESTING §11.23).
+  runtime log. Device test 13: buttons square after reopening; slight indentation at the ear.
+- [x] 0.2.5: silhouette aligned to Apple's fill, outline fade-in below the ears, circular layers follow
+  the button size, diagnostics consolidated. Awaiting device test 14 (DEVICE_TESTING §11.24).
 - [ ] Status-bar overlap, option B (owner, 2026-12-13): SpringBoard-side integration, designed from the
   0.2.4 runtime log (RESEARCH §8.25).
 - [ ] Spacing and positioning polish.

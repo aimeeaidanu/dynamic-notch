@@ -1,6 +1,6 @@
-// DNTShape: the notch shape (M2). While the island touches the top screen edge, its background
-// layers keep Apple's continuous corner radius on the bottom corners only, so the island reads as an
-// extension of the notch instead of a floating pill. Element content is never touched.
+// DNTShape: the notch silhouette (M2, RESEARCH.md §8.22–§8.26). While the island is attached to the top
+// edge over the notch, its background reads as the notch's: concave ears, straight sides, rounded bottom.
+// Element content is never touched.
 #pragma once
 
 #import <Foundation/Foundation.h>

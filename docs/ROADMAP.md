@@ -168,7 +168,9 @@ Progress:
   `m2-0.2.6-visual-baseline`). Silhouette frozen unless a concrete defect is found.
 - [ ] 0.2.7: status bars make room for the compact island. SpringBoard publishes the island span; a
   UIKit status-bar dylib widens the notch provider's cutout in every app (RESEARCH §8.28). Device
-  test 16 pending.
+  test 16: no effect (hook target and notify state lifetime, §8.29).
+- [ ] 0.2.8: status-bar hook on the guide setter, persistent notify state, no edge reserve, one-time
+  layout dump. Device test 17 pending.
 - [ ] Spacing and positioning polish.
 
 ## Out of scope

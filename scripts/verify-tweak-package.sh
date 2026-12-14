@@ -12,7 +12,7 @@
 #                                  (1 call site: SBUIIsSystemApertureEnabled) and, since 0.2.3,
 #                                  MSHookMessageEx (1 call site: SBUISystemApertureButton, ClockAngel only)
 #   zDynamicNotch-StatusBar.dylib  Bundles=[com.apple.UIKit] (0.2.7); MSHookMessageEx only (1 call site:
-#                                  -[_UIStatusBarVisualProvider_Split setupInContainerView:])
+#                                  -[_UIStatusBarVisualProvider_Split setCutoutLayoutGuide:], 0.2.8)
 # For each: arm64e new-ABI Mach-O, minos 16.4, rootless rpaths, CydiaSubstrate (ElleKit) via @rpath,
 # code signature, no other hooking or mutating import, its scope strings present and the excluded
 # scopes absent.
@@ -169,7 +169,7 @@ check_dylib zDynamicNotch-Client '"com.apple.ClockAngel","com.apple.MediaRemoteU
 # Status bar (0.2.7): one method hook in every UIKit app, the published island span, nothing from the
 # SpringBoard or client scopes. Arming is read only in SpringBoard; apps follow the published state.
 check_dylib zDynamicNotch-StatusBar '"com.apple.UIKit"' '_MSHookMessageEx\n' 0 1 \
-    "_UIStatusBarVisualProvider_Split _UIStatusBarVisualProvider_DynamicSplit setupInContainerView:
+    "_UIStatusBarVisualProvider_Split _UIStatusBarVisualProvider_DynamicSplit setCutoutLayoutGuide:
      cutoutLayoutGuide /System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore $island $arm $kill" \
     "SBFEffectiveArtworkSubtype SBSEnableJindo SBUIIsSystemApertureEnabled SBSystemApertureContainerView
      SBUISystemApertureLayoutMetrics sensorRegionSize minimumScreenEdgeInsets _exclusionArea MobileGestalt

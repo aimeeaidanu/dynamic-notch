@@ -514,7 +514,7 @@ static void test_client(void) {
     CHECK(!DNTIsPeninsulaName(DNCOwnImageName) && DNTHasDylibSuffix(DNCOwnImageName), "client dylib name");
 }
 
-// 0.2.7: published island span and the notch status bar's cutout (RESEARCH.md §8.28).
+// 0.2.7/0.2.8: published island span and the notch status bar's cutout (RESEARCH.md §8.28).
 static int near(double a, double b) { return fabs(a - b) < 0.001; }
 static void test_island(void) {
     DNTIslandSpan in = { 114.333, 275.667, 33.667 }, out;
@@ -532,31 +532,30 @@ static void test_island(void) {
     DNTIslandSpan negative = { -5, 100, 30 };
     CHECK(DNTIslandDecode(DNTIslandEncode(1, &negative), &out) && out.minX == 0, "negative x clamps to 0");
 
-    double notch = 484.0 / 3.0, screen = 390, mid = 195;
-    DNTCutout native = { notch, 0 };
-    DNTCutout c = DNTIslandCutout(&native, mid, notch, screen, 1, NULL);
-    CHECK(near(c.width, notch) && near(c.offset, 0), "no span: native");
-    c = DNTIslandCutout(&native, mid, notch, screen, 1, &in);
-    CHECK(near(c.width, notch) && near(c.offset, 0), "idle island (the notch): native");
-    DNTIslandSpan compact = { 85, 305, 33.667 };
-    c = DNTIslandCutout(&native, mid, notch, screen, 1, &compact);
-    CHECK(near(c.width, 220) && near(c.offset, 0), "centred compact island: cutout = island");
-    c = DNTIslandCutout(&native, mid, notch, screen, 0, &compact);
-    CHECK(near(c.width, 220) && near(c.offset, 0), "centred compact island without centre constraint");
+    double notch = 484.0 / 3.0, screen = 390;
+    DNTEdges native = { 114.333, 114.333 + notch }, c;
+    c = DNTIslandCutout(native, notch, screen, 0, NULL);
+    CHECK(near(c.left, native.left) && near(c.right, native.right), "no span: native");
+    c = DNTIslandCutout(native, notch, screen, 0, &in);
+    CHECK(near(c.left, native.left) && near(c.right, native.right), "idle island (the notch): native");
+    DNTIslandSpan timer = { 66, 340, 33.667 };  // test 16: compact timer
+    c = DNTIslandCutout(native, notch, screen, 0, &timer);
+    CHECK(near(c.left, 62) && near(c.right, 344), "test 16 timer: island plus the 4 pt gap, no edge reserve");
+    c = DNTIslandCutout(native, notch, screen, 1, &timer);
+    CHECK(near(c.left, 46) && near(c.right, 344), "width only: symmetric about the notch");
     DNTIslandSpan right = { 114.333, 320, 33.667 };  // pill plus a detached circle on the right
-    c = DNTIslandCutout(&native, mid, notch, screen, 1, &right);
-    CHECK(near(c.width, 320 - 114.333) && near(c.offset, (114.333 + 320) / 2 - 195), "asymmetric span moves the centre");
-    c = DNTIslandCutout(&native, mid, notch, screen, 0, &right);
-    CHECK(near(c.width, 250) && near(c.offset, 0), "asymmetric span without centre: symmetric widening");
-    DNTIslandSpan wide = { 10, 380, 40 };
-    c = DNTIslandCutout(&native, mid, notch, screen, 1, &wide);
-    CHECK(near(c.width, 390 - 2 * DNTIslandMinSide) && near(c.offset, 0), "wide island: room kept at both edges");
-    DNTCutout margin = { notch + 10, 3 };  // Apple's 5 pt margin each side is kept beside the island
-    c = DNTIslandCutout(&margin, mid, notch, screen, 1, &compact);
-    CHECK(near(c.width, 230) && near(c.offset, 3), "native margin kept, native offset kept");
+    c = DNTIslandCutout(native, notch, screen, 0, &right);
+    CHECK(near(c.left, native.left) && near(c.right, 324), "asymmetric span moves one edge");
+    DNTIslandSpan wide = { 2, 389, 40 };
+    c = DNTIslandCutout(native, notch, screen, 0, &wide);
+    CHECK(near(c.left, 0) && near(c.right, 390), "stays on screen");
+    DNTEdges margin = { 109.333, 109.333 + notch + 10 };  // Apple's 5 pt margin beside the notch is kept
+    DNTIslandSpan compact = { 85, 305, 33.667 };
+    c = DNTIslandCutout(margin, notch, screen, 0, &compact);
+    CHECK(near(c.left, 80) && near(c.right, 310), "native margin kept beside the island");
     DNTIslandSpan narrow = { 150, 240, 20 };
-    c = DNTIslandCutout(&native, mid, notch, screen, 1, &narrow);
-    CHECK(near(c.width, notch) && near(c.offset, 0), "never narrower than native");
+    c = DNTIslandCutout(native, notch, screen, 0, &narrow);
+    CHECK(near(c.left, native.left) && near(c.right, native.right), "never narrower than native");
 }
 
 int main(void) {

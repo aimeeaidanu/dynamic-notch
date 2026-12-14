@@ -14,9 +14,9 @@ static const char DNTIslandNotifyName[] = "com.aimeeaidanu.dynamicnotch.island";
 // are left out of the span, like an island below it.
 static const double DNTIslandBand = 47.0;
 
-// Room kept free beside the screen edges, so the time and the battery stay readable however wide the
-// compact island gets (the island then covers the rest, as before 0.2.7).
-static const double DNTIslandMinSide = 64.0;
+// Minimum gap between the island and the nearest status-bar item, when Apple's own margin beside the
+// notch is smaller.
+static const double DNTIslandGap = 4.0;
 
 // State: bit 63 active (SpringBoard's hooks are ready), bit 62 a span is present, bits 32–47 min x,
 // 16–31 max x, 0–15 max y, each in pixels (pt × 3). 0: inactive (stock, killed or not yet decided).
@@ -58,35 +58,34 @@ static inline int DNTIslandDecode(uint64_t state, DNTIslandSpan *span) {
     return 1;
 }
 
-// The notch status bar's cutout guide, as a width and a centre offset.
+// The notch status bar's cutout guide, as its left and right edges in screen points.
 typedef struct {
-    double width, offset;
-} DNTCutout;
+    double left, right;
+} DNTEdges;
 
-// The cutout that clears the island. native: Apple's width, centre offset and centre x (in a status bar
-// that spans the screen from x = 0); notchWidth: the physical notch, so Apple's margin beside it
-// (native width − notch width) is kept beside the island. hasCenter: the centre offset may move;
-// without it the cutout widens symmetrically. It never shrinks below native, and it stops
-// DNTIslandMinSide short of either edge. No span: native.
-static inline DNTCutout DNTIslandCutout(const DNTCutout *native, double nativeMid, double notchWidth,
-                                        double screenWidth, int hasCenter, const DNTIslandSpan *span) {
-    DNTCutout result = *native;
-    if (!span) return result;
-    double margin = native->width > notchWidth ? (native->width - notchWidth) / 2 : 0;
-    double left = nativeMid - native->width / 2, right = nativeMid + native->width / 2;
-    if (span->minX - margin < left) left = span->minX - margin;
-    if (span->maxX + margin > right) right = span->maxX + margin;
-    if (left < DNTIslandMinSide) left = DNTIslandMinSide;
-    if (right > screenWidth - DNTIslandMinSide) right = screenWidth - DNTIslandMinSide;
-    if (!hasCenter) {
-        double half = fmax(nativeMid - left, right - nativeMid);
-        double limit = fmin(nativeMid - DNTIslandMinSide, screenWidth - DNTIslandMinSide - nativeMid);
-        if (half > limit) half = limit;
-        left = nativeMid - half;
-        right = nativeMid + half;
+// The cutout that clears the island. native: Apple's cutout; notchWidth: the physical notch, so Apple's
+// margin beside it is kept beside the island (at least DNTIslandGap). symmetric: only the width can
+// change, so the cutout widens about its own centre. It never shrinks below native and stays on screen.
+// 0.2.8: no room is reserved at the screen edges any more (0.2.7's 64 pt left the island over the
+// battery, test 16); items that still do not fit sit under the island.
+static inline DNTEdges DNTIslandCutout(DNTEdges native, double notchWidth, double screenWidth, int symmetric,
+                                       const DNTIslandSpan *span) {
+    if (!span) return native;
+    double appleMargin = (native.right - native.left - notchWidth) / 2;
+    double margin = appleMargin > DNTIslandGap ? appleMargin : DNTIslandGap;
+    DNTEdges result = native;
+    // An edge moves only where the island reaches past Apple's cutout (0.01 pt: pixel rounding).
+    if (span->minX < native.left - 0.01) result.left = span->minX - margin;
+    if (span->maxX > native.right + 0.01) result.right = span->maxX + margin;
+    if (symmetric) {
+        double mid = (native.left + native.right) / 2;
+        double half = fmax(mid - result.left, result.right - mid);
+        result.left = mid - half;
+        result.right = mid + half;
     }
-    if (right - left <= native->width) return result;  // never narrower than Apple's cutout
-    result.width = right - left;
-    result.offset = native->offset + ((left + right) / 2 - nativeMid);
+    if (result.left < 0) result.left = 0;
+    if (result.right > screenWidth) result.right = screenWidth;
+    if (result.left > native.left) result.left = native.left;
+    if (result.right < native.right) result.right = native.right;
     return result;
 }

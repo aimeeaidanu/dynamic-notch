@@ -2945,7 +2945,7 @@ silhouette is frozen unless a concrete defect is found.
     stock, killed or tripped SpringBoard therefore leaves apps native.
 - **`zDynamicNotch-StatusBar.dylib`** loads into every UIKit process (filter `com.apple.UIKit`) and acts
   only in an `.app` on the exact device with no DynamicPen* image.
-  - It hooks `-[_UIStatusBarVisualProvider_Split setupInContainerView:]`, after checking that it is
+  - It hooks (0.2.7; 0.2.8 uses the guide setter, §8.29) `-[_UIStatusBarVisualProvider_Split setupInContainerView:]`, after checking that it is
     Split's own method in UIKitCore, the encoding `@24@0:8@16`, and that `cutoutLayoutGuide` is `@16@0:8`.
   - It skips `DynamicSplit`, which has its own avoidance.
   - Outside SpringBoard it installs only if the state is already active. In SpringBoard, whose state is
@@ -2953,7 +2953,8 @@ silhouette is frozen unless a concrete defect is found.
   - On each state change, the guide's width constraint (and its centre-X constraint, if there is one)
     is set so the cutout covers the span. Apple's margin beyond the notch is kept, and the cutout is
     never narrower than native.
-  - The cutout stops 64 pt short of each edge, so the time and the battery keep room.
+  - The cutout stops 64 pt short of each edge, so the time and the battery keep room (removed in 0.2.8,
+    §8.29).
   - Changes animate with a 0.45 s critically damped spring. Apple's regions move the items; nothing is
     hidden or drawn.
 - **Hypotheses for device test 16:**
@@ -2961,6 +2962,47 @@ silhouette is frozen unless a concrete defect is found.
     it logs its constraints once and stays native);
   - Apple's leading and trailing regions are pinned to the guide;
   - the notch is centred (exclusion area 114.333–275.667 of 390, §2).
+
+### 8.29 Device test 16 (0.2.7) and the 0.2.8 correction
+
+**Result (owner):** the status bar still overlaps the compact island; the time and battery are partly
+covered. Archive: `diagnostics/test16/test16.logarchive`.
+
+**Findings (log):**
+- **SpringBoard published correct spans.** The idle island is 114.33–275.67 (the notch), the compact
+  timer 66.00–340.00 (bottom 33.67), and squish and expansion transitions in between. Expanded islands
+  were left out ("no compact island").
+- **The status-bar hook did not install in SpringBoard:** `notch provider setup or cutout guide not as
+  expected`. The test 14 dump lists every method of `_UIStatusBarVisualProvider_Split` (95), and
+  `setupInContainerView:` is not one of them (only DynamicSplit's own is). So 0.2.7's "Split's own
+  method" check failed correctly. The notch subclass's setup is in a class that was not dumped
+  (`FixedSplit`).
+- **No app logged anything** (MobileTimer, ClockAngel, MediaRemoteUI, the third-party music app and a
+  mail app ran). The only silent exit is "state not active". Cause (inference): SpringBoard cancelled its
+  notify registration right after each `notify_set_state`, and notifyd keeps a name's state only while
+  someone is registered. With no listener alive, apps read 0.
+- **Constraints:** not observed, because the hook never ran.
+- **64 pt rule:** it would also have failed. For the 66–340 island it caps the cutout at 326, 14 pt
+  short of the island's right edge (over the battery).
+
+**0.2.8:**
+- SpringBoard keeps its notify registration for its whole life.
+- The hook is on Split's own `setCutoutLayoutGuide:` (`v24@0:8@16`, confirmed in the test 14 dump,
+  UIKitCore). The first apply runs on the next main-queue turn, once the constraints are active.
+- The guide may be constrained as (A) a constant width with at most one centre-X, or (B) a left/leading
+  plus a right/trailing edge. Anything else logs the guide's constraints once and stays native.
+- Apple's cutout is computed from the guide's laid-out frame, minus the tweak's own offsets.
+- The edge reserve is removed. An edge moves only where the island reaches past Apple's cutout, to the
+  island plus Apple's margin (at least 4 pt), and stays on screen. Items that still do not fit sit under
+  the island.
+- **Diagnostics (once per process):**
+  - an `inert` line with the state value in apps;
+  - `no notch provider has set its cutout guide`, if the setter is never used (hypothesis: setup
+    stores the ivar directly);
+  - after the first applied span, the guide constraints and the status bar's view tree (classes, frames,
+    alpha). This shows whether Apple's regions follow the guide and what happens when they get narrow.
+- **Hypothesis:** the notch provider has no width-based item hiding (DynamicSplit's cutoff tables are its
+  own). If the trailing region is too narrow, the 0.2.8 dump decides between native options next.
 
 ## 9. Sources
 

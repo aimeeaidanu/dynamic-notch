@@ -1310,3 +1310,16 @@ apps already running before the respring keep their old status bar until relaunc
 
 **Rollback:** create the `.disabled` kill switch and respring (apps then stay native on relaunch), or
 reinstall the 0.2.6 baseline.
+
+### 11.27 Install and test 0.2.8 (owner, M2)
+
+0.2.8 fixes the status-bar dylib and the span publication (RESEARCH §8.29). The silhouette is
+unchanged. Install, **respring**, then quit and reopen the apps you test.
+
+1. Same checks as §11.26 (compact timer, music, both together, Home Screen, an app, Lock Screen).
+2. Privacy indicator: with the camera or microphone in use, the dot stays visible.
+3. Collect the log archive. Expect `statusbar: ready` in SpringBoard and in each app, one `statusbar: …
+   cutout … for island …` line per process, and a `statusbar: view …` dump after it. Any `statusbar:
+   inert …`, `no notch provider …` or `cutout guide …` line explains a failure.
+
+**Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.

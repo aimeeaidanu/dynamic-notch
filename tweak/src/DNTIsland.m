@@ -7,16 +7,18 @@ static NSHashTable<UIView *> *sContainers;  // weak: every container laid out si
 static uint64_t sPublished;
 static BOOL sActive;
 static int sLogs;
+static int sToken = NOTIFY_TOKEN_INVALID;
 enum { DNTIslandLogLimit = 24 };
 
+// notifyd keeps a name's state only while someone is registered for it (test 16: with the token
+// cancelled, apps read 0). So SpringBoard keeps its registration for the life of the process.
 static void DNTIslandPublish(uint64_t state) {
-    int token;
-    if (notify_register_check(DNTIslandNotifyName, &token) != NOTIFY_STATUS_OK) {
+    if (sToken == NOTIFY_TOKEN_INVALID && notify_register_check(DNTIslandNotifyName, &sToken) != NOTIFY_STATUS_OK) {
+        sToken = NOTIFY_TOKEN_INVALID;
         DNTLogError("island: notify registration failed; status bars stay native");
         return;
     }
-    uint32_t status = notify_set_state(token, state);
-    notify_cancel(token);
+    uint32_t status = notify_set_state(sToken, state);
     if (status != NOTIFY_STATUS_OK) {
         DNTLogError("island: notify state not set (%{public}u)", status);
         return;

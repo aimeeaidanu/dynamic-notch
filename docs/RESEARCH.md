@@ -2692,6 +2692,22 @@ implements the §8.20 proposal in that form.
 This confirms the §8.20 hypothesis: MediaRemoteUI was blocked at the same client gate as ClockAngel.
 0.1.6 is the known-good baseline (tag `m1b-0.1.6-baseline`, `.deb` SHA-256 `b17b8329…f6ed0`).
 
+### 8.22 M2 0.2.0: notch shape and layout diagnostics (implemented, untested)
+
+**Shape.** The island is drawn by `SBSystemApertureContainerView` (probe run 2): background views
+(clipping view, key lines, shadow, black fill, gain map) with a continuous corner radius on every corner,
+and the element's content under the `_contentView` ivar. 0.2.0 hooks the container's own
+`-layoutSubviews` (`v16@0:8`, IMP in SpringBoard). After the original runs, and only once the latch is
+yes, it sets `maskedCorners` on the container and the background layers with a radius (depth ≤ 4, never
+inside `_contentView`). While the island touches the top edge and spans the screen centre, only the
+bottom corners are rounded, so the top meets the screen edge like the notch. Otherwise, for example the
+detached minimal island in the ear, all four corners are rounded. Apple's radius, curve and animations
+are kept. The hook is cosmetic: on an encoding, ivar or image mismatch it logs once and installs nothing.
+
+**Diagnostics** (for priorities 2–4): once per SpringBoard launch, the values of the
+`SBUISystemApertureLayoutMetrics` getters (`metrics: …`), and the screen frame and radius of the first
+24 distinct island sizes (`shape: island …`).
+
 ## 9. Sources
 
 - Header and symbol sources:

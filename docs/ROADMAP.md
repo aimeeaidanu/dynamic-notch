@@ -148,6 +148,11 @@ layer, with no new capability hooks. Priorities:
 4. Compact and expanded positioning, spacing and animations.
 5. Auto Layout conflicts and the new SpringBoard error lines (§8.17), as they relate to 1–4.
 
+Progress:
+- [x] 0.2.0: notch shape (square top corners while flush, native bottom radius) and layout logging
+  (RESEARCH §8.22). Awaiting device test 9 (DEVICE_TESTING §11.19).
+- [ ] 2–4: tune from the test 9 metrics and screenshots.
+
 ## Out of scope
 
 - Other devices or firmware.

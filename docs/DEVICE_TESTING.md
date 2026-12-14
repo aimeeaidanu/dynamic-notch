@@ -1179,3 +1179,22 @@ switch if a client misbehaves. The log category changes from `clockangel` to `cl
 
 **Rollback:** create the `.disabled` kill switch, respring, and run `killall ClockAngel MediaRemoteUI`.
 Or reinstall the 0.1.4 baseline `.deb`.
+
+### 11.19 Install and test 0.2.0 (owner, M2)
+
+0.2.0 changes only the SpringBoard dylib: notch-shaped island corners plus layout logging (RESEARCH
+§8.22). The client dylib is unchanged.
+
+1. Check the `.deb` SHA-256 against the PR, install it, and **respring**. ClockAngel and MediaRemoteUI
+   need no restart.
+2. Expected in Console (category `tweak`): `shape: notch corners installed`, then after the first island
+   appears, `metrics: …` lines and `shape: island {{x, y}, {w, h}} corner radius r` lines.
+3. Look at the island: top flush with the screen edge with square top corners, rounded bottom corners.
+   The detached minimal island (music + timer) should still be a full circle or pill.
+4. Screenshots, each with the island visible: idle Home Screen, compact music, compact timer, music and
+   timer together, expanded timer (touch and hold), expanded music, and an app with its status bar.
+5. Export the `metrics:` and `shape:` lines (category `tweak`) to `diagnostics/`. These drive the
+   status-bar, expanded-timer and spacing fixes.
+
+**Rollback:** reinstall the 0.1.6 baseline (`diagnostics/release/baseline-0.1.6/`), or create the
+`.disabled` kill switch and respring.

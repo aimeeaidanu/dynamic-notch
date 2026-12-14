@@ -3276,7 +3276,8 @@ leaves the island stuck.
   (`UIStatusBarWindow`, `SBCoverSheetWindow`, the reuse pool) have **no item views at all**
   (`UIStatusBarWindow:; bar alpha 1.00, on screen`), and others hold only part of the set (time only;
   time and Focus; a 1.4× battery and an image). Item views were never faded or shifted away by us; we only
-  set transform and alpha and cannot remove views. So Apple empties the status bars. Hypothesis: on an
+  set transform and alpha and cannot remove views. So Apple empties the status bars (**wrong: test 26
+  showed our shift triggers Apple's overflow removal, §8.39**). Hypothesis: on an
   island phone SpringBoard limits each status bar to some *parts* (`enabledPartIdentifiers` /
   `disabledPartIdentifiers`, avoidance frame) around the island, a layout meant for
   `_UIStatusBarVisualProvider_DynamicSplit`; the notch's `Split` provider shows nothing, or keeps it, when
@@ -3284,6 +3285,23 @@ leaves the island stuck.
   any nested item views. It also adds an A/B switch: with
   `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.nostatusbar` present, nothing is
   placed (report only), to confirm the emptying happens without our placement.
+
+### 8.39 Test 26 (0.3.3): the status-bar cause, and 0.3.4
+
+Owner: with placement on, items disappear; with the `nostatusbar` file (placement off), they stay. So
+§8.38's "Apple empties the bars on its own" was wrong: Apple removes them **because of our shift**.
+
+- The state lines show the same `_UIStatusBar` going from placed items to an empty foreground within
+  4 ms of a placement (12:20:23.531 → 23.535). Parts are not the cause: every bar had all parts enabled
+  (only `dateAndTime`/`lock` disabled, as stock), and the avoidance frame just follows the island.
+- `_UIStatusBarRegion` has `disableItemFrameBasedOverflow` and `overflowedDisplayItem`; `_UIStatusBar`
+  has `_rearrangeOverflowedItems`. A region drops a display item whose view frame leaves the region, and
+  a view's frame includes its transform. The time starts at its region's leading edge (x ≈ 26) and the
+  battery ends near the trailing edge, so shifting them outward overflows them, and the iterative
+  overflow then removes the rest. Placement off never moves a frame, so nothing overflows.
+- **0.3.4:** while a bar has items shifted, its regions get `disableItemFrameBasedOverflow = YES` (UIKit's
+  own switch; set before the shift is applied). Apple's value is restored once nothing is shifted
+  (idle). Placement, fades and animations are unchanged.
 
 ## 9. Sources
 

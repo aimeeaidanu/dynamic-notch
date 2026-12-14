@@ -33,6 +33,49 @@ enum { DNTMaxItems = 16, DNTLogLimit = 300 };  // 0.3.1: 40 ran out within minut
 - (CGRect)avoidanceFrame;
 @end
 
+// 0.3.4 (RESEARCH.md §8.39): a region drops an item whose frame leaves the region ("item frame based
+// overflow"), and a view's frame includes our translation. The time sits at its region's leading edge, so
+// shifting it left made UIKit remove it, and the overflow then cascaded (test 26: empty status bars with
+// placement on, none with it off). While we shift items, the bar's regions use UIKit's own switch to turn
+// that check off; Apple's value is restored once nothing is shifted.
+@protocol DNTStatusBarRegions
+- (NSDictionary *)regions;
+@end
+@protocol DNTRegionOverflow
+- (BOOL)disableItemFrameBasedOverflow;
+- (void)setDisableItemFrameBasedOverflow:(BOOL)value;
+@end
+static NSMapTable<id, NSNumber *> *sRegionOverflow;  // weak region → Apple's value while we hold it off
+static BOOL sOverflowLogged;
+
+static void DNTHoldOverflow(UIView *foreground, BOOL hold) {
+    UIView *bar = foreground.superview;
+    while (bar && ![bar respondsToSelector:@selector(regions)]) bar = bar.superview;
+    id regions = bar ? [(id<DNTStatusBarRegions>)bar regions] : nil;
+    if (![regions isKindOfClass:[NSDictionary class]]) return;
+    int held = 0;
+    for (id region in [regions allValues]) {
+        if (![region respondsToSelector:@selector(disableItemFrameBasedOverflow)] ||
+            ![region respondsToSelector:@selector(setDisableItemFrameBasedOverflow:)]) {
+            continue;
+        }
+        id<DNTRegionOverflow> r = region;
+        NSNumber *apple = [sRegionOverflow objectForKey:region];
+        if (hold && !apple) {
+            [sRegionOverflow setObject:@(r.disableItemFrameBasedOverflow) forKey:region];
+            r.disableItemFrameBasedOverflow = YES;
+            held++;
+        } else if (!hold && apple) {
+            r.disableItemFrameBasedOverflow = apple.boolValue;
+            [sRegionOverflow removeObjectForKey:region];
+        }
+    }
+    if (held && !sOverflowLogged) {
+        sOverflowLogged = YES;
+        DNTLog("statusbar: item-frame overflow off in %{public}d regions while items are shifted", held);
+    }
+}
+
 // 0.3.3 A/B switch (RESEARCH.md §8.38): with this file present, nothing is placed; the hooks still
 // report each status bar's state, so the owner can tell Apple's behavior from ours.
 static const char kDNTPlacementOffPath[] = "/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.nostatusbar";
@@ -272,7 +315,10 @@ static void DNTApply(id provider, BOOL animated) {
         [transforms addObject:[NSValue valueWithCGAffineTransform:transform]];
         [alphas addObject:@(alpha)];
     }
+    BOOL shifted = shift[0] != 0 || shift[1] != 0;
+    if (shifted) DNTHoldOverflow(foreground, YES);  // before any frame leaves its region
     if (!changed.count) {
+        if (!shifted) DNTHoldOverflow(foreground, NO);
         DNTReport(provider, foreground, "unchanged");
         return;
     }
@@ -306,7 +352,8 @@ static void DNTApply(id provider, BOOL animated) {
                screen ? "in" : "off screen,", object_getClassName(foreground.window),
                fadedNames.length ? "; faded:" : "", fadedNames.UTF8String);
     }
-    if (shift[0] != 0 || shift[1] != 0) DNTDumpOnce(foreground);
+    if (!shifted) DNTHoldOverflow(foreground, NO);  // every frame is Apple's again
+    if (shifted) DNTDumpOnce(foreground);
     DNTReport(provider, foreground, "placed");
 }
 
@@ -388,6 +435,7 @@ void DNTInstallStatusBarHook(void) {
     sOurT = [NSMapTable weakToStrongObjectsMapTable];
     sAppleA = [NSMapTable weakToStrongObjectsMapTable];
     sReported = [NSMapTable weakToStrongObjectsMapTable];
+    sRegionOverflow = [NSMapTable weakToStrongObjectsMapTable];
     struct {
         Method method;
         IMP replacement;

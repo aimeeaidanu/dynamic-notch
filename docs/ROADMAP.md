@@ -206,7 +206,9 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
   (wrong path) and status-bar items disappearing (RESEARCH §8.37).
 - [x] 0.3.2: BluetoothUIService path fixed (AirPods pass); status-bar state diagnostics. Test 25: Apple
   empties the status bars (RESEARCH §8.38).
-- [ ] 0.3.3: status-bar part diagnostics and a placement-off A/B switch. Test 26 pending.
+- [x] 0.3.3: status-bar part diagnostics and a placement-off A/B switch. Test 26: placement off keeps
+  the items; our shift triggers UIKit's item-frame overflow (RESEARCH §8.39).
+- [ ] 0.3.4: overflow check off while items are shifted. Test 27 pending.
 - [ ] Calls and Emergency SOS verified usable before their path is opened.
 
 ## Out of scope

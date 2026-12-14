@@ -1471,3 +1471,16 @@ Two runs, same steps. Note the time when items disappear.
 
 **Rollback:** reinstall 0.3.2 or 0.2.13, or create the `.disabled` kill switch and respring.
 
+Result (2026-12-14): see RESEARCH §8.39.
+
+### 12.5 Install and test 0.3.4 (owner, M3 test 27)
+
+Make sure the `nostatusbar` file is deleted. Install, respring, then:
+
+1. Start a timer and interact with the island (tap, long-press, swipe) as in test 26: items should stay.
+2. Lock and unlock; open and close an app; Control Center; the switcher.
+3. Quick regression: music, silent switch, charging, Face ID padlock.
+4. Collect the log archive (expect one `item-frame overflow off` line).
+
+**Rollback:** reinstall 0.3.3 or 0.2.13, or create the `.disabled` kill switch and respring.
+

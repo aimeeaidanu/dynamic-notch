@@ -100,7 +100,7 @@ The probe can stay in the repo as a development-only diagnostic.
 - [ ] Timer Live Activity shows in compact, minimal and expanded states. *(Compact and expanded:
       passed in test 6, §8.17. Minimal, Lock Screen and cancel: still open.)* Expansion and collapse use the native
       animation and haptics.
-- [ ] Now Playing, an incoming or ongoing call, and Emergency SOS are fully usable. Now Playing is not shown with a third-party music app on 0.1.4 or 0.1.5. The investigation is in RESEARCH §8.19 and the evidence run in DEVICE_TESTING §11.16.
+- [ ] Now Playing, an incoming or ongoing call, and Emergency SOS are fully usable. Now Playing is not shown with a third-party music app on 0.1.4 or 0.1.5. Test 7 (RESEARCH §8.20) shows Now Playing is a Live Activity rendered by MediaRemoteUI, blocked like the timer was; the 0.1.6 activity-host proposal awaits approval.
 - [ ] Face ID unlock works and the lock glyph animates correctly, with no duplicate glyph.
 - [ ] Privacy indicators (camera and mic dots, recording indicator) stay visible and correct,
       including while the island is expanded. **Blocking**: by the plan's geometry an expanded island

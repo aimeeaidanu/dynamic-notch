@@ -2515,7 +2515,7 @@ that app.
   - Voice Memos, Maps turn-by-turn, AirDrop and Hotspot (host unknown).
 - PassKit exports its own `PKSystemApertureIsAvailable`, a separate gate that has not been examined.
 
-**5. Proposal for 0.1.6: none yet.** The evidence does not identify the process or the call. Under the
+**5. Proposal for 0.1.6: none yet** (superseded by §8.20: test 7 found case (a)). The evidence does not identify the process or the call. Under the
 rules ("Do not assume another process needs injection"), no hook is proposed until §11.16 shows one of
 the following cases, which runs on the installed 0.1.5 with no new build:
 
@@ -2525,6 +2525,140 @@ the following cases, which runs on the installed 0.1.5 with no new build:
 | **(b)** No other process takes part, and the SpringBoard trace shows a new caller at playback | An in-SpringBoard allowlist candidate. It needs its own disassembly evidence before promotion (§8.8) |
 | **(c)** Music works and the third-party app does not | App-specific; no tweak change |
 | **(d)** Registration happens but nothing shows | A presentation or geometry problem. M2 scope |
+
+### 8.20 Test 7 (0.1.5): Now Playing is a Live Activity hosted by MediaRemoteUI
+
+**Archive.** `diagnostics/test7/test7.logarchive` (gitignored; it contains personal data such as track
+titles and nearby device names). It covers 20:25–20:55 and has an `Info.plist`. Two SpringBoard
+launches are in it:
+- **session 1**, before the respring: the third-party app at 20:26, a Focus change at 20:27;
+- **session 2**, after the respring at 20:51:19:
+  - Music at 20:52:33;
+  - the third-party music app at 20:52:54, then a lock at 20:52:56;
+  - the charger plugged in at 20:53:03, while locked;
+  - the timer at 20:53:30;
+  - Do Not Disturb at 20:53:43.
+
+**Health.**
+- No crash and no guard trip. The only process exits are the music apps being closed.
+- ClockAngel confirmed at 20:25:40.
+- Session 2 used 28 of the 32 trace entries and never logged `entries used`.
+- No Auto Layout conflict in MediaRemoteUI.
+- The owner did not test the camera and microphone indicators; stage 3 is still open. The status bar
+  passed.
+
+**Confirmed (decoded log text).**
+
+1. **Now Playing is an ActivityKit activity whose renderer is `osservice<com.apple.MediaRemoteUI>`.**
+   This holds for both apps: three activities, all with IDs ending in `.546`. For each one, in this
+   order:
+   - SpringBoard logs `Activity started`, then `started, creating system aperture element`.
+   - FrontBoard registers `com.apple.ActivityUIServices:activity:<id>` (the Lock Screen list item) and
+     `com.apple.ActivityUIServices.SystemAperture:activity:<id>` in MediaRemoteUI.
+   - MediaRemoteUI logs `Configuring scene for identifier: <id>, context: MRUIContextNowPlaying` twice,
+     once for each scene.
+   - MediaRemoteUI's key window moves to the `…SystemAperture:activity…` scene, so the client connected
+     the island scene.
+2. **The element never registers.** There is no `Asked to register element` for any `.546` activity,
+   and no `System aperture element is created and activate successfully`. The activity ends on pause:
+   SpringBoard logs `ended`, then `Invalidating system aperture element`.
+   - In the same session the timer registers in 41 ms (20:53:30.589 → .630, `clientIdentifier:
+     com.apple.ClockAngel`).
+   - This is exactly the timer's unhooked state in retest 3 (§8.13).
+3. **SpringBoard's side passes.** With no new caller of its own, the Music activity was the first in
+   session 2 to reach `25b980` and `697c9c`, and both got island (YES) (20:52:33.78). Playback logged
+   no other new SpringBoard, CoverSheet or MediaControls caller.
+   - So case (b) of §8.19 is ruled out.
+   - Case (c) is ruled out too: Music and the third-party app behave the same.
+   - This is **case (a)**.
+4. **Lock Screen list item.** The list-item scenes reached `presentationMode: live` and foreground
+   content state 2 (Music 20:52:39; the third-party app 20:52:55.9, at the lock), followed by
+   `Snapshot success`.
+   - SpringBoard's own MediaControls data source logged no new metadata during playback.
+   - The owner reported the Lock Screen and Control Center player as failing. The logs show the
+     Lock Screen scene live, so this is **unresolved**: either the report refers to the island on those
+     screens, or the platter rendered and was not seen. It needs one owner clarification, with a
+     screenshot, before it counts as a regression.
+
+**The other items.**
+
+| Item | Evidence | Reading |
+| --- | --- | --- |
+| Timer compact and expanded | registered, `compact` then `custom` | pass; no regression |
+| Timer with music | Now Playing never registers (item 2) | follows from the Now Playing cause; minimal view still untested |
+| Do Not Disturb | FocusUI's banner manager only **revoked** presentables (20:27:13, 20:27:15, 20:53:43); it never posted one, so no element was requested. In test 6 the same manager posted one at respring, which SpringBoard intercepted and registered (`SBNoticePresentableElement`) | inconclusive. Hypothesis: a change made in Control Center posts no notice. The path itself works (test 6) |
+| Charging | plugged in while locked; CoverSheet logs `Presenting charging UI` (Lift Wake) | inconclusive; retest unlocked |
+| Face ID | `SBUIProudLockIconViewState` transitions in SpringBoard: the stock notch lock glyph | **expected by design.** The Face ID UI sites SBUI `1f0dc` and `63010` are deliberately excluded (§7.7, rule 4). An island lock animation is an M2 decision, not an M1b defect |
+
+**Shared cause (item 1 with §8.13 and §8.17).** The timer and Now Playing fail in the same place:
+a Live Activity renderer outside SpringBoard connects the island scene but never publishes the
+element.
+- In ClockAngel, the call that decides this was observed directly: `SBUIIsSystemApertureEnabled`,
+  original NO, at SBUI `6386c`, inside the ActivityUIServices scene path. Answering YES made the
+  timer register within 8 ms.
+- MediaRemoteUI uses the same ActivityUIServices `ActivityScene` and the same shared-cache SBUI. The
+  out-of-SpringBoard branch of that function returns the cached `SBSIsSystemApertureAvailable()`,
+  NO on subtype 2532, in every process.
+- **Inference (strong, not yet observed in MediaRemoteUI):** MediaRemoteUI stops at the same gate.
+- It is one mechanism, a per-process capability answer in Live Activity renderers, not a
+  per-feature check. Any other renderer would hit it too, for example the third-party Live Activity
+  hosts, which are still unidentified.
+
+**What a common fix cannot be:**
+- The answer is cached per process from MobileGestalt, so SpringBoard cannot change it for other
+  processes.
+- A global MobileGestalt answer is forbidden (rule 3).
+- Injecting into every UIKit process is out of scope.
+- SpringBoard cannot register an element on the client's behalf, because the content comes from the
+  client.
+
+So the mechanism-level fix is the existing ClockAngel component, applied to an explicit allowlist of
+confirmed Live Activity renderers.
+
+#### Proposal for 0.1.6 (for approval; not implemented)
+
+**One activity-host component instead of per-feature hooks.**
+
+| Area | Proposal |
+| --- | --- |
+| **Scope** | The existing `zDynamicNotch-ClockAngel.dylib` becomes the activity-host dylib. Its filter lists exactly `com.apple.ClockAngel` and `com.apple.MediaRemoteUI` |
+| **Allowlist** | In code, the bundle allowlist and the executable path must match together |
+| **SpringBoard** | Dylib, sites, latch and geometry unchanged |
+| **Hook** | Unchanged: `SBUIIsSystemApertureEnabled` answers `original \|\| SBSEnableJindo()` |
+| **Guards** | Same 16-word fingerprint, same arm file and kill switch. Each process gets its own two-tier guard files, for example `mediaremoteui.launches` and `.rate` (§8.18), so one host's trip never disables the other |
+| **Logging** | Each distinct caller is logged once, so the first run shows MediaRemoteUI's gate callers |
+
+**Reach.** MediaRemoteUI also hosts the Lock Screen Now Playing platter and the AirPlay picker. It
+probably also hosts screen mirroring: `MRUActivityMirroringViewController` is in the same framework.
+- YES is what all of these see on an island phone.
+- Risks:
+  - the Lock Screen platter may change to its island-phone variant;
+  - MediaRemoteUI may have other `SBUIIsSystemApertureEnabled` callers, which the caller log will
+    list.
+- MediaRemoteUI does not touch Face ID, the privacy indicators or emergency calls. A fault there stays
+  inside an `osservice` that is relaunched on demand.
+
+**Success:**
+- `Asked to register element … clientIdentifier: com.apple.MediaRemoteUI` within about 50 ms of
+  `Activity started`;
+- compact and expanded Now Playing in the island;
+- the Lock Screen player unchanged;
+- the timer unchanged.
+
+**Failure:** no registration.
+- If the caller log shows MediaRemoteUI never asked, the inference in this section is refuted, and the
+  component change is reverted.
+- If it asked and got YES, but still nothing registers, a second check exists; it gets its own
+  evidence and proposal.
+
+**Not included:**
+- third-party Live Activity hosts, until one is observed: a later run starts one and reads its
+  `Registered new scene … osservice<…>` line;
+- Face ID, Focus and charging changes;
+- any MobileGestalt change.
+
+**Review:** one independent reviewer, since this is a new process for an existing hook. Install,
+respring and the device test need the owner's approval.
 
 ## 9. Sources
 

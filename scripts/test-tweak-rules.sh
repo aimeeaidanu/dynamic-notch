@@ -519,8 +519,8 @@ static int near(double a, double b) { return fabs(a - b) < 0.001; }
 static void test_island(void) {
     // Test 18 frames: time 47.5–84.5 (centre 66); cellular 285.33–304.67, network type 312–329,
     // battery 336.33–363.67. Screen 390 pt.
-    DNTIslandSpan idle = { 343 / 3.0, 827 / 3.0, 33.667 }, bounce = { 111.67, 278.33, 34.33 };
-    DNTIslandSpan music = { 75, 312, 33.667 }, timer = { 66, 340, 33.667 };
+    DNTIslandSpan idle = { 343 / 3.0, 827 / 3.0, 101 / 3.0 }, bounce = { 111.67, 278.33, 34.33 };
+    DNTIslandSpan music = { 75, 312, 101 / 3.0 }, timer = { 66, 340, 101 / 3.0 };
     DNTItem time[1] = { { 47.5, 84.5, 0, 0 } };
     DNTItem right[3] = { { 856 / 3.0, 914 / 3.0, 1, 0 }, { 312, 329, 1, 0 }, { 1009 / 3.0, 1091 / 3.0, 0, 0 } };
     CHECK(DNTPlaceItems(-1, time, 1, 390, NULL) == 0 && DNTPlaceItems(1, right, 3, 390, NULL) == 0 &&
@@ -559,6 +559,15 @@ static void test_island(void) {
     DNTIslandSpan odd = { 100, 300.1, 30 };
     dx = DNTPlaceItems(1, pixel, 1, 390, &odd);
     CHECK(near(dx * 3, round(dx * 3)) && 300 + dx >= 306.1, "moves are whole pixels, rounded away");
+    double nl = 343 / 3.0, nr = 827 / 3.0, nh = 101 / 3.0;
+    DNTIslandSpan pop = { 98.33, 292, 37.33 }, pop2 = { 95, 295, 37.67 }, long_ = { 83, 317.33, nh };
+    CHECK(DNTClassifySpan(NULL, nl, nr, nh) == DNTIslandNone, "no span: none");
+    CHECK(DNTClassifySpan(&idle, nl, nr, nh) == DNTIslandIdle && DNTClassifySpan(&bounce, nl, nr, nh) == DNTIslandIdle,
+          "notch-sized island and its bounce: idle");
+    CHECK(DNTClassifySpan(&pop, nl, nr, nh) == DNTIslandTransient && DNTClassifySpan(&pop2, nl, nr, nh) == DNTIslandTransient,
+          "idle tap pop: transient");
+    CHECK(DNTClassifySpan(&music, nl, nr, nh) == DNTIslandActive && DNTClassifySpan(&timer, nl, nr, nh) == DNTIslandActive &&
+          DNTClassifySpan(&long_, nl, nr, nh) == DNTIslandActive, "compact activities: active");
 }
 
 int main(void) {

@@ -1,5 +1,5 @@
 // DNTIslandRules.h: the compact island's span and where the status bar's items go around it
-// (0.2.10, RESEARCH.md §8.31). Pure C, no I/O: scripts/test-tweak-rules.sh checks it on the Mac.
+// (0.2.11, RESEARCH.md §8.31–§8.32). Pure C, no I/O: scripts/test-tweak-rules.sh checks it on the Mac.
 #pragma once
 
 #include <math.h>
@@ -22,6 +22,30 @@ static const double DNTScreenInset = 12.0;
 typedef struct {
     double minX, maxX, maxY;  // screen points
 } DNTIslandSpan;
+
+// What an island layout means for the status bar (0.2.11, test 19). Compact and minimal activities are
+// exactly the notch's height (0.2.6 geometry). The idle island's tap pop (98.33–292, bottom 37.33) and
+// the bounce after a collapse (111.67–278.33, bottom 34.33) are brief cosmetic animations.
+typedef enum {
+    DNTIslandNone,       // no island in the status bar's row (expanded, hidden): items native
+    DNTIslandIdle,       // the notch-sized island, or a bounce within it: items native
+    DNTIslandActive,     // a compact or minimal activity: items make room
+    DNTIslandTransient,  // a pop or other cosmetic animation: the status bar keeps its last state
+} DNTIslandState;
+
+static const double DNTIdleSlack = 3.0;     // a bounce reaches 2.67 pt past the notch
+static const double DNTHeightSlack = 0.5;   // compact height tolerance
+
+static inline DNTIslandState DNTClassifySpan(const DNTIslandSpan *span, double notchLeft, double notchRight,
+                                             double notchHeight) {
+    if (!span) return DNTIslandNone;
+    if (span->minX >= notchLeft - DNTIdleSlack && span->maxX <= notchRight + DNTIdleSlack &&
+        span->maxY <= notchHeight + DNTIdleSlack) {
+        return DNTIslandIdle;
+    }
+    if (fabs(span->maxY - notchHeight) < DNTHeightSlack) return DNTIslandActive;
+    return DNTIslandTransient;
+}
 
 typedef struct {
     double minX, maxX;  // Apple's frame (without our translation), screen points

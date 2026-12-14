@@ -1353,3 +1353,19 @@ unchanged. Install, **respring**, then quit and reopen the apps you test.
 
 **Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
 
+### 11.30 Install and test 0.2.11 (owner, M2)
+
+0.2.11 composes the item shifts with Apple's own item updates and ignores cosmetic island animations
+(RESEARCH §8.32). The silhouette is unchanged. Install, **respring**.
+
+1. Start, cancel and restart timers and music several times; expand and collapse; switch apps. The
+   time and icons move aside every time and return to stock when the island is idle.
+2. Tap the idle notch repeatedly: the status bar does not move.
+3. With an activity showing, turn Focus or Wi-Fi on or off: the new icon appears in place.
+4. Privacy indicator (camera or microphone in use): the dot stays visible.
+5. Collect the log archive. Expect `statusbar: display item hooks installed`, `island: … activity` /
+   `idle` / `transient` lines, and `statusbar: left … right …` lines.
+
+**Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
+
+

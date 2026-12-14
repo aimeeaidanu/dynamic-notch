@@ -173,8 +173,11 @@ Progress:
   17: no change; apps never build a notch status bar, and the time region is not tied to the cutout.
 - [x] 0.2.9: SpringBoard moves the status bar's own regions around the island (app dylib removed,
   RESEARCH §8.30). Device test 18: first visible move, but the wrong guides; the time left the screen.
-- [ ] 0.2.10: SpringBoard moves the item views by their measured frames, clamped on screen, fading icons
-  that do not fit, in step with the island's animation (RESEARCH §8.31). Device test 19 pending.
+- [x] 0.2.10: SpringBoard moves the item views by their measured frames, clamped on screen, fading icons
+  that do not fit, in step with the island's animation (RESEARCH §8.31). Device test 19: works after
+  a respring, then Apple's item updates erase it; the idle pop moves the time.
+- [ ] 0.2.11: shifts composed with Apple's display-item transform and alpha, re-placed on region updates,
+  cosmetic island animations ignored (RESEARCH §8.32). Device test 20 pending.
 - [ ] Spacing and positioning polish.
 
 ## Out of scope

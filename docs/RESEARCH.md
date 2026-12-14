@@ -3081,6 +3081,38 @@ icons did not move.
 - **Diagnostics:** one line per changed placement (shifts, counts, fades, timing source; 24 max) and a
   view dump after the first move.
 
+### 8.32 Device test 19 (0.2.10) and 0.2.11: composing with Apple's item updates
+
+**Test 19 (0.2.10):** placement worked after a respring, then the time stopped moving, and the idle
+island's tap pop moved it.
+- `statusbar: an item has Apple's own transform` appeared at the first collapse; from then on the time
+  was skipped (`left +0.00 (0 items)`). Apple's `_UIStatusBarDisplayItem` sets its view's `transform`
+  and `alpha` from its own state (`-_updateComputedTransform`, `-_updateComputedAlpha`; iOS 16 runtime
+  headers). That erased the translation, and the cached record no longer matched, so the time looked
+  like Apple's.
+- The tap pop is reported as spans 98.33–292 / 95–295 with bottom 37.33–37.67, and the collapse bounce
+  as 111.67–278.33 with bottom 34.33. Every compact activity is exactly the notch height (bottom
+  33.67).
+- Placement never found the island's animation (`by an own 0.35 s spring` throughout).
+
+**0.2.11 (SpringBoard only):**
+- **Island state** (`DNTClassifySpan`, host-tested): no island; idle (within 3 pt of the notch, which
+  includes the bounce); activity (notch height ± 0.5 pt); transient (anything else, such as the pop).
+  A transient layout leaves the status bar as it was.
+- **Composition:** a region carries a shift, a display item a fade flag (weak map tables). Hooks on
+  `_UIStatusBarDisplayItem`'s own `_updateComputedTransform` and `_updateComputedAlpha` add them
+  after Apple computes its value. Apple's value is recomputed each time, so offsets cannot
+  accumulate, and a zero shift leaves Apple's value untouched. If Apple did not write (the view still
+  holds our last value), Apple's last value is the base.
+- **Lifecycle:** placement runs when the island state changes and after Split's own
+  `statusBarRegionsUpdated` (coalesced to the next main-queue turn), so new or re-laid-out items are
+  placed without an island resize. A new item joins its region's shift as soon as Apple computes its
+  transform.
+- Items are measured on screen minus the shift applied. Each side's shift is applied to every region
+  whose main-row items are on that side. The timing search now also covers the container's subviews.
+- All hooked and called methods are checked (own or inherited, encoding, UIKitCore); on any mismatch
+  it logs the method and encoding and stays native.
+
 ## 9. Sources
 
 - Header and symbol sources:

@@ -183,13 +183,15 @@ Progress:
   updates, cosmetic animations ignored (RESEARCH §8.33). Device test 21: pass (music, short and long
   timers; time and battery fully visible); status-bar baseline (tag `m2-0.2.12-statusbar-baseline`).
   Status-bar architecture frozen.
-- [ ] 0.2.13: the Focus icon beside the time may fade when a long timer leaves no room (RESEARCH
-  §8.34). Device test 22 pending.
+- [x] 0.2.13: the Focus icon beside the time may fade when a long timer leaves no room (RESEARCH
+  §8.34). Device test 22: pass.
 
-**M2 close-out (after device test 22 passes):** merge PR #4; baselines `m2-0.2.6-visual-baseline`
-(silhouette) and `m2-0.2.12-statusbar-baseline` (status bar). Then the next milestone: more native
-Dynamic Island features (activities beyond Clock and Now Playing; calls, SOS and Face ID checks from
-the M1b list).
+## M2 close-out (done, 2026-12-14)
+
+- Device test 22 passed on 0.2.13: Focus fix, status-bar positioning and existing island features.
+- Baselines: `m2-0.2.6-visual-baseline` (silhouette), `m2-0.2.12-statusbar-baseline` (status bar),
+  `m2-0.2.13-baseline` (release; package in `diagnostics/release/baseline-0.2.13/`).
+- PR #4 merged. Next: M3, more native Dynamic Island features (separate PR).
 
 ## Out of scope
 

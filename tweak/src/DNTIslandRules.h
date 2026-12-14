@@ -1,5 +1,5 @@
-// DNTIslandRules.h: the compact island's span and where the status bar's regions go around it
-// (0.2.9, RESEARCH.md §8.30). Pure C, no I/O: scripts/test-tweak-rules.sh checks it on the Mac.
+// DNTIslandRules.h: the compact island's span and where the status bar's items go around it
+// (0.2.10, RESEARCH.md §8.31). Pure C, no I/O: scripts/test-tweak-rules.sh checks it on the Mac.
 #pragma once
 
 #include <math.h>
@@ -8,34 +8,76 @@
 // are left out of the span, like an island below it.
 static const double DNTIslandBand = 47.0;
 
-// Minimum gap between the island and a region, when Apple's own gap beside the notch is smaller.
-static const double DNTIslandGap = 4.0;
+// Gap between the island and the nearest item (Apple keeps 6.667 pt between the cutout and the right
+// region).
+static const double DNTItemGap = 6.0;
+
+// An item that may fade does so when, after the move, it is under the island or closer than this to it.
+static const double DNTItemFadeGap = 3.0;
+
+// Items stay this far inside the screen's side edges. The iPhone 14 display corner (radius 47.33 pt)
+// leaves the top of an item at y 18 about 10.4 pt from the edge.
+static const double DNTScreenInset = 12.0;
 
 typedef struct {
     double minX, maxX, maxY;  // screen points
 } DNTIslandSpan;
 
-// The inner edge of a status-bar region beside the notch (side −1: the left region, whose inner edge is
-// its right edge; +1: the right region). native: Apple's inner edge; notchLeft/notchRight: the physical
-// notch; outer: the region's outer edge, which the inner edge never crosses. An edge moves only where the
-// island reaches past the notch, and then keeps Apple's gap to the notch (at least DNTIslandGap) from
-// the island instead. It never moves inward. No span: native.
-static inline double DNTRegionInnerEdge(int side, double native, double outer, double notchLeft, double notchRight,
-                                        const DNTIslandSpan *span) {
-    if (!span) return native;
-    double target = native;
+typedef struct {
+    double minX, maxX;  // Apple's frame (without our translation), screen points
+    int mayFade;        // in: a connectivity or Focus item, not the time, battery or privacy indicator
+    int faded;          // out
+} DNTItem;
+
+// Pixel rounding (3× screen).
+static inline double DNTPixelFloor(double v) { return floor(v * 3.0 + 1e-6) / 3.0; }
+static inline double DNTPixelCeil(double v) { return ceil(v * 3.0 - 1e-6) / 3.0; }
+
+// The smallest whole-pixel move (side −1: left, ≤ 0; +1: right, ≥ 0) that keeps DNTItemGap between the
+// items [minX, maxX] and the island, but never past DNTScreenInset and never toward the island.
+static inline double DNTGroupShift(int side, double minX, double maxX, double screenWidth,
+                                   const DNTIslandSpan *span) {
+    if (!span) return 0;
     if (side < 0) {
-        if (span->minX < notchLeft - 0.01) {
-            double gap = fmax(notchLeft - native, DNTIslandGap);
-            target = fmin(native, span->minX - gap);
-            target = fmax(target, outer);
-        }
-    } else {
-        if (span->maxX > notchRight + 0.01) {
-            double gap = fmax(native - notchRight, DNTIslandGap);
-            target = fmax(native, span->maxX + gap);
-            target = fmin(target, outer);
-        }
+        double want = span->minX - DNTItemGap - maxX;
+        if (want >= 0) return 0;
+        double limit = fmin(DNTScreenInset - minX, 0);
+        return fmin(fmax(DNTPixelFloor(want), DNTPixelCeil(limit)), 0);
     }
-    return target;
+    double want = span->maxX + DNTItemGap - minX;
+    if (want <= 0) return 0;
+    double limit = fmax(screenWidth - DNTScreenInset - maxX, 0);
+    return fmax(fmin(DNTPixelCeil(want), DNTPixelFloor(limit)), 0);
+}
+
+static inline int DNTItemCovered(const DNTItem *item, double dx, const DNTIslandSpan *span) {
+    return item->minX + dx < span->maxX + DNTItemFadeGap && item->maxX + dx > span->minX - DNTItemFadeGap;
+}
+
+// One side's items move together by the returned amount. Where the screen edge stops them short of the
+// island, the items that may fade and would still touch it fade, and the rest move only as far as they
+// themselves need. No span: no move, nothing faded.
+static inline double DNTPlaceItems(int side, DNTItem *items, int n, double screenWidth, const DNTIslandSpan *span) {
+    for (int i = 0; i < n; i++) items[i].faded = 0;
+    if (!span || n <= 0) return 0;
+    double dx = 0;
+    for (int round = 0; round <= n; round++) {
+        double lo = INFINITY, hi = -INFINITY;
+        for (int i = 0; i < n; i++) {
+            if (items[i].faded) continue;
+            lo = fmin(lo, items[i].minX);
+            hi = fmax(hi, items[i].maxX);
+        }
+        if (hi < lo) return 0;  // every item faded
+        dx = DNTGroupShift(side, lo, hi, screenWidth, span);
+        int more = 0;
+        for (int i = 0; i < n; i++) {
+            if (!items[i].faded && items[i].mayFade && DNTItemCovered(&items[i], dx, span)) {
+                items[i].faded = 1;
+                more = 1;
+            }
+        }
+        if (!more) break;
+    }
+    return dx;
 }

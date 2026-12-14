@@ -8,7 +8,7 @@
 # exactly the two approved dylibs, each with its exact process filter (RESEARCH.md §8.14, §8.20):
 #   zDynamicNotch.dylib            Bundles=[com.apple.springboard]; MSHookFunction (1 call site:
 #                                  SBFEffectiveArtworkSubtype) and MSHookMessageEx (4 call sites, 5 hooks;
-#                                  0.2.9: -[_UIStatusBarVisualProvider_Split setCutoutLayoutGuide:])
+#                                  0.2.9+: -[_UIStatusBarVisualProvider_Split setCutoutLayoutGuide:])
 #   zDynamicNotch-Client.dylib     Bundles=[com.apple.ClockAngel, com.apple.MediaRemoteUI]; MSHookFunction
 #                                  (1 call site: SBUIIsSystemApertureEnabled) and, since 0.2.3,
 #                                  MSHookMessageEx (1 call site: SBUISystemApertureButton, ClockAngel only)
@@ -140,7 +140,7 @@ legacy_arm=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
 
 # SpringBoard: MSHookFunction on S; MSHookMessageEx on pill init, the shared getter helper (called
 # twice), the island container's layoutSubviews (0.2.0, notch shape, RESEARCH.md §8.22) and the notch
-# status bar's cutout guide setter (0.2.9, regions beside the island, §8.30).
+# status bar's cutout guide setter (0.2.9+, items beside the island, §8.30–§8.31).
 check_dylib zDynamicNotch '"com.apple.springboard"' '_MSHookFunction\n_MSHookMessageEx\n' 1 4 \
     "SBFEffectiveArtworkSubtype SBSEnableJindo SBEnableJindo SBUIIsSystemApertureEnabled
      SBSystemApertureStatusBarPillElementProvider SBUISystemApertureLayoutMetrics sensorRegionSize

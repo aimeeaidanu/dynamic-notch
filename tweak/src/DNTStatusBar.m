@@ -6,14 +6,18 @@
 #import <objc/runtime.h>
 #import <substrate.h>
 
-// Test 17 (RESEARCH.md §8.30): the Split provider's cutout guide is 161.333 × 33.667, pinned to the
-// foreground view's top and trailing edge (+114.333). Two region guides share its bottom; the right one's
-// leading edge is pinned to the cutout's trailing edge (+6.667). The left (time) region is not tied to
-// the cutout horizontally, so widening the cutout cannot move it (0.2.8). Instead each region's own inner
-// edge constraint (or, failing that, its centre-X constraint) moves, and Apple's region layouts place
-// the items. Nothing is drawn, hidden or scaled.
+// Test 18 (RESEARCH.md §8.31): the status bar's item views (time, cellular, network type, battery, …)
+// are direct subviews of _UIStatusBarForegroundView, placed by Apple's region layouts. 0.2.9 moved
+// layout guides and caught the regions' inner content guides, which sent the time off screen. 0.2.10
+// leaves Apple's layout alone: it measures each item's own frame and translates the items (whole
+// pixels, no scaling) only as far as needed, within the screen. Where the screen edge stops them short,
+// connectivity and Focus items that would still touch the island fade; the time, the battery and the
+// privacy indicator never fade. The moves follow the island's own animation.
 
 static const char kDNTUIKitCorePath[] = "/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore";
+static NSString *const kDNTMoveKey = @"dnt.move", *const kDNTFadeKey = @"dnt.fade";
+static const NSTimeInterval kDNTOwnDuration = 0.35;  // only when the island change is not animated
+enum { DNTMaxItems = 16, DNTLogLimit = 24 };
 
 @protocol DNTSplitProvider
 - (id)cutoutLayoutGuide;
@@ -22,52 +26,18 @@ static const char kDNTUIKitCorePath[] = "/System/Library/PrivateFrameworks/UIKit
 typedef void (*DNTSetGuideIMP)(__unsafe_unretained id, SEL, __unsafe_unretained id);
 
 static DNTSetGuideIMP sOriginalSetGuide;
-static Class sDynamicSplit;                                    // has its own island avoidance
-static NSHashTable *sProviders;                                // weak
-static NSMapTable<NSLayoutConstraint *, NSNumber *> *sNative;  // weak constraint → Apple's constant
-static NSMapTable<UILayoutGuide *, NSValue *> *sNativeFrames;  // weak region → Apple's screen frame
+static Class sDynamicSplit;                           // has its own island avoidance
+static NSHashTable *sProviders;                       // weak
+static NSMapTable<UIView *, NSNumber *> *sMoved;      // weak item → our translation
+static NSMapTable<UIView *, NSNumber *> *sFaded;      // weak item → Apple's alpha before we faded it
 static DNTIslandSpan sSpan;
-static BOOL sHasSpan, sShapeLogged, sRegionsLogged, sDumped;
+static BOOL sHasSpan, sForeignLogged, sDumped;
+static int sLogs;
 
-#pragma mark - Diagnostics (once per SpringBoard launch)
-
-static const char *DNTAttributeName(NSLayoutAttribute attribute) {
-    switch (attribute) {
-        case NSLayoutAttributeLeft: return "left";
-        case NSLayoutAttributeRight: return "right";
-        case NSLayoutAttributeTop: return "top";
-        case NSLayoutAttributeBottom: return "bottom";
-        case NSLayoutAttributeLeading: return "leading";
-        case NSLayoutAttributeTrailing: return "trailing";
-        case NSLayoutAttributeWidth: return "width";
-        case NSLayoutAttributeHeight: return "height";
-        case NSLayoutAttributeCenterX: return "centerX";
-        case NSLayoutAttributeCenterY: return "centerY";
-        case NSLayoutAttributeNotAnAttribute: return "none";
-        default: return "other";
-    }
-}
-
-static const char *DNTItemName(id item, id self_) {
-    if (!item) return "-";
-    return item == self_ ? "self" : object_getClassName(item);
-}
-
-static void DNTLogConstraints(const char *title, NSArray<NSLayoutConstraint *> *constraints, id self_) {
-    DNTLog("statusbar: %{public}s (%{public}lu constraints)", title, (unsigned long)constraints.count);
-    int n = 0;
-    for (NSLayoutConstraint *c in constraints) {
-        if (++n > 14) break;
-        DNTLog("statusbar:   %{public}s.%{public}s %{public}d %{public}s.%{public}s × %{public}.3f + %{public}.3f "
-               "priority %{public}.0f%{public}s",
-               DNTItemName(c.firstItem, self_), DNTAttributeName(c.firstAttribute), (int)c.relation,
-               DNTItemName(c.secondItem, self_), DNTAttributeName(c.secondAttribute), c.multiplier, c.constant,
-               c.priority, c.active ? "" : " (inactive)");
-    }
-}
+#pragma mark - Diagnostics
 
 static void DNTDumpViews(UIView *view, UIScreen *screen, int depth, int *lines) {
-    if (*lines >= 60 || depth > 6) return;
+    if (*lines >= 40 || depth > 2) return;
     CGRect frame = [view convertRect:view.bounds toCoordinateSpace:screen.coordinateSpace];
     (*lines)++;
     DNTLog("statusbar: view %{public}d %{public}s x %{public}.1f–%{public}.1f y %{public}.1f–%{public}.1f "
@@ -77,182 +47,210 @@ static void DNTDumpViews(UIView *view, UIScreen *screen, int depth, int *lines) 
     for (UIView *sub in view.subviews) DNTDumpViews(sub, screen, depth + 1, lines);
 }
 
-// After the first moved regions have animated: the foreground's views, so the next round sees how
-// Apple's region layouts placed the items.
+// Once per launch, after the first move has settled: where the items ended up.
 static void DNTDumpOnce(UIView *foreground) {
     if (sDumped) return;
     sDumped = YES;
     __weak UIView *weak = foreground;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIView *view = weak;
         UIScreen *screen = view.window.screen;
         if (!view || !screen) return;
         int lines = 0;
-        DNTLog("statusbar: views after the first moved regions");
+        DNTLog("statusbar: views after the first move");
         DNTDumpViews(view, screen, 0, &lines);
     });
 }
 
-#pragma mark - Regions
+#pragma mark - Items
 
-static NSNumber *DNTNativeConstant(NSLayoutConstraint *c) {
-    NSNumber *value = [sNative objectForKey:c];
-    if (!value) {
-        value = @(c.constant);
-        [sNative setObject:value forKey:c];
-    }
-    return value;
+// Apple's frame of the item in screen points, without our translation (center and bounds ignore it).
+static CGRect DNTNativeFrame(UIView *view, UIScreen *screen) {
+    CGSize size = view.bounds.size;
+    CGRect frame = CGRectMake(view.center.x - size.width / 2, view.center.y - size.height / 2, size.width, size.height);
+    return [view.superview convertRect:frame toCoordinateSpace:screen.coordinateSpace];
 }
 
-// Active constraints that involve `item`, from `view` and up to three of its superviews (a constraint is
-// installed on the items' closest common ancestor).
-static NSArray<NSLayoutConstraint *> *DNTConstraintsOf(id item, UIView *view) {
-    NSMutableArray<NSLayoutConstraint *> *found = [NSMutableArray array];
-    for (int level = 0; view && level < 4; level++, view = view.superview) {
-        for (NSLayoutConstraint *c in view.constraints) {
-            if (c.active && (c.firstItem == item || c.secondItem == item)) [found addObject:c];
+// The view's transform is identity or our own translation. Anything else is Apple's: left alone.
+static BOOL DNTOwnsTransform(UIView *view) {
+    CGAffineTransform t = view.transform;
+    double ours = [sMoved objectForKey:view].doubleValue;
+    return t.a == 1 && t.b == 0 && t.c == 0 && t.d == 1 && t.ty == 0 && fabs(t.tx - ours) < 0.01;
+}
+
+static BOOL DNTMayFade(UIView *view, int side) {
+    if (side < 0) return NO;  // the time's side: move only
+    NSString *name = NSStringFromClass(view.class);
+    return [name rangeOfString:@"Battery"].location == NSNotFound &&
+           [name rangeOfString:@"Sensor"].location == NSNotFound &&  // privacy indicator
+           [name rangeOfString:@"Pill"].location == NSNotFound;
+}
+
+// The foreground's item views on one side of the screen, in the status bar's main row.
+static int DNTCollect(UIView *foreground, UIScreen *screen, int side, __unsafe_unretained UIView **views,
+                      DNTItem *items) {
+    CGFloat mid = CGRectGetMidX(screen.bounds);
+    int n = 0;
+    for (UIView *view in foreground.subviews) {
+        if (n >= DNTMaxItems) break;
+        NSString *name = NSStringFromClass(view.class);
+        if (view.hidden || ![name hasPrefix:@"_UI"] || [name rangeOfString:@"Container"].location != NSNotFound) {
+            continue;  // plain views and containers hold Apple's regions, not items
         }
-    }
-    return found;
-}
-
-static NSLayoutAttribute DNTOwnAttribute(NSLayoutConstraint *c, id item) {
-    return c.firstItem == item ? c.firstAttribute : c.secondAttribute;
-}
-
-// The region guides: layout guides whose bottom equals the cutout guide's bottom (test 17: two).
-static NSArray<UILayoutGuide *> *DNTRegions(UILayoutGuide *cutout, UIView *foreground) {
-    NSMutableArray<UILayoutGuide *> *regions = [NSMutableArray array];
-    for (NSLayoutConstraint *c in DNTConstraintsOf(cutout, foreground)) {
-        id other = c.firstItem == cutout ? c.secondItem : c.firstItem;
-        if (![other isKindOfClass:[UILayoutGuide class]] || other == cutout) continue;
-        if (c.firstAttribute != NSLayoutAttributeBottom || c.secondAttribute != NSLayoutAttributeBottom) continue;
-        if (![regions containsObject:other]) [regions addObject:other];
-    }
-    return regions;
-}
-
-// The constraint that moves the region's inner edge: one on that edge (right/trailing for the left
-// region, left/leading for the right one) against another horizontal edge, else its one centre-X.
-static NSLayoutConstraint *DNTInnerConstraint(UILayoutGuide *region, UIView *foreground, int side, BOOL *shifts) {
-    NSLayoutConstraint *edge = nil, *center = nil;
-    int edges = 0, centers = 0;
-    for (NSLayoutConstraint *c in DNTConstraintsOf(region, foreground)) {
-        if (c.multiplier != 1 || !c.firstItem || !c.secondItem) continue;
-        NSLayoutAttribute own = DNTOwnAttribute(c, region);
-        NSLayoutAttribute other = c.firstItem == region ? c.secondAttribute : c.firstAttribute;
-        BOOL horizontalOther = other == NSLayoutAttributeLeft || other == NSLayoutAttributeRight ||
-                               other == NSLayoutAttributeLeading || other == NSLayoutAttributeTrailing ||
-                               other == NSLayoutAttributeCenterX;
-        if (!horizontalOther) continue;
-        BOOL inner = side < 0 ? (own == NSLayoutAttributeRight || own == NSLayoutAttributeTrailing)
-                              : (own == NSLayoutAttributeLeft || own == NSLayoutAttributeLeading);
-        if (inner && c.relation == NSLayoutRelationEqual) {
-            edge = c;
-            edges++;
-        } else if (own == NSLayoutAttributeCenterX && c.relation == NSLayoutRelationEqual) {
-            center = c;
-            centers++;
+        BOOL ourFade = [sFaded objectForKey:view] != nil;
+        if (ourFade && view.alpha >= 0.01) {
+            [sFaded removeObjectForKey:view];  // Apple set its alpha since: Apple's value stands
+            ourFade = NO;
         }
+        if (view.alpha < 0.01 && !ourFade) continue;
+        CGRect frame = DNTNativeFrame(view, screen);
+        if (CGRectGetWidth(frame) <= 0 || CGRectGetWidth(frame) > mid || CGRectGetMidY(frame) > DNTNotchHeight ||
+            (CGRectGetMidX(frame) < mid ? -1 : 1) != side) {
+            continue;  // a container, the expanded rows, or the other side
+        }
+        if (!DNTOwnsTransform(view)) {
+            if (!sForeignLogged) {
+                sForeignLogged = YES;
+                DNTLog("statusbar: an item has Apple's own transform; it stays where Apple put it");
+            }
+            continue;
+        }
+        views[n] = view;
+        items[n] = (DNTItem){ CGRectGetMinX(frame), CGRectGetMaxX(frame), DNTMayFade(view, side), 0 };
+        n++;
     }
-    if (edges == 1) {
-        *shifts = NO;
-        return edge;
-    }
-    if (edges == 0 && centers == 1) {
-        *shifts = YES;
-        return center;
-    }
-    return nil;
+    return n;
 }
 
-// Apple's frame of a region in screen points, recorded the first time it is seen (before any change).
-static BOOL DNTNativeFrame(UILayoutGuide *region, UIView *foreground, UIScreen *screen, CGRect *out) {
-    NSValue *value = [sNativeFrames objectForKey:region];
-    if (value) {
-        *out = value.CGRectValue;
-        return YES;
+#pragma mark - Animation
+
+typedef enum { DNTTimingNone, DNTTimingInherited, DNTTimingIsland, DNTTimingOwn } DNTTimingKind;
+
+static const char *DNTTimingName(DNTTimingKind kind) {
+    switch (kind) {
+        case DNTTimingInherited: return "the island's animation block";
+        case DNTTimingIsland: return "a copy of the island's animation";
+        case DNTTimingOwn: return "an own 0.35 s spring";
+        default: return "no animation";
     }
-    CGRect frame = region.layoutFrame;
-    if (CGRectGetWidth(frame) <= 0) {
-        [foreground layoutIfNeeded];
-        frame = region.layoutFrame;
-        if (CGRectGetWidth(frame) <= 0) return NO;
-    }
-    *out = [foreground convertRect:frame toCoordinateSpace:screen.coordinateSpace];
-    [sNativeFrames setObject:[NSValue valueWithCGRect:*out] forKey:region];
-    return YES;
 }
 
-static void DNTApply(id provider, BOOL animated) {
-    id cutout = [(id<DNTSplitProvider>)provider cutoutLayoutGuide];
-    if (![cutout isKindOfClass:[UILayoutGuide class]]) return;
-    UIView *foreground = ((UILayoutGuide *)cutout).owningView;
-    UIScreen *screen = foreground.window.screen ?: UIScreen.mainScreen;
-    if (!foreground) return;
-    NSArray<UILayoutGuide *> *regions = DNTRegions(cutout, foreground);
-    if (regions.count != 2) {
-        if (!sShapeLogged) {
-            sShapeLogged = YES;
-            DNTLogError("statusbar: %{public}lu region guides beside the cutout, expected 2; status bar native",
-                        (unsigned long)regions.count);
-            DNTLogConstraints("cutout guide", DNTConstraintsOf(cutout, foreground), cutout);
-        }
-        return;
+// Changes one animatable value of an item. Inside Apple's animation block the change simply joins it.
+// Otherwise, if the island has a running animation, a copy of it (same class, curve, duration and begin
+// time) carries the change from where the item is now, so it lands with the island. Otherwise an own
+// short spring from the current state.
+static DNTTimingKind DNTChange(UIView *view, BOOL animated, CAAnimation *timing, NSString *keyPath, NSString *key,
+                               NSString *uikitKey, void (^set)(void)) {
+    if (!animated || !view.window) {
+        [view.layer removeAnimationForKey:key];
+        [UIView performWithoutAnimation:set];
+        return DNTTimingNone;
     }
-    CGFloat screenMid = CGRectGetMidX(screen.bounds);
-    BOOL changed = NO;
-    for (UILayoutGuide *region in regions) {
-        CGRect native;
-        if (!DNTNativeFrame(region, foreground, screen, &native)) continue;
-        int side = CGRectGetMidX(native) < screenMid ? -1 : 1;
-        BOOL shifts = NO;
-        NSLayoutConstraint *c = DNTInnerConstraint(region, foreground, side, &shifts);
-        if (!sRegionsLogged) {
-            DNTLog("statusbar: %{public}s region x %{public}.2f–%{public}.2f, moved by its %{public}s",
-                   side < 0 ? "left" : "right", CGRectGetMinX(native), CGRectGetMaxX(native),
-                   !c ? "(none: stays native)" : shifts ? "centre-X constraint" : "inner edge constraint");
-            DNTLogConstraints(side < 0 ? "left region" : "right region", DNTConstraintsOf(region, foreground), region);
-        }
-        if (!c) continue;
-        double nativeInner = side < 0 ? CGRectGetMaxX(native) : CGRectGetMinX(native);
-        double outer = side < 0 ? CGRectGetMinX(native) : CGRectGetMaxX(native);
-        double target = DNTRegionInnerEdge(side, nativeInner, outer, DNTNotchX, DNTNotchX + DNTNotchWidth,
-                                           sHasSpan ? &sSpan : NULL);
-        CGFloat sign = c.firstItem == region ? 1 : -1;  // region = other + c, or other = region + c
-        CGFloat constant = DNTNativeConstant(c).doubleValue + sign * (target - nativeInner);
-        if (fabs(c.constant - constant) < 0.01) continue;
-        c.constant = constant;
-        changed = YES;
+    if (UIView.inheritedAnimationDuration > 0) {
+        [view.layer removeAnimationForKey:key];
+        set();
+        return DNTTimingInherited;
     }
-    sRegionsLogged = YES;
-    if (!changed) return;
-    if (sHasSpan) DNTDumpOnce(foreground);
-    if (!animated || !foreground.window) {
-        [foreground setNeedsLayout];
-        return;
+    if ([timing isKindOfClass:[CABasicAnimation class]]) {
+        CALayer *shown = view.layer.presentationLayer ?: view.layer;
+        id from = [shown valueForKeyPath:keyPath];
+        [view.layer removeAnimationForKey:uikitKey];
+        [UIView performWithoutAnimation:set];
+        CABasicAnimation *move = [timing copy];
+        move.delegate = nil;  // UIKit's completion belongs to the island
+        move.keyPath = keyPath;
+        move.fromValue = from;
+        move.toValue = [view.layer valueForKeyPath:keyPath];
+        move.byValue = nil;
+        move.additive = NO;
+        move.cumulative = NO;
+        move.removedOnCompletion = YES;
+        move.fillMode = kCAFillModeBackwards;
+        [view.layer addAnimation:move forKey:key];
+        return DNTTimingIsland;
     }
-    // About the island's own resize; Apple's region layouts move the items with it.
-    [UIView animateWithDuration:0.45
+    [view.layer removeAnimationForKey:key];
+    [UIView animateWithDuration:kDNTOwnDuration
                           delay:0
          usingSpringWithDamping:1
           initialSpringVelocity:0
                         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                     animations:^{
-                         [foreground layoutIfNeeded];
-                     }
+                     animations:set
                      completion:nil];
+    return DNTTimingOwn;
 }
 
-void DNTStatusBarSetSpan(const DNTIslandSpan *span) {
+static DNTTimingKind DNTMove(UIView *view, double dx, BOOL animated, CAAnimation *timing) {
+    if (fabs([sMoved objectForKey:view].doubleValue - dx) < 0.01) return DNTTimingNone;
+    if (fabs(dx) < 0.01) [sMoved removeObjectForKey:view];
+    else [sMoved setObject:@(dx) forKey:view];
+    CGAffineTransform target = fabs(dx) < 0.01 ? CGAffineTransformIdentity : CGAffineTransformMakeTranslation(dx, 0);
+    return DNTChange(view, animated, timing, @"transform.translation.x", kDNTMoveKey, @"transform", ^{
+        view.transform = target;
+    });
+}
+
+static DNTTimingKind DNTFade(UIView *view, BOOL fade, BOOL animated, CAAnimation *timing) {
+    NSNumber *apple = [sFaded objectForKey:view];
+    if (fade == (apple != nil)) return DNTTimingNone;
+    CGFloat alpha = 0;
+    if (fade) {
+        [sFaded setObject:@(view.alpha) forKey:view];
+    } else {
+        alpha = apple.doubleValue;
+        [sFaded removeObjectForKey:view];
+    }
+    return DNTChange(view, animated, timing, @"opacity", kDNTFadeKey, @"opacity", ^{
+        view.alpha = alpha;
+    });
+}
+
+#pragma mark - Apply
+
+static void DNTApply(id provider, BOOL animated, CAAnimation *timing) {
+    id cutout = [(id<DNTSplitProvider>)provider cutoutLayoutGuide];
+    if (![cutout isKindOfClass:[UILayoutGuide class]]) return;
+    UIView *foreground = ((UILayoutGuide *)cutout).owningView;
+    UIScreen *screen = foreground.window.screen;
+    if (!foreground || !screen) return;  // not on screen: the next island layout applies
+    const DNTIslandSpan *span = sHasSpan ? &sSpan : NULL;
+    double shift[2] = { 0, 0 };
+    int counts[2] = { 0, 0 }, faded[2] = { 0, 0 };
+    DNTTimingKind used = DNTTimingNone;
+    for (int s = 0; s < 2; s++) {
+        int side = s == 0 ? -1 : 1;
+        __unsafe_unretained UIView *views[DNTMaxItems];
+        DNTItem items[DNTMaxItems];
+        int n = DNTCollect(foreground, screen, side, views, items);
+        shift[s] = DNTPlaceItems(side, items, n, CGRectGetWidth(screen.bounds), span);
+        counts[s] = n;
+        for (int i = 0; i < n; i++) {
+            DNTTimingKind kind = DNTMove(views[i], shift[s], animated, timing);
+            DNTTimingKind fadeKind = DNTFade(views[i], items[i].faded != 0, animated, timing);
+            if (kind == DNTTimingNone) kind = fadeKind;
+            if (kind != DNTTimingNone) used = kind;
+            faded[s] += items[i].faded;
+        }
+    }
+    if (used == DNTTimingNone && animated) return;  // nothing changed
+    if (sLogs < DNTLogLimit && (used != DNTTimingNone || shift[0] != 0 || shift[1] != 0)) {
+        sLogs++;
+        DNTLog("statusbar: left %{public}+.2f (%{public}d items), right %{public}+.2f (%{public}d items, "
+               "%{public}d faded), by %{public}s",
+               shift[0], counts[0], shift[1], counts[1], faded[1], DNTTimingName(used));
+    }
+    if (shift[0] != 0 || shift[1] != 0) DNTDumpOnce(foreground);
+}
+
+void DNTStatusBarSetSpan(const DNTIslandSpan *span, CAAnimation *timing) {
     if (!sProviders) return;  // hook not installed
     sHasSpan = span != NULL;
     if (span) sSpan = *span;
-    for (id provider in sProviders.allObjects) DNTApply(provider, YES);
+    for (id provider in sProviders.allObjects) DNTApply(provider, YES, timing);
 }
 
-// The cutout guide is set while the provider builds its status bar; the constraints are active once that
-// returns, so the first apply runs on the next main-queue turn.
+// The cutout guide is set while the provider builds its status bar; its items exist once that returns,
+// so the first placement runs on the next main-queue turn, without animation.
 static void DNTSetGuide(__unsafe_unretained id provider, SEL _cmd, __unsafe_unretained id guide) {
     sOriginalSetGuide(provider, _cmd, guide);
     if (!guide || (sDynamicSplit && [provider isKindOfClass:sDynamicSplit])) return;
@@ -260,7 +258,7 @@ static void DNTSetGuide(__unsafe_unretained id provider, SEL _cmd, __unsafe_unre
     __weak id weak = provider;
     dispatch_async(dispatch_get_main_queue(), ^{
         id strong = weak;
-        if (strong) DNTApply(strong, NO);
+        if (strong) DNTApply(strong, NO, nil);
     });
 }
 
@@ -292,13 +290,13 @@ void DNTInstallStatusBarHook(void) {
         return;
     }
     sDynamicSplit = objc_getClass("_UIStatusBarVisualProvider_DynamicSplit");
-    sNative = [NSMapTable weakToStrongObjectsMapTable];
-    sNativeFrames = [NSMapTable weakToStrongObjectsMapTable];
+    sMoved = [NSMapTable weakToStrongObjectsMapTable];
+    sFaded = [NSMapTable weakToStrongObjectsMapTable];
     MSHookMessageEx(split, method_getName(setter), (IMP)DNTSetGuide, (IMP *)&sOriginalSetGuide);
     if (!sOriginalSetGuide) {
         DNTLogError("statusbar: hook not installed; status bar native");
         return;
     }
     sProviders = [NSHashTable weakObjectsHashTable];
-    DNTLog("statusbar: region hook installed");
+    DNTLog("statusbar: item hook installed");
 }

@@ -171,8 +171,10 @@ Progress:
   test 16: no effect (hook target and notify state lifetime, §8.29).
 - [x] 0.2.8: status-bar hook on the guide setter, persistent notify state, no edge reserve. Device test
   17: no change; apps never build a notch status bar, and the time region is not tied to the cutout.
-- [ ] 0.2.9: SpringBoard moves the status bar's own regions around the island (app dylib removed,
-  RESEARCH §8.30). Device test 18 pending.
+- [x] 0.2.9: SpringBoard moves the status bar's own regions around the island (app dylib removed,
+  RESEARCH §8.30). Device test 18: first visible move, but the wrong guides; the time left the screen.
+- [ ] 0.2.10: SpringBoard moves the item views by their measured frames, clamped on screen, fading icons
+  that do not fit, in step with the island's animation (RESEARCH §8.31). Device test 19 pending.
 - [ ] Spacing and positioning polish.
 
 ## Out of scope

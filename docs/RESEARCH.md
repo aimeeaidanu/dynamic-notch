@@ -3046,6 +3046,41 @@ to move the notch layout's own regions.
 - **Hypothesis:** the notch layout has no width-based item hiding. If the right region is too narrow
   for its icons, the dump shows how Apple's region layout handles it; that decides the next step.
 
+### 8.31 Device test 18 (0.2.9) and 0.2.10: moving the items themselves
+
+**Test 18 (0.2.9):** the status bar moved for the first time, but the time left the screen and the
+icons did not move.
+- The two guides sharing the cutout's bottom are the time region (width 66.667, centre-X = foreground
+  leading + 66) and a full-width guide (width 390, trailing = foreground trailing), most likely Split's
+  `_mainRegionsLayoutGuide`. The icons sit in a third guide, the one whose leading = cutout trailing +
+  6.667.
+- The "inner edge" constraint 0.2.9 found on each was the guide's own content inset (`UILayoutGuide.trailing
+  = self.trailing − 5.667`, `UILayoutGuide.leading = self.leading + 25.5`), with the wrong sign: the time
+  ended at x −61…−24, and the trailing-aligned icons stayed put.
+- The items are direct subviews of `_UIStatusBarForegroundView` (music island): time
+  `_UIStatusBarStringView` −61…−24 (moved), cellular 285.3–304.7, network type 312–329, battery
+  336.3–363.7.
+- Spans arrive in quick steps during one transition (84.33–298.33, then 66–340 within 0.1 s; an idle
+  bounce at 111.67–278.33). Each restarted 0.2.9's 0.45 s spring.
+
+**0.2.10 (SpringBoard only, same hook):**
+- On every island layout, the foreground's item views (class `_UI…`, not containers, in the main row)
+  are measured by their own untransformed frame (`center`, `bounds`) and split by side.
+- Each side moves together by the smallest whole-pixel translation that keeps 6 pt from the island,
+  never toward it and never closer than 12 pt to the screen edge. Idle (span = notch) gives zero:
+  stock positions. Pure rule `DNTPlaceItems`, host-tested.
+- If the edge stops them short, right-side items that would still touch the island fade (alpha), and
+  the rest move only as far as they need. The time, the battery (`Battery`), the privacy indicator
+  (`Sensor`) and pills never fade. Apple's alpha is restored; if Apple changes it meanwhile, Apple's
+  value stands. A view whose transform Apple set is left alone.
+- **Timing:** inside Apple's animation block the change joins it; otherwise, if the island container
+  has a running `bounds`/`position` animation, a copy of it (class, curve, duration, begin time;
+  delegate removed) carries the change from the current presentation value; otherwise a 0.35 s spring.
+- Expected: music (75–312) time −15.67 pt, cellular fades, network type and battery +6 pt; timer
+  (66–340) time −24.67 pt, battery +9.67 pt, cellular and network type fade.
+- **Diagnostics:** one line per changed placement (shifts, counts, fades, timing source; 24 max) and a
+  view dump after the first move.
+
 ## 9. Sources
 
 - Header and symbol sources:

@@ -1,5 +1,5 @@
-// DNTIsland: the compact island's horizontal span, for SpringBoard's status bars (0.2.7–0.2.9,
-// RESEARCH.md §8.28–§8.30).
+// DNTIsland: the compact island's horizontal span, for SpringBoard's status bars (0.2.7–0.2.10,
+// RESEARCH.md §8.28–§8.31).
 #pragma once
 
 #import <UIKit/UIKit.h>

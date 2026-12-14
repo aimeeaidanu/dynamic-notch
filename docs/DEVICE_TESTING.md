@@ -1337,3 +1337,19 @@ unchanged. Install, **respring**, then quit and reopen the apps you test.
    region …` line with their constraints, and a `statusbar: view …` dump after the first compact island.
 
 **Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
+
+### 11.29 Install and test 0.2.10 (owner, M2)
+
+0.2.10 moves the status bar's items themselves, by their measured frames, in step with the island
+(RESEARCH §8.31). The silhouette is unchanged. Install, **respring**.
+
+1. Compact timer, compact music and both together, on the Home Screen and in an app: the time moves
+   left and stays on screen; the battery stays fully visible; icons that do not fit fade; the movement
+   lands with the island and reverses smoothly when it shrinks.
+2. Idle island: every item in its stock position.
+3. Privacy indicator (camera or microphone in use): the dot stays visible.
+4. Collect the log archive. Expect `statusbar: item hook installed`, `statusbar: left … right … by …`
+   lines, and a `statusbar: view …` dump after the first move.
+
+**Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
+

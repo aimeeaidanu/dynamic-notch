@@ -9,6 +9,18 @@ static BOOL sHadSpan, sPublished;
 static int sLogs;
 enum { DNTIslandLogLimit = 24 };
 
+// The container's running size or position animation (Apple's island transition), if any.
+static CAAnimation *DNTIslandTiming(UIView *container) {
+    CALayer *layer = container.layer;
+    for (NSString *key in layer.animationKeys) {
+        CAAnimation *animation = [layer animationForKey:key];
+        if (![animation isKindOfClass:[CABasicAnimation class]]) continue;
+        NSString *path = ((CABasicAnimation *)animation).keyPath;
+        if ([path hasPrefix:@"bounds"] || [path hasPrefix:@"position"]) return animation;
+    }
+    return nil;
+}
+
 void DNTIslandNoteLayout(UIView *container) {
     if (!sContainers) sContainers = [NSHashTable weakObjectsHashTable];
     [sContainers addObject:container];
@@ -25,17 +37,19 @@ void DNTIslandNoteLayout(UIView *container) {
         span.maxY = fmax(span.maxY, CGRectGetMaxY(frame));
     }
     BOOL any = span.maxX > span.minX;
-    if (sPublished && any == sHadSpan &&
-        (!any || (fabs(span.minX - sLast.minX) < 0.01 && fabs(span.maxX - sLast.maxX) < 0.01))) {
-        return;
+    BOOL same = sPublished && any == sHadSpan &&
+                (!any || (fabs(span.minX - sLast.minX) < 0.01 && fabs(span.maxX - sLast.maxX) < 0.01));
+    if (!same) {
+        sPublished = YES;
+        sHadSpan = any;
+        sLast = span;
+        if (sLogs < DNTIslandLogLimit) {
+            sLogs++;
+            if (any) DNTLog("island: span x %{public}.2f–%{public}.2f, bottom %{public}.2f", span.minX, span.maxX, span.maxY);
+            else DNTLog("island: no compact island in the status bar");
+        }
     }
-    sPublished = YES;
-    sHadSpan = any;
-    sLast = span;
-    if (sLogs < DNTIslandLogLimit) {
-        sLogs++;
-        if (any) DNTLog("island: span x %{public}.2f–%{public}.2f, bottom %{public}.2f", span.minX, span.maxX, span.maxY);
-        else DNTLog("island: no compact island in the status bar");
-    }
-    DNTStatusBarSetSpan(any ? &span : NULL);
+    // Every island layout, not only span changes: the status bar's items may have changed since (a new
+    // icon, a wider time). Unchanged placements cost nothing.
+    DNTStatusBarSetSpan(any ? &span : NULL, same ? nil : DNTIslandTiming(container));
 }

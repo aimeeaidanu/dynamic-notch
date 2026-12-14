@@ -517,22 +517,48 @@ static void test_client(void) {
 // 0.2.9: region inner edges beside the island (RESEARCH.md §8.30).
 static int near(double a, double b) { return fabs(a - b) < 0.001; }
 static void test_island(void) {
-    double nl = 343 / 3.0, nr = 827 / 3.0;  // the notch, 114.333–275.667
-    double leftInner = 100, rightInner = nr + 20 / 3.0;  // right: test 17 cutout.trailing + 6.667
-    DNTIslandSpan idle = { nl, nr, 33.667 }, timer = { 66, 340, 33.667 }, music = { 80, 305, 33.667 };
-    CHECK(near(DNTRegionInnerEdge(-1, leftInner, 16, nl, nr, NULL), leftInner), "no span: native");
-    CHECK(near(DNTRegionInnerEdge(-1, leftInner, 16, nl, nr, &idle), leftInner) &&
-          near(DNTRegionInnerEdge(1, rightInner, 374, nl, nr, &idle), rightInner), "idle island (the notch): native");
-    CHECK(near(DNTRegionInnerEdge(-1, leftInner, 16, nl, nr, &timer), 66 - (nl - 100)), "timer: left keeps Apple's gap");
-    CHECK(near(DNTRegionInnerEdge(1, rightInner, 374, nl, nr, &timer), 340 + 20 / 3.0), "timer: right keeps 6.667");
-    CHECK(near(DNTRegionInnerEdge(-1, 112, 16, nl, nr, &music), 76), "small native gap: at least 4 pt");
-    DNTIslandSpan wide = { 20, 380, 37 };
-    CHECK(near(DNTRegionInnerEdge(-1, leftInner, 16, nl, nr, &wide), 16) &&
-          near(DNTRegionInnerEdge(1, rightInner, 374, nl, nr, &wide), 374), "never past the outer edge");
-    DNTIslandSpan right = { nl, 320, 33.667 };
-    CHECK(near(DNTRegionInnerEdge(-1, leftInner, 16, nl, nr, &right), leftInner), "one-sided span moves one side");
+    // Test 18 frames: time 47.5–84.5 (centre 66); cellular 285.33–304.67, network type 312–329,
+    // battery 336.33–363.67. Screen 390 pt.
+    DNTIslandSpan idle = { 343 / 3.0, 827 / 3.0, 33.667 }, bounce = { 111.67, 278.33, 34.33 };
+    DNTIslandSpan music = { 75, 312, 33.667 }, timer = { 66, 340, 33.667 };
+    DNTItem time[1] = { { 47.5, 84.5, 0, 0 } };
+    DNTItem right[3] = { { 856 / 3.0, 914 / 3.0, 1, 0 }, { 312, 329, 1, 0 }, { 1009 / 3.0, 1091 / 3.0, 0, 0 } };
+    CHECK(DNTPlaceItems(-1, time, 1, 390, NULL) == 0 && DNTPlaceItems(1, right, 3, 390, NULL) == 0 &&
+          !right[0].faded, "no span: native");
+    CHECK(DNTPlaceItems(-1, time, 1, 390, &idle) == 0 && DNTPlaceItems(1, right, 3, 390, &idle) == 0 &&
+          !right[0].faded && !right[1].faded, "idle island: native");
+    CHECK(DNTPlaceItems(-1, time, 1, 390, &bounce) == 0 && DNTPlaceItems(1, right, 3, 390, &bounce) == 0,
+          "idle bounce: native");
+    double dx = DNTPlaceItems(-1, time, 1, 390, &music);
+    CHECK(near(dx, -47 / 3.0) && 84.5 + dx <= 75 - DNTItemGap, "music: time moves the minimum left");
+    dx = DNTPlaceItems(1, right, 3, 390, &music);
+    CHECK(near(dx, 6) && right[0].faded && !right[1].faded && !right[2].faded,
+          "music: cellular fades, network type and battery move the minimum right");
+    dx = DNTPlaceItems(-1, time, 1, 390, &timer);
+    CHECK(near(dx, -74 / 3.0) && 47.5 + dx >= DNTScreenInset, "timer: time clears the island on screen");
+    dx = DNTPlaceItems(1, right, 3, 390, &timer);
+    CHECK(near(dx, 29 / 3.0) && right[0].faded && right[1].faded && !right[2].faded &&
+          1009 / 3.0 + dx >= 340 + DNTItemGap - 0.01 && 1091 / 3.0 + dx <= 390 - DNTScreenInset,
+          "timer: only the battery stays, fully visible");
+    DNTIslandSpan wide = { 30, 385, 33.667 };
+    dx = DNTPlaceItems(-1, time, 1, 390, &wide);
+    CHECK(near(dx, -106 / 3.0) && 47.5 + dx >= DNTScreenInset, "wide: time stops at the screen inset");
+    dx = DNTPlaceItems(1, right, 3, 390, &wide);
+    CHECK(near(dx, 43 / 3.0) && 1091 / 3.0 + dx <= 390 - DNTScreenInset && right[0].faded && right[1].faded &&
+          !right[2].faded, "wide: battery stops at the screen inset and never fades");
+    DNTItem edge[1] = { { 8, 40, 0, 0 } };
+    CHECK(DNTPlaceItems(-1, edge, 1, 390, &timer) == 0, "an item past the inset is not pushed back");
     DNTIslandSpan inside = { 120, 270, 30 };
-    CHECK(near(DNTRegionInnerEdge(1, rightInner, 374, nl, nr, &inside), rightInner), "never inward");
+    CHECK(DNTPlaceItems(-1, time, 1, 390, &inside) == 0 && DNTPlaceItems(1, right, 3, 390, &inside) == 0,
+          "never toward the island");
+    DNTIslandSpan oneSided = { 343 / 3.0, 290, 33.667 };
+    CHECK(DNTPlaceItems(-1, time, 1, 390, &oneSided) == 0 && DNTPlaceItems(1, right, 3, 390, &oneSided) > 0,
+          "a one-sided span moves one side");
+    CHECK(!right[0].faded, "the minimum move clears the island without fading");
+    DNTItem pixel[1] = { { 300, 310, 0, 0 } };
+    DNTIslandSpan odd = { 100, 300.1, 30 };
+    dx = DNTPlaceItems(1, pixel, 1, 390, &odd);
+    CHECK(near(dx * 3, round(dx * 3)) && 300 + dx >= 306.1, "moves are whole pixels, rounded away");
 }
 
 int main(void) {

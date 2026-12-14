@@ -1368,4 +1368,22 @@ unchanged. Install, **respring**, then quit and reopen the apps you test.
 
 **Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
 
+### 11.31 Install and test 0.2.12 (owner, M2)
+
+0.2.12 replaces 0.2.11, which hid every status-bar item (RESEARCH §8.33). The silhouette is unchanged.
+Install, **respring**.
+
+1. Idle: every status-bar item visible in its stock position, on the Home Screen, in apps and on the
+   Lock Screen.
+2. Start, cancel and restart timers and music several times; expand and collapse; switch apps. The
+   time and icons move aside every time and return to stock when idle.
+3. Tap the idle notch repeatedly: the status bar does not move.
+4. With an activity showing, turn Focus or Wi-Fi on or off: the new icon appears in place.
+5. Privacy indicator: the dot stays visible.
+6. Collect the log archive. Expect `statusbar: hooks installed`, `island: …` lines and
+   `statusbar: left … right …` lines.
+
+**Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
+
+
 

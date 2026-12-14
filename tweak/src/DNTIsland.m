@@ -19,24 +19,6 @@ static const char *DNTStateName(DNTIslandState state) {
     }
 }
 
-// A running size or position animation on the container or its first two levels of subviews (Apple's
-// island transition), if any.
-static CAAnimation *DNTFindTiming(UIView *view, int depth) {
-    CALayer *layer = view.layer;
-    for (NSString *key in layer.animationKeys) {
-        CAAnimation *animation = [layer animationForKey:key];
-        if (![animation isKindOfClass:[CABasicAnimation class]]) continue;
-        NSString *path = ((CABasicAnimation *)animation).keyPath;
-        if ([path hasPrefix:@"bounds"] || [path hasPrefix:@"position"]) return animation;
-    }
-    if (depth >= 2) return nil;
-    for (UIView *sub in view.subviews) {
-        CAAnimation *found = DNTFindTiming(sub, depth + 1);
-        if (found) return found;
-    }
-    return nil;
-}
-
 void DNTIslandNoteLayout(UIView *container) {
     if (!sContainers) sContainers = [NSHashTable weakObjectsHashTable];
     [sContainers addObject:container];
@@ -72,5 +54,5 @@ void DNTIslandNoteLayout(UIView *container) {
         }
     }
     if (state == DNTIslandTransient) return;
-    DNTStatusBarSetSpan(state == DNTIslandActive ? &span : NULL, DNTFindTiming(container, 0));
+    DNTStatusBarSetSpan(state == DNTIslandActive ? &span : NULL);
 }

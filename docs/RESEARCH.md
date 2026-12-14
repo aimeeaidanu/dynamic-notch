@@ -3113,6 +3113,32 @@ island's tap pop moved it.
 - All hooked and called methods are checked (own or inherited, encoding, UIKitCore); on any mismatch
   it logs the method and encoding and stays native.
 
+### 8.33 Device test 20 (0.2.11) and 0.2.12: back to view-level placement
+
+**Test 20 (0.2.11): every status-bar item disappeared.**
+- At 02:47:09 a placement forced Apple's `_updateComputedTransform` and `_updateComputedAlpha` on
+  three items. From 02:47:11 the time was no longer found (`left +0.00 (0 items)`): its alpha was 0.
+  After that, one right-side fade flipped on and off every 1.5–2 s, through region updates and our
+  forced recomputes.
+- **Root cause:** Apple's computed values are not what the views show. Split drives item visibility
+  and animations on the views as well, so recomputing from outside Apple's own flow overwrote the live
+  rendering state, and the composition hooks then kept it. Calling or hooking these display-item
+  methods is dropped; `verify-tweak-package.sh` now fails if their selectors appear.
+- The island classification worked: pops and bounces were `transient` or `idle` and left the status
+  bar alone.
+
+**0.2.12 (from 0.2.10, SpringBoard only):**
+- Same item measurement, placement rule and fades as 0.2.10, on the item views only (`_UI…`
+  foreground subviews in the main row). Nothing of Apple's is called.
+- **Lifecycle fix (test 19):** what the view shows that is not our own last value is Apple's, and ours
+  goes on top of it. A view is never skipped. Idle hands Apple's values back; if Apple wrote since, its
+  value stands. Views we never touched are never written.
+- Placement reruns when the island state changes (0.2.11 classification) and after Split's own
+  `statusBarRegionsUpdated` (coalesced). Measurement ignores transforms, so reruns are idempotent.
+- Animation: joins the island's animation block if one is open, else a 0.4 s critically damped
+  spring from the current state. The search for the island's animation is removed: tests 19 and 20
+  never found one.
+
 ## 9. Sources
 
 - Header and symbol sources:

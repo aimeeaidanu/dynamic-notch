@@ -176,8 +176,11 @@ Progress:
 - [x] 0.2.10: SpringBoard moves the item views by their measured frames, clamped on screen, fading icons
   that do not fit, in step with the island's animation (RESEARCH §8.31). Device test 19: works after
   a respring, then Apple's item updates erase it; the idle pop moves the time.
-- [ ] 0.2.11: shifts composed with Apple's display-item transform and alpha, re-placed on region updates,
-  cosmetic island animations ignored (RESEARCH §8.32). Device test 20 pending.
+- [x] 0.2.11: shifts composed with Apple's display-item transform and alpha, re-placed on region updates,
+  cosmetic island animations ignored (RESEARCH §8.32). Device test 20: every item disappeared;
+  reverted.
+- [ ] 0.2.12: back to 0.2.10's view-level placement with Apple's values as the base, re-placed on region
+  updates, cosmetic animations ignored (RESEARCH §8.33). Device test 21 pending.
 - [ ] Spacing and positioning polish.
 
 ## Out of scope

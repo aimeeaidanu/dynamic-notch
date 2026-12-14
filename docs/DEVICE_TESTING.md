@@ -1502,3 +1502,16 @@ Install, respring, then note the time of each step:
 **Rollback:** reinstall the 0.3.4 baseline (`diagnostics/release/baseline-0.3.4/`), or create the
 `.disabled` kill switch and respring.
 
+Result (2026-12-14): app zoom, status bar, Now Playing, system animations and Maps passed. Calls were
+skipped. The third-party activity was suppressed by Apple while the same app's PiP window was open
+(RESEARCH §8.41).
+
+### 12.7 Test 29 (0.3.5, no reinstall)
+
+1. Third-party Live Activity without PiP. In the floating-clock app, start a timer activity, close its
+   floating (PiP) window, then go to the Home Screen. Or use any app that has no PiP window. Check the
+   compact, minimal (with a second activity, such as a Clock timer) and long-press expanded views.
+2. A short ordinary call (not an emergency number): does the island show it? Can you answer, hang up,
+   mute and open the full call screen?
+3. Collect the log archive.
+

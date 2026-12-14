@@ -3327,6 +3327,25 @@ Test 27 passed: status-bar placement and visibility stable, existing features in
   expires during a touch on the island. Not reproduced since; if it recurs, the next step is to log
   the aperture's pending-removal state around touches. No code change.
 
+### 8.41 Test 28 (0.3.5)
+
+Passed: the app zooms out of the island and back (sites `1afcc8`/`457c0c`), status bar, Now Playing,
+other system animations, Maps. Calls were not tried.
+
+Third-party Live Activity, reported as not working. The log shows the native path works, and Apple
+suppressed the activity:
+- The test app (a floating-clock app) requested activities through ActivityKit, and SpringBoard
+  (`SpringBoard:Activity`) logged "started, creating system aperture element". chronod hosts the
+  activity's `ActivityUIServices.SystemAperture` scene, which activated normally. SpringBoard shows one
+  activity element at a time and queues the others ("added to pending activities").
+- The same app kept a Picture-in-Picture window on screen for the whole test. The PiP layer
+  publishes `associatedBundleIdentifiersToSuppressInSystemAperture` = that app, and
+  `SystemApertureController` invalidated promoted elements for that bundle each time. "Elements ordered
+  by promotion" stayed `(null)` until an unrelated AirPods element appeared.
+- Our hooks did not take part. No SpringBoard caller was refused, and chronod never asked
+  `SBUIIsSystemApertureEnabled`. Hypothesis: with the PiP window closed, the activity shows. Test 29
+  checks this. No code change.
+
 ## 9. Sources
 
 - Header and symbol sources:

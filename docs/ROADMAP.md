@@ -210,8 +210,9 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
   the items; our shift triggers UIKit's item-frame overflow (RESEARCH §8.39).
 - [x] 0.3.4: overflow check off while items are shifted. Test 27 passed: **M3 stability baseline**
   `m3-0.3.4-stability-baseline`.
-- [ ] 0.3.5: diagnostics removed, quiet observers; app zoom from the island. Test 28 (calls, third-party
-  Live Activity) pending; then narrow the client filter to the observed processes.
+- [x] 0.3.5: diagnostics removed, quiet observers; app zoom from the island. Test 28 passed except the
+  third-party Live Activity, which Apple suppressed because the app's own PiP window was open (§8.41).
+- [ ] Test 29 (same build): third-party Live Activity without PiP, calls; then narrow the client filter.
 - [ ] Stuck silent-mode alert (Apple's ringer element during a touch; lower priority).
 - [ ] Calls and Emergency SOS verified usable before their path is opened.
 

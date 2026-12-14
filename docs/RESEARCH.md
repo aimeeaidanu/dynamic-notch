@@ -3004,6 +3004,48 @@ covered. Archive: `diagnostics/test16/test16.logarchive`.
 - **Hypothesis:** the notch provider has no width-based item hiding (DynamicSplit's cutoff tables are its
   own). If the trailing region is too narrow, the 0.2.8 dump decides between native options next.
 
+### 8.30 Device test 17 (0.2.8) and 0.2.9: SpringBoard moves the native regions
+
+**Result (owner):** overlap unchanged in compact music and timer, and the positions did not move.
+Archive: `diagnostics/test17/test17.logarchive`.
+
+**Findings (log, confirmed):**
+- **No app builds a notch status bar.** Every app that started (MobileTimer, ClockAngel, Spotlight,
+  MediaRemoteUI, Sileo and others) logged `ready`, then `island span received, but no notch provider has
+  set its cutout guide`. Only SpringBoard's setter fired. So SpringBoard draws the status bar seen over
+  apps too, and §8.27's "each app picks its provider in-process" does not describe the visible bar.
+  0.2.7's app-side dylib was unnecessary.
+- **SpringBoard's cutout guide** (`_UIStatusBarForegroundView`, one notch status bar):
+  - `guide.top = foreground.top`; `foreground.trailing = guide.trailing + 114.333`; `guide.width = 161.333`;
+    `guide.height = 33.667`.
+  - Two layout guides have `bottom = guide.bottom`, and one has `leading = guide.trailing + 6.667`
+    (the right region).
+  - The left (time) region has no horizontal constraint to the guide. Widening the guide can move only
+    the right region, never the time. 0.2.8 rejected this shape (width + one edge) and stayed native.
+- **Spans:** correct as in test 16.
+
+**DynamicSplit (§8.27, by inference):** Apple's island layout gets avoidance frames from SpringBoard
+and, from them, sets its cutout width and centre constraints. Both regions are pinned to that cutout,
+and per-width tables scale or hide items. The notch layout has none of this. So the equivalent here is
+to move the notch layout's own regions.
+
+**0.2.9 (SpringBoard only; the app dylib and the notify state are removed):**
+- Hooks Split's own `setCutoutLayoutGuide:` in SpringBoard (UIKitCore, `v24@0:8@16`) to collect status
+  bars.
+- The region guides are those whose `bottom` equals the cutout's bottom; it expects 2, else it logs and
+  stays native.
+- For each region it moves the constraint on its inner edge (the right/trailing edge of the left
+  region, the left/leading edge of the right one), or else its single centre-X. Apple's region layouts
+  then place the time and icons. Nothing is drawn, hidden or scaled.
+- An inner edge moves only where the island reaches past the notch, then keeps Apple's gap to the notch
+  (at least 4 pt) from the island. It never moves inward or past the region's outer edge.
+- Every span change animates with a 0.45 s critically damped spring and restores on shrink. Apple's
+  native frames are recorded before the first change.
+- **Diagnostics (once per SpringBoard launch):** each region's frame, its constraints and the chosen
+  constraint; after the first move, the status bar's view tree.
+- **Hypothesis:** the notch layout has no width-based item hiding. If the right region is too narrow
+  for its icons, the dump shows how Apple's region layout handles it; that decides the next step.
+
 ## 9. Sources
 
 - Header and symbol sources:

@@ -169,8 +169,10 @@ Progress:
 - [ ] 0.2.7: status bars make room for the compact island. SpringBoard publishes the island span; a
   UIKit status-bar dylib widens the notch provider's cutout in every app (RESEARCH §8.28). Device
   test 16: no effect (hook target and notify state lifetime, §8.29).
-- [ ] 0.2.8: status-bar hook on the guide setter, persistent notify state, no edge reserve, one-time
-  layout dump. Device test 17 pending.
+- [x] 0.2.8: status-bar hook on the guide setter, persistent notify state, no edge reserve. Device test
+  17: no change; apps never build a notch status bar, and the time region is not tied to the cutout.
+- [ ] 0.2.9: SpringBoard moves the status bar's own regions around the island (app dylib removed,
+  RESEARCH §8.30). Device test 18 pending.
 - [ ] Spacing and positioning polish.
 
 ## Out of scope

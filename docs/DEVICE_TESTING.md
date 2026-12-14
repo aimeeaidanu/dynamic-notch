@@ -1323,3 +1323,17 @@ unchanged. Install, **respring**, then quit and reopen the apps you test.
    inert …`, `no notch provider …` or `cutout guide …` line explains a failure.
 
 **Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
+
+### 11.28 Install and test 0.2.9 (owner, M2)
+
+0.2.9 removes `zDynamicNotch-StatusBar.dylib` and moves the status bar's own regions from SpringBoard
+(RESEARCH §8.30). The silhouette is unchanged. Install, **respring**.
+
+1. Compact timer, compact music and both together, on the Home Screen and in an app: the time moves
+   left and the icons move right as the island grows, then back as it shrinks.
+2. Privacy indicator (camera or microphone in use): the dot stays visible.
+3. Lock Screen and Control Center: nothing clipped.
+4. Collect the log archive. Expect `statusbar: region hook installed`, a `left region …` and a `right
+   region …` line with their constraints, and a `statusbar: view …` dump after the first compact island.
+
+**Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.

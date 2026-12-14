@@ -514,48 +514,25 @@ static void test_client(void) {
     CHECK(!DNTIsPeninsulaName(DNCOwnImageName) && DNTHasDylibSuffix(DNCOwnImageName), "client dylib name");
 }
 
-// 0.2.7/0.2.8: published island span and the notch status bar's cutout (RESEARCH.md §8.28).
+// 0.2.9: region inner edges beside the island (RESEARCH.md §8.30).
 static int near(double a, double b) { return fabs(a - b) < 0.001; }
 static void test_island(void) {
-    DNTIslandSpan in = { 114.333, 275.667, 33.667 }, out;
-    CHECK(DNTIslandEncode(0, &in) == 0, "inactive encodes to 0");
-    CHECK(!DNTIslandIsActive(0) && !DNTIslandDecode(0, &out), "0: inactive, no span");
-    uint64_t bare = DNTIslandEncode(1, NULL);
-    CHECK(DNTIslandIsActive(bare) && !DNTIslandDecode(bare, &out), "active without span");
-    uint64_t s = DNTIslandEncode(1, &in);
-    CHECK(DNTIslandDecode(s, &out) && near(out.minX, 343 / 3.0) && near(out.maxX, 827 / 3.0) && near(out.maxY, 101 / 3.0),
-          "span round-trips in pixels");
-    CHECK(!DNTIslandDecode(s | (1ULL << 50), &out), "stray bits rejected");
-    CHECK(!DNTIslandDecode(s & ~DNTIslandActiveBit, &out), "span without active bit rejected");
-    DNTIslandSpan flipped = { 200, 100, 30 };
-    CHECK(!DNTIslandDecode(DNTIslandEncode(1, &flipped), &out), "empty span rejected");
-    DNTIslandSpan negative = { -5, 100, 30 };
-    CHECK(DNTIslandDecode(DNTIslandEncode(1, &negative), &out) && out.minX == 0, "negative x clamps to 0");
-
-    double notch = 484.0 / 3.0, screen = 390;
-    DNTEdges native = { 114.333, 114.333 + notch }, c;
-    c = DNTIslandCutout(native, notch, screen, 0, NULL);
-    CHECK(near(c.left, native.left) && near(c.right, native.right), "no span: native");
-    c = DNTIslandCutout(native, notch, screen, 0, &in);
-    CHECK(near(c.left, native.left) && near(c.right, native.right), "idle island (the notch): native");
-    DNTIslandSpan timer = { 66, 340, 33.667 };  // test 16: compact timer
-    c = DNTIslandCutout(native, notch, screen, 0, &timer);
-    CHECK(near(c.left, 62) && near(c.right, 344), "test 16 timer: island plus the 4 pt gap, no edge reserve");
-    c = DNTIslandCutout(native, notch, screen, 1, &timer);
-    CHECK(near(c.left, 46) && near(c.right, 344), "width only: symmetric about the notch");
-    DNTIslandSpan right = { 114.333, 320, 33.667 };  // pill plus a detached circle on the right
-    c = DNTIslandCutout(native, notch, screen, 0, &right);
-    CHECK(near(c.left, native.left) && near(c.right, 324), "asymmetric span moves one edge");
-    DNTIslandSpan wide = { 2, 389, 40 };
-    c = DNTIslandCutout(native, notch, screen, 0, &wide);
-    CHECK(near(c.left, 0) && near(c.right, 390), "stays on screen");
-    DNTEdges margin = { 109.333, 109.333 + notch + 10 };  // Apple's 5 pt margin beside the notch is kept
-    DNTIslandSpan compact = { 85, 305, 33.667 };
-    c = DNTIslandCutout(margin, notch, screen, 0, &compact);
-    CHECK(near(c.left, 80) && near(c.right, 310), "native margin kept beside the island");
-    DNTIslandSpan narrow = { 150, 240, 20 };
-    c = DNTIslandCutout(native, notch, screen, 0, &narrow);
-    CHECK(near(c.left, native.left) && near(c.right, native.right), "never narrower than native");
+    double nl = 343 / 3.0, nr = 827 / 3.0;  // the notch, 114.333–275.667
+    double leftInner = 100, rightInner = nr + 20 / 3.0;  // right: test 17 cutout.trailing + 6.667
+    DNTIslandSpan idle = { nl, nr, 33.667 }, timer = { 66, 340, 33.667 }, music = { 80, 305, 33.667 };
+    CHECK(near(DNTRegionInnerEdge(-1, leftInner, 16, nl, nr, NULL), leftInner), "no span: native");
+    CHECK(near(DNTRegionInnerEdge(-1, leftInner, 16, nl, nr, &idle), leftInner) &&
+          near(DNTRegionInnerEdge(1, rightInner, 374, nl, nr, &idle), rightInner), "idle island (the notch): native");
+    CHECK(near(DNTRegionInnerEdge(-1, leftInner, 16, nl, nr, &timer), 66 - (nl - 100)), "timer: left keeps Apple's gap");
+    CHECK(near(DNTRegionInnerEdge(1, rightInner, 374, nl, nr, &timer), 340 + 20 / 3.0), "timer: right keeps 6.667");
+    CHECK(near(DNTRegionInnerEdge(-1, 112, 16, nl, nr, &music), 76), "small native gap: at least 4 pt");
+    DNTIslandSpan wide = { 20, 380, 37 };
+    CHECK(near(DNTRegionInnerEdge(-1, leftInner, 16, nl, nr, &wide), 16) &&
+          near(DNTRegionInnerEdge(1, rightInner, 374, nl, nr, &wide), 374), "never past the outer edge");
+    DNTIslandSpan right = { nl, 320, 33.667 };
+    CHECK(near(DNTRegionInnerEdge(-1, leftInner, 16, nl, nr, &right), leftInner), "one-sided span moves one side");
+    DNTIslandSpan inside = { 120, 270, 30 };
+    CHECK(near(DNTRegionInnerEdge(1, rightInner, 374, nl, nr, &inside), rightInner), "never inward");
 }
 
 int main(void) {

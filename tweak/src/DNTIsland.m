@@ -1,44 +1,16 @@
 #import "DNTIsland.h"
 #import "DNTIslandRules.h"
 #import "DNTLog.h"
-#import <notify.h>
+#import "DNTStatusBar.h"
 
-static NSHashTable<UIView *> *sContainers;  // weak: every container laid out since activation
-static uint64_t sPublished;
-static BOOL sActive;
+static NSHashTable<UIView *> *sContainers;  // weak: every container laid out so far
+static DNTIslandSpan sLast;
+static BOOL sHadSpan, sPublished;
 static int sLogs;
-static int sToken = NOTIFY_TOKEN_INVALID;
 enum { DNTIslandLogLimit = 24 };
 
-// notifyd keeps a name's state only while someone is registered for it (test 16: with the token
-// cancelled, apps read 0). So SpringBoard keeps its registration for the life of the process.
-static void DNTIslandPublish(uint64_t state) {
-    if (sToken == NOTIFY_TOKEN_INVALID && notify_register_check(DNTIslandNotifyName, &sToken) != NOTIFY_STATUS_OK) {
-        sToken = NOTIFY_TOKEN_INVALID;
-        DNTLogError("island: notify registration failed; status bars stay native");
-        return;
-    }
-    uint32_t status = notify_set_state(sToken, state);
-    if (status != NOTIFY_STATUS_OK) {
-        DNTLogError("island: notify state not set (%{public}u)", status);
-        return;
-    }
-    sPublished = state;
-    notify_post(DNTIslandNotifyName);
-}
-
-void DNTIslandClear(void) {
-    DNTIslandPublish(0);
-}
-
-void DNTIslandActivate(void) {
-    sContainers = [NSHashTable weakObjectsHashTable];
-    sActive = YES;
-    DNTIslandPublish(DNTIslandEncode(1, NULL));
-}
-
 void DNTIslandNoteLayout(UIView *container) {
-    if (!sActive) return;
+    if (!sContainers) sContainers = [NSHashTable weakObjectsHashTable];
     [sContainers addObject:container];
     DNTIslandSpan span = { INFINITY, -INFINITY, 0 };
     for (UIView *view in sContainers) {
@@ -53,12 +25,17 @@ void DNTIslandNoteLayout(UIView *container) {
         span.maxY = fmax(span.maxY, CGRectGetMaxY(frame));
     }
     BOOL any = span.maxX > span.minX;
-    uint64_t state = DNTIslandEncode(1, any ? &span : NULL);
-    if (state == sPublished) return;
-    DNTIslandPublish(state);
+    if (sPublished && any == sHadSpan &&
+        (!any || (fabs(span.minX - sLast.minX) < 0.01 && fabs(span.maxX - sLast.maxX) < 0.01))) {
+        return;
+    }
+    sPublished = YES;
+    sHadSpan = any;
+    sLast = span;
     if (sLogs < DNTIslandLogLimit) {
         sLogs++;
         if (any) DNTLog("island: span x %{public}.2f–%{public}.2f, bottom %{public}.2f", span.minX, span.maxX, span.maxY);
         else DNTLog("island: no compact island in the status bar");
     }
+    DNTStatusBarSetSpan(any ? &span : NULL);
 }

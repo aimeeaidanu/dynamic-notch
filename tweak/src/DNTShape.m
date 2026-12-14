@@ -263,7 +263,7 @@ static void DNTContainerLayout(__unsafe_unretained UIView *container, SEL _cmd) 
     }
     DNTLayoutEars(container, screen, attached, ear);
     DNTLayoutBand(container, screen, attached, ear);
-    DNTIslandNoteLayout(container);  // 0.2.7: the span for the status bars
+    DNTIslandNoteLayout(container);  // 0.2.7+: the span for the status bars
 }
 
 static Ivar DNTObjectIvar(Class cls, const char *name) {
@@ -303,5 +303,4 @@ void DNTInstallShapeHook(uintptr_t springBoardBase) {
         return;
     }
     DNTLog("shape: notch corners installed (%d of %d background views)", found, DNTBackgroundIvarCount);
-    DNTIslandActivate();
 }

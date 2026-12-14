@@ -2876,6 +2876,56 @@ points tall) lowered the background radius for good, so the next expansion drew 
 
 **Status bar.** The 0.2.4 runtime log is still in 0.2.5. The design of option B waits for its export.
 
+### 8.27 M2 0.2.6: the physical notch as the geometric reference; status-bar findings
+
+**Device test 14 (owner, 0.2.5; `diagnostics/test14`).** The silhouette and the timer buttons are better.
+Over five expansions the buttons logged 38.67 × 38.67 and 38.33 × 38.67, radius 19.33 and 19.17, with 3
+circular layers each: circles every time. Remaining: the idle island's bottom corners look sharper than
+the physical notch.
+
+**Reference.** Apple's iPhone X notch template (PaintCode, "iPhone X Screen Demystified") is 30 pt tall,
+with 6 pt and 20 pt circular radii: 6 pt for the concave top ears and 20 pt for the convex bottom
+corners (HYPOTHESIS for that assignment; it matches the owner's observation that the physical bottom
+corners are rounder than 12.1 pt). Scaled to this notch's measured height (33.667 pt, §4):
+- ear 6.733 pt;
+- straight side 4.49 pt;
+- bottom 22.444 pt, all circular.
+
+The 0.36 × height rule is gone. The radii no longer depend on the island's size, so the curvature stays
+the same as the island grows or shrinks. At idle, a bottom radius at least as round as the physical one
+keeps the island inside the cut-out, so the visible shape is the notch itself.
+
+**Why the background is extended.** Core Animation limits a radius to half the layer's height, and the
+compact island is 33.667 pt tall (16.833 pt maximum). Apple's continuous `id0` curve also spans about
+1.5 × its nominal radius, which is what produced 0.2.2's S-curve. So 0.2.6:
+- moves the island-sized background views (fill, gain map, both key lines, shadow) 24 pt above the
+  island's top. The frame is computed from the island every layout, in Apple's layout pass, so it
+  animates with Apple and never accumulates. This also replaces the separate top bar;
+- gives them circular bottom corners of the notch radius plus their concentric offset;
+- keeps the ears as before (circular, tangent to the fill's side) and the outline fade-in below them;
+- leaves the content clip island-sized (its radius is capped at half its height; content sits well
+  inside the corners);
+- restores Apple's frames, radii and `id0` curve on a detached island.
+
+**Status bar (0.2.4 runtime log, `diagnostics/test14/statusbar-runtime.txt`).**
+- SpringBoard already has a native avoidance mechanism. `SBWindowSceneStatusBarManager` keeps
+  per-reason avoidance frames (`setAvoidanceFrame:reason:statusBar:animationSettings:options:`,
+  `_applyAvoidanceFrameToStatusBar:…`).
+- Only `_UIStatusBarVisualProvider_DynamicSplit` (the island layout) acts on them: `_cutoutWidthConstraint`,
+  `_cutoutCenterConstraint`, `avoidanceFrameUpdatedFromFrame:withAnimationSettings:options:`. So on
+  island phones the time and icons move aside for the island.
+- The notch providers (`_Split`, `_Split1170_Wide`) have a fixed `cutoutLayoutGuide` sized from
+  `+notchSize`, and no avoidance code.
+- SpringBoard can also hide status-bar parts (`SBStatusBarPartVisibilityAssertion`) and hides items tied
+  to visible aperture elements (`SBStatusBarStateAggregator`
+  `_systemApertureElementIsVisibleForStatusBarItem:`).
+- Each app picks its provider in-process from the display exclusion area (§4).
+- **Conclusion:** SpringBoard alone can move items only in its own status bars (Home Screen, Lock
+  Screen, Control Center), by making the notch provider there follow the avoidance frame. In apps it can
+  only hide parts. Native repositioning inside apps needs app-side code: a small hook in UIKit's notch
+  provider that applies the avoidance frame to its cutout guide. That is the owner's decision. The
+  runtime logger is removed (its output is saved).
+
 ## 9. Sources
 
 - Header and symbol sources:
@@ -2886,6 +2936,7 @@ points tall) lowered the background radius for good, so the next expansion drew 
 - Decompiles: [SuperChaoM/iPhone15-3_17.6.1_21G101_Restore](https://github.com/SuperChaoM/iPhone15-3_17.6.1_21G101_Restore),
   [EthanArbuckle/iPhone17-1_18.2_22C152_Restore](https://github.com/EthanArbuckle/iPhone17-1_18.2_22C152_Restore)
 - Status bar provider selection: [andyleenz/pixel3-ios ios16-red-status-bar.md](https://github.com/andyleenz/pixel3-ios/blob/main/docs/ios16-red-status-bar.md) (third-party, iOS 16.7)
+- Notch geometry reference: [PaintCode, iPhone X Screen Demystified](https://www.paintcodeapp.com/news/iphone-x-screen-demystified) (209 × 30 pt notch, 6 pt and 20 pt radii; §8.27)
 - Tweaks: listed in section 1.
 - Dopamine: [opa334/Dopamine](https://github.com/opa334/Dopamine) (`systemhook/src/common/common.c`,
   `launchdhook/src/jbserver/jbdomain_watchdog.c`, `DOJailbreaker.m`)

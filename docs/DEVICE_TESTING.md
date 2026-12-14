@@ -1278,3 +1278,16 @@ respring.
 4. About 20 s after the respring, export the `statusbar:` lines (category `tweak`) to `diagnostics/`.
 
 **Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch.
+
+### 11.25 Install and test 0.2.6 (owner, M2)
+
+0.2.6 changes only the SpringBoard dylib (RESEARCH §8.27). Install, then **respring**.
+
+1. Idle: the island's bottom corners match the physical notch's (no sharper corner outside the cut-out).
+2. Compact and expanded, and while growing, shrinking and squishing: each side is a concave ear, a
+   straight edge and a round bottom corner of the same curvature at every width. The top is always
+   covered, and there is no step at the ear.
+3. Music and timer together: the detached island is round, Apple's shape.
+4. Expanded timer: buttons stay circles (unchanged). Long timer readable.
+
+**Rollback:** reinstall 0.2.5 or the 0.1.6 baseline, or create the `.disabled` kill switch.

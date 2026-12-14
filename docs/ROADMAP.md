@@ -161,9 +161,12 @@ Progress:
 - [x] 0.2.4: circular timer buttons, silhouette limited to island-sized layers, read-only status-bar
   runtime log. Device test 13: buttons square after reopening; slight indentation at the ear.
 - [x] 0.2.5: silhouette aligned to Apple's fill, outline fade-in below the ears, circular layers follow
-  the button size, diagnostics consolidated. Awaiting device test 14 (DEVICE_TESTING §11.24).
-- [ ] Status-bar overlap, option B (owner, 2026-12-13): SpringBoard-side integration, designed from the
-  0.2.4 runtime log (RESEARCH §8.25).
+  the button size, diagnostics consolidated. Device test 14: better; buttons circular over repeated
+  expansions; idle bottom corners sharper than the notch.
+- [x] 0.2.6: notch-template geometry (ear 6.733, bottom 22.444, circular) at every size, using
+  extended native background layers. Awaiting device test 15 (DEVICE_TESTING §11.25).
+- [ ] Status-bar overlap: SpringBoard can reposition only its own status bars and can only hide parts in
+  apps; in-app repositioning needs a UIKit notch-provider hook (owner decision, RESEARCH §8.27).
 - [ ] Spacing and positioning polish.
 
 ## Out of scope

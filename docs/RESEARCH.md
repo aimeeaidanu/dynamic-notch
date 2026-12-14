@@ -2453,6 +2453,79 @@ message decodes, and it covers 18:39:00–18:42:26.
 - the release `.deb` (SHA-256 `634b3173…6652e25`), copied read-only to the gitignored
   `diagnostics/release/baseline-0.1.4/` with `SHA256SUMS`.
 
+### 8.19 Now Playing: investigation (no code change)
+
+**Observation (owner, 0.1.4 and 0.1.5).** The native timer works. Playback in a third-party music app shows no Now
+Playing element in the island. No archive so far covers media playback: tests 3b, 5 and 6 all log
+SpringBoard's MediaControls as `Not Playing`. So the cause has not been observed on
+device yet.
+
+**1. The element and its parts.**
+
+| Item | Evidence | Level |
+| --- | --- | --- |
+| SBUI exports `SBUISystemApertureElementIdentifierNowPlaying` (and `…ScreenMirroring`, `…Call`, `…TurnByTurn`, `…VoiceMemos`, `…AirDrop`, `…Hotspot`, `…LiveListen`, `…Stewie`, `…Timer`, `…LiveActivity`, `…Lock`, `…Focus`) | SDK TBD (iOS 16.4 contents) | confirmed |
+| The island's Now Playing views are in **MediaControls**: `MRUActivityNowPlayingViewController`, `MRUActivityNowPlayingView`, `…HeaderView`, `MRUActivityArtworkView`, `MRUActivityAccessoryView`, and the mirroring pair `MRUActivityMirroringView(Controller)`. `MRUActivityMirroringViewController` has the SBUI element property `associatedScenePersistenceIdentifier` | MediaControls TBD | confirmed |
+| MediaControls exports no `SystemAperture` symbol, and **SpringBoard exports no Now Playing or media element or provider class**. Its aperture element classes are the scene element, the provided-content element, the pill, charging and the recording indicator | SpringBoard and MediaControls TBDs | confirmed |
+| `com.apple.MediaRemoteUI` (MediaRemoteUI, SDK 16.4) is an installed system app | SpringBoard app library, test 6 log | confirmed (device) |
+| MediaRemoteUI never ran in tests 3b, 5 and 6 (no lines from the process) | archives | confirmed |
+
+**2. Owner process and capability check (inference, not proven).** SpringBoard has no class that wraps
+the MediaControls views as an element. So the Now Playing element is most likely published from
+outside SpringBoard, through SBUI's client side (`SBUISystemApertureElementSource`,
+`SBUISystemApertureElementPresentationSession`). The likely host is `MediaRemoteUI`; on-device evidence
+for that is pending (§11.16). Every client-side path known so far asks `SBUIIsSystemApertureEnabled`:
+- `activateWithElementProvider:` (`66b68`);
+- SBUI `63858` (`6386c`), which ClockAngel uses.
+
+Outside SpringBoard that function returns the cached `SBSIsSystemApertureAvailable()`, and that is NO
+on subtype 2532. This is confirmed in ClockAngel (`original NO`, §8.16, §8.17), and the code is the
+same shared-cache code in every process. That is exactly the timer's original failure (§8.13 B″). If
+this holds, **all** media apps are affected, not only that app. The island's Now Playing element is
+system-wide and fed by MediaRemote now-playing info, which that app publishes (the Lock Screen and
+Control Center players show it). This last point is a hypothesis until §11.16 compares Music with
+that app.
+
+**3. Existing disassembly reused (no new research).**
+- None of the 35 scanned subtype sites, 12 `SBUIIsSystemApertureEnabled` sites or 32 `SBEnableJindo`
+  sites is attributed to media code. MediaControls, MediaRemote and MediaRemoteUI were never scanned.
+- The excluded `26793c` and `3c0b14` and the 12 tier-B sites stay unattributed. Test 6 hit 8 tier-B
+  sites at startup, with no visible effect (`65dac`, `14dff0`, `1afcc8`, `25815c`, `3b4e80`, `457c0c`,
+  `4ab1d8`, `6c10d4`). None is tied to media.
+- Test 6 trace: SpringBoard callers `498438`, `7070e8` and `707150` got `SBUIIsSystemApertureEnabled`
+  NO with the latch undecided, before the aperture controller existed (the stock answer by design,
+  §8.4). From the run-2 windows:
+  - `7070e8` turns the answer into a negated flag (`eor w24, w0, #1`);
+  - `707150` picks a floating-point constant (`fcsel`), so it is layout code;
+  - `498438` branches on the answer and its purpose is unknown.
+  Whether any of them caches that early NO is **unknown**. None is shown to be media code.
+- The 0.1.5 SpringBoard dylib still has the 0.1.2 read-only trace (`DNTTrace`). It logs each new
+  unlisted S caller and each `SBUIIsSystemApertureEnabled` caller once, with image and offset. So a
+  playback test on the installed 0.1.5 shows whether SpringBoard, CoverSheet or MediaControls asks a
+  gate when playback starts. Test 6 used 27 of the 32 trace entries, so 5 remain for new callers.
+
+**4. Other integrations that would share the check (prediction from item 2, untested).**
+- Elements published from SpringBoard pass. Confirmed: the Focus notice (`SBNoticePresentableElement`,
+  test 6). Expected: lock/Face ID, charging and ringer.
+- Elements published from another process would fail as the timer did, unless that host is hooked:
+  - third-party Live Activities: each one's renderer, as ClockAngel is for Clock (§8.13);
+  - screen mirroring (MediaControls, the same presumed host as Now Playing);
+  - calls (ConversationKit exports `CNKSystemApertureElementLayoutUpdater` and references SBUI's
+    element API);
+  - Voice Memos, Maps turn-by-turn, AirDrop and Hotspot (host unknown).
+- PassKit exports its own `PKSystemApertureIsAvailable`, a separate gate that has not been examined.
+
+**5. Proposal for 0.1.6: none yet.** The evidence does not identify the process or the call. Under the
+rules ("Do not assume another process needs injection"), no hook is proposed until §11.16 shows one of
+the following cases, which runs on the installed 0.1.5 with no new build:
+
+| Case | Next step |
+| --- | --- |
+| **(a)** MediaRemoteUI (or another process) starts on playback, connects an aperture scene or element source, and SpringBoard logs no `Asked to register element` for Now Playing | Same failure as the timer. Candidate: the ClockAngel pattern scoped to that one process, with an identical hook, guards and kill switch. It needs a separate written proposal and one reviewer. A shared host with screen mirroring is an advantage |
+| **(b)** No other process takes part, and the SpringBoard trace shows a new caller at playback | An in-SpringBoard allowlist candidate. It needs its own disassembly evidence before promotion (§8.8) |
+| **(c)** Music works and the third-party app does not | App-specific; no tweak change |
+| **(d)** Registration happens but nothing shows | A presentation or geometry problem. M2 scope |
+
 ## 9. Sources
 
 - Header and symbol sources:

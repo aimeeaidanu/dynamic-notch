@@ -1003,3 +1003,43 @@ The only change from 0.1.4 is ClockAngel's crash guard (RESEARCH.md §8.18).
 **Stop** if a confirmation line is still missing after the timer has been shown in the island or on the
 Lock Screen, if `tripped` appears
 outside step 7, or under the §11.11 conditions.
+
+### 11.16 Now Playing evidence run on 0.1.5 (owner)
+
+This run collects the evidence that RESEARCH §8.19 needs. It uses the installed 0.1.5 with no new
+build, and both components armed as in §11.15. It is read-only and changes nothing on the phone. Keep
+the §11.15 restart budget.
+
+**Console.app filter.** Choose **Any** in the token bar, and include Info and Debug messages:
+
+- `process:MediaRemoteUI`
+- `subsystem:com.aimeeaidanu.dynamicnotch`
+- `category:Manager`: SpringBoard's `com.apple.SystemAperture:Manager` lines, such as `Asked to register element`
+- `message:SystemAperture`
+- `message:NowPlaying`
+
+Equivalent query for the archive (`log show --archive … --info --debug --style compact --predicate`):
+
+```
+process == "MediaRemoteUI"
+ OR subsystem == "com.aimeeaidanu.dynamicnotch"
+ OR (process == "SpringBoard" AND category == "Manager")
+ OR (process IN {"SpringBoard","mediaremoted"} AND (eventMessage CONTAINS[c] "aperture"
+     OR eventMessage CONTAINS[c] "MediaRemoteUI" OR eventMessage CONTAINS[c] "nowplaying"))
+```
+
+**Steps.**
+1. Respring once. Wait 30 s, then note the time.
+2. **Music app.** Play any song, press Home, and wait 10 s. Note whether the island shows anything
+   (compact artwork or waveform). Pause.
+3. **The third-party music app from the owner's report.** Play a song, press Home, and wait 10 s. Note the island state. Pause.
+4. Open the Lock Screen or Control Center player once, to confirm that the playing item is known to
+   the system.
+5. Collect the archive right away (§11.10 commands, `--start` at the time from step 1) into
+   `diagnostics/test7/test7.logarchive`, and check that its `Info.plist` exists.
+
+**What to report:** whether the island showed anything in steps 2 and 3. Do steps 2 and 3 within
+3 minutes, so the archive stays small. The agent then sorts the result into RESEARCH §8.19 cases (a)
+to (d).
+
+**Stop** under the §11.7 conditions. This run never needs a third respring.

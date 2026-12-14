@@ -148,6 +148,51 @@ layer, with no new capability hooks. Priorities:
 4. Compact and expanded positioning, spacing and animations.
 5. Auto Layout conflicts and the new SpringBoard error lines (§8.17), as they relate to 1–4.
 
+Progress:
+- [x] 0.2.0: notch shape and layout logging. Device test 9: shape unchanged (background views are
+  re-parented outside the container), metrics and frames logged (RESEARCH §8.22).
+- [x] 0.2.1: shape applied to the re-parented background layers. Device test 10: shape changed;
+  remaining issues in RESEARCH §8.23.
+- [x] 0.2.2: notch silhouette (top extension, concave ears, banded outline and shadow), compact
+  width cap 274 pt, stable-launch guard clearing. Device test 11: top attaches; sides read as an
+  S-curve.
+- [x] 0.2.3: three-section sides (ear, straight edge, smaller bottom radius), expanded timer buttons fit
+  left of the notch, compact cap removed. Device test 12: silhouette better; buttons became diamonds.
+- [x] 0.2.4: circular timer buttons, silhouette limited to island-sized layers, read-only status-bar
+  runtime log. Device test 13: buttons square after reopening; slight indentation at the ear.
+- [x] 0.2.5: silhouette aligned to Apple's fill, outline fade-in below the ears, circular layers follow
+  the button size, diagnostics consolidated. Device test 14: better; buttons circular over repeated
+  expansions; idle bottom corners sharper than the notch.
+- [x] 0.2.6: notch-template geometry (ear 6.733, bottom 22.444, circular) at every size, using
+  extended native background layers. Device test 15: pass; visual baseline (tag
+  `m2-0.2.6-visual-baseline`). Silhouette frozen unless a concrete defect is found.
+- [x] 0.2.7: status bars make room for the compact island. SpringBoard publishes the island span; a
+  UIKit status-bar dylib widens the notch provider's cutout in every app (RESEARCH §8.28). Device
+  test 16: no effect (hook target and notify state lifetime, §8.29).
+- [x] 0.2.8: status-bar hook on the guide setter, persistent notify state, no edge reserve. Device test
+  17: no change; apps never build a notch status bar, and the time region is not tied to the cutout.
+- [x] 0.2.9: SpringBoard moves the status bar's own regions around the island (app dylib removed,
+  RESEARCH §8.30). Device test 18: first visible move, but the wrong guides; the time left the screen.
+- [x] 0.2.10: SpringBoard moves the item views by their measured frames, clamped on screen, fading icons
+  that do not fit, in step with the island's animation (RESEARCH §8.31). Device test 19: works after
+  a respring, then Apple's item updates erase it; the idle pop moves the time.
+- [x] 0.2.11: shifts composed with Apple's display-item transform and alpha, re-placed on region updates,
+  cosmetic island animations ignored (RESEARCH §8.32). Device test 20: every item disappeared;
+  reverted.
+- [x] 0.2.12: back to 0.2.10's view-level placement with Apple's values as the base, re-placed on region
+  updates, cosmetic animations ignored (RESEARCH §8.33). Device test 21: pass (music, short and long
+  timers; time and battery fully visible); status-bar baseline (tag `m2-0.2.12-statusbar-baseline`).
+  Status-bar architecture frozen.
+- [x] 0.2.13: the Focus icon beside the time may fade when a long timer leaves no room (RESEARCH
+  §8.34). Device test 22: pass.
+
+## M2 close-out (done, 2026-12-14)
+
+- Device test 22 passed on 0.2.13: Focus fix, status-bar positioning and existing island features.
+- Baselines: `m2-0.2.6-visual-baseline` (silhouette), `m2-0.2.12-statusbar-baseline` (status bar),
+  `m2-0.2.13-baseline` (release; package in `diagnostics/release/baseline-0.2.13/`).
+- PR #4 merged. Next: M3, more native Dynamic Island features (separate PR).
+
 ## Out of scope
 
 - Other devices or firmware.

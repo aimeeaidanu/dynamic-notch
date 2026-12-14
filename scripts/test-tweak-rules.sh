@@ -3,7 +3,8 @@
 # table (tweak/src/DNTFingerprints.h): arming, crash guard, latch, pill token, call-site answers,
 # notch tolerance, load-order names, the TweakInject directory scan, the run-2 stub evidence the
 # call-site table depends on, the diagnostic caller trace (set, image names, frame words), and the
-# Live Activity client dylib's fingerprint, allowlist, answer and file-name rules.
+# Live Activity client dylib's fingerprint, allowlist, answer and file-name rules, and the 0.2.7
+# island span encoding and status-bar cutout rule.
 # The exact headers the tweak compiles are built with the CLT clang and run on the Mac. Nothing is
 # installed and no device is touched. Usage: scripts/test-tweak-rules.sh
 set -eu
@@ -13,9 +14,11 @@ trap 'rm -rf "$work"' EXIT
 
 cat > "$work/harness.c" <<'HARNESS'
 #include <stdio.h>
+#include <math.h>
 #include "DNTFingerprints.h"
 #include "DNTRules.h"
 #include "client/DNCRules.h"
+#include "DNTIslandRules.h"
 
 static int ok, bad;
 #define CHECK(cond, ...) do { if (cond) ok++; else { bad++; printf("bad: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -511,6 +514,71 @@ static void test_client(void) {
     CHECK(!DNTIsPeninsulaName(DNCOwnImageName) && DNTHasDylibSuffix(DNCOwnImageName), "client dylib name");
 }
 
+// 0.2.9: region inner edges beside the island (RESEARCH.md §8.30).
+static int near(double a, double b) { return fabs(a - b) < 0.001; }
+static void test_island(void) {
+    // Test 18 frames: time 47.5–84.5 (centre 66); cellular 285.33–304.67, network type 312–329,
+    // battery 336.33–363.67. Screen 390 pt.
+    DNTIslandSpan idle = { 343 / 3.0, 827 / 3.0, 101 / 3.0 }, bounce = { 111.67, 278.33, 34.33 };
+    DNTIslandSpan music = { 75, 312, 101 / 3.0 }, timer = { 66, 340, 101 / 3.0 };
+    DNTItem time[1] = { { 47.5, 84.5, 0, 0 } };
+    DNTItem right[3] = { { 856 / 3.0, 914 / 3.0, 1, 0 }, { 312, 329, 1, 0 }, { 1009 / 3.0, 1091 / 3.0, 0, 0 } };
+    CHECK(DNTPlaceItems(-1, time, 1, 390, NULL) == 0 && DNTPlaceItems(1, right, 3, 390, NULL) == 0 &&
+          !right[0].faded, "no span: native");
+    CHECK(DNTPlaceItems(-1, time, 1, 390, &idle) == 0 && DNTPlaceItems(1, right, 3, 390, &idle) == 0 &&
+          !right[0].faded && !right[1].faded, "idle island: native");
+    CHECK(DNTPlaceItems(-1, time, 1, 390, &bounce) == 0 && DNTPlaceItems(1, right, 3, 390, &bounce) == 0,
+          "idle bounce: native");
+    double dx = DNTPlaceItems(-1, time, 1, 390, &music);
+    CHECK(near(dx, -47 / 3.0) && 84.5 + dx <= 75 - DNTItemGap, "music: time moves the minimum left");
+    dx = DNTPlaceItems(1, right, 3, 390, &music);
+    CHECK(near(dx, 6) && right[0].faded && !right[1].faded && !right[2].faded,
+          "music: cellular fades, network type and battery move the minimum right");
+    dx = DNTPlaceItems(-1, time, 1, 390, &timer);
+    CHECK(near(dx, -74 / 3.0) && 47.5 + dx >= DNTScreenInset, "timer: time clears the island on screen");
+    dx = DNTPlaceItems(1, right, 3, 390, &timer);
+    CHECK(near(dx, 29 / 3.0) && right[0].faded && right[1].faded && !right[2].faded &&
+          1009 / 3.0 + dx >= 340 + DNTItemGap - 0.01 && 1091 / 3.0 + dx <= 390 - DNTScreenInset,
+          "timer: only the battery stays, fully visible");
+    DNTIslandSpan wide = { 30, 385, 33.667 };
+    dx = DNTPlaceItems(-1, time, 1, 390, &wide);
+    CHECK(near(dx, -106 / 3.0) && 47.5 + dx >= DNTScreenInset, "wide: time stops at the screen inset");
+    dx = DNTPlaceItems(1, right, 3, 390, &wide);
+    CHECK(near(dx, 43 / 3.0) && 1091 / 3.0 + dx <= 390 - DNTScreenInset && right[0].faded && right[1].faded &&
+          !right[2].faded, "wide: battery stops at the screen inset and never fades");
+    DNTItem edge[1] = { { 8, 40, 0, 0 } };
+    CHECK(DNTPlaceItems(-1, edge, 1, 390, &timer) == 0, "an item past the inset is not pushed back");
+    DNTIslandSpan inside = { 120, 270, 30 };
+    CHECK(DNTPlaceItems(-1, time, 1, 390, &inside) == 0 && DNTPlaceItems(1, right, 3, 390, &inside) == 0,
+          "never toward the island");
+    DNTIslandSpan oneSided = { 343 / 3.0, 290, 33.667 };
+    CHECK(DNTPlaceItems(-1, time, 1, 390, &oneSided) == 0 && DNTPlaceItems(1, right, 3, 390, &oneSided) > 0,
+          "a one-sided span moves one side");
+    CHECK(!right[0].faded, "the minimum move clears the island without fading");
+    // Left with Focus beside the time (test 21): time 27.67–64.67, Focus 69–82, long timer 83–317.33.
+    DNTItem left[2] = { { 83 / 3.0, 194 / 3.0, 0, 0 }, { 69, 82, 1, 0 } };
+    DNTIslandSpan longTimer = { 83, 952 / 3.0, 101 / 3.0 };
+    DNTIslandSpan farLeft = { 30, 952 / 3.0, 101 / 3.0 };
+    dx = DNTPlaceItems(-1, left, 2, 390, &farLeft);
+    CHECK(left[1].faded && !left[0].faded && 83 / 3.0 + dx >= DNTScreenInset - 0.01,
+          "left: Focus fades when the edge stops the group; the time stays on screen");
+    dx = DNTPlaceItems(-1, left, 2, 390, &longTimer);
+    CHECK(!left[1].faded && 82 + dx <= 83 - DNTItemGap, "left: Focus stays when the group fits");
+    DNTItem pixel[1] = { { 300, 310, 0, 0 } };
+    DNTIslandSpan odd = { 100, 300.1, 30 };
+    dx = DNTPlaceItems(1, pixel, 1, 390, &odd);
+    CHECK(near(dx * 3, round(dx * 3)) && 300 + dx >= 306.1, "moves are whole pixels, rounded away");
+    double nl = 343 / 3.0, nr = 827 / 3.0, nh = 101 / 3.0;
+    DNTIslandSpan pop = { 98.33, 292, 37.33 }, pop2 = { 95, 295, 37.67 }, long_ = { 83, 317.33, nh };
+    CHECK(DNTClassifySpan(NULL, nl, nr, nh) == DNTIslandNone, "no span: none");
+    CHECK(DNTClassifySpan(&idle, nl, nr, nh) == DNTIslandIdle && DNTClassifySpan(&bounce, nl, nr, nh) == DNTIslandIdle,
+          "notch-sized island and its bounce: idle");
+    CHECK(DNTClassifySpan(&pop, nl, nr, nh) == DNTIslandTransient && DNTClassifySpan(&pop2, nl, nr, nh) == DNTIslandTransient,
+          "idle tap pop: transient");
+    CHECK(DNTClassifySpan(&music, nl, nr, nh) == DNTIslandActive && DNTClassifySpan(&timer, nl, nr, nh) == DNTIslandActive &&
+          DNTClassifySpan(&long_, nl, nr, nh) == DNTIslandActive, "compact activities: active");
+}
+
 int main(void) {
     test_arming();
     test_guard_parse();
@@ -526,6 +594,7 @@ int main(void) {
     test_stubs();
     test_trace();
     test_client();
+    test_island();
     printf("%d ok, %d bad\n", ok, bad);
     return bad != 0;
 }

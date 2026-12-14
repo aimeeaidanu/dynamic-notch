@@ -7,9 +7,11 @@
 # rejects this package). Checks: rootless layout and arch, firmware pin, no maintainer scripts, and
 # exactly the two approved dylibs, each with its exact process filter (RESEARCH.md §8.14, §8.20):
 #   zDynamicNotch.dylib            Bundles=[com.apple.springboard]; MSHookFunction (1 call site:
-#                                  SBFEffectiveArtworkSubtype) and MSHookMessageEx (2 call sites, 3 hooks)
+#                                  SBFEffectiveArtworkSubtype) and MSHookMessageEx (4 call sites, 5 hooks;
+#                                  0.2.12: one call site for the two Split hooks)
 #   zDynamicNotch-Client.dylib     Bundles=[com.apple.ClockAngel, com.apple.MediaRemoteUI]; MSHookFunction
-#                                  only (1 call site: SBUIIsSystemApertureEnabled), no Objective-C hook
+#                                  (1 call site: SBUIIsSystemApertureEnabled) and, since 0.2.3,
+#                                  MSHookMessageEx (1 call site: SBUISystemApertureButton, ClockAngel only)
 # For each: arm64e new-ABI Mach-O, minos 16.4, rootless rpaths, CydiaSubstrate (ElleKit) via @rpath,
 # code signature, no other hooking or mutating import, its scope strings present and the excluded
 # scopes absent.
@@ -52,8 +54,10 @@ check "payload entries (files, symlinks, anything but directories) are exactly t
     "cmp -s '$work/files' '$work/expected-files'"
 
 # check_dylib NAME BUNDLES HOOK_IMPORTS (BUNDLES: the exact JSON array body, e.g. "a","b") N_MSHOOKFUNCTION N_MSHOOKMESSAGEEX "PRESENT…" "ABSENT…" ["ABSENT LINES…"] ["PRESENT LINES…"]
-# PRESENT/ABSENT match substrings; the LINES variants match whole strings, for a path that is a suffix of
-# another one (ld64 does not tail-merge these C strings, so each path is its own strings(1) line).
+# PRESENT/ABSENT match substrings. The LINES variants are for a legacy /var/mobile path that is a suffix
+# of its /var/jb one: they count only strings(1) lines that contain the path but not its /var/jb form.
+# (Not whole lines: a static array in __TEXT,__const can follow other constant bytes without a NUL,
+# which strings(1) prints as a prefix, as in 0.2.3.)
 check_dylib() {
     name=$1 bundle=$2 hooks=$3 want_fun=$4 want_msg=$5 present=$6 absent=$7 absent_lines=${8:-} present_lines=${9:-}
     bin="$work/root/$dir/$name.dylib"
@@ -119,8 +123,12 @@ check_dylib() {
     echo "== $name scope strings"
     for s in $present; do check "present: $s" "grep -qF -- '$s' '$out/strings'"; done
     for s in $absent; do check "absent: $s" "! grep -qF -- '$s' '$out/strings'"; done
-    for s in $present_lines; do check "present (whole string): $s" "grep -qxF -- '$s' '$out/strings'"; done
-    for s in $absent_lines; do check "absent (whole string): $s" "! grep -qxF -- '$s' '$out/strings'"; done
+    for s in $present_lines; do
+        check "present (own string): $s" "grep -F -- '$s' '$out/strings' | grep -vF -- '/var/jb$s' | grep -q ."
+    done
+    for s in $absent_lines; do
+        check "absent (own string): $s" "! { grep -F -- '$s' '$out/strings' | grep -vF -- '/var/jb$s' | grep -q .; }"
+    done
 }
 
 # 0.1.4 (RESEARCH.md §8.15): arm file and kill switch under the jailbreak root, shared by both dylibs;
@@ -130,28 +138,34 @@ kill=/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disable
 legacy_kill=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled
 legacy_arm=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
 
-# SpringBoard: unchanged scope (MSHookFunction on S; MSHookMessageEx on pill init + the shared
-# getter helper, called twice).
-check_dylib zDynamicNotch '"com.apple.springboard"' '_MSHookFunction\n_MSHookMessageEx\n' 1 2 \
+# SpringBoard: MSHookFunction on S; MSHookMessageEx on pill init, the shared getter helper (called
+# twice), the island container's layoutSubviews (0.2.0, notch shape, RESEARCH.md §8.22) and the notch
+# status bar hooks (0.2.9+: cutout guide setter; 0.2.12: regions update, one call site; §8.30–§8.33).
+# 0.2.11's display-item hooks hid every item (test 20) and must stay out.
+check_dylib zDynamicNotch '"com.apple.springboard"' '_MSHookFunction\n_MSHookMessageEx\n' 1 4 \
     "SBFEffectiveArtworkSubtype SBSEnableJindo SBEnableJindo SBUIIsSystemApertureEnabled
      SBSystemApertureStatusBarPillElementProvider SBUISystemApertureLayoutMetrics sensorRegionSize
-     minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape $arm $kill
+     minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape SBSystemApertureContainerView $arm $kill
+     _UIStatusBarVisualProvider_Split setCutoutLayoutGuide: cutoutLayoutGuide statusBarRegionsUpdated
      /var/mobile/Library/Logs/DynamicNotch/tweak.launches /var/jb/usr/lib/TweakInject/zDynamicNotch.dylib" \
     "interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
-     clockangel.launches com.apple.ClockAngel com.apple.MediaRemoteUI" \
+     clockangel.launches com.apple.ClockAngel com.apple.MediaRemoteUI com.aimeeaidanu.dynamicnotch.island
+     _updateComputedTransform _updateComputedAlpha" \
     "$legacy_arm" "$legacy_kill"
 
-# Client: one function hook in the exact allowlist, nothing from the SpringBoard side's scope.
-check_dylib zDynamicNotch-Client '"com.apple.ClockAngel","com.apple.MediaRemoteUI"' '_MSHookFunction\n' 1 0 \
+# Client: one function hook in the exact allowlist and the timer-button fit (0.2.3), nothing from the
+# SpringBoard side's scope.
+check_dylib zDynamicNotch-Client '"com.apple.ClockAngel","com.apple.MediaRemoteUI"' '_MSHookFunction\n_MSHookMessageEx\n' 1 1 \
     "SBUIIsSystemApertureEnabled SBSIsSystemApertureAvailable SBSEnableJindo com.apple.ClockAngel
      com.apple.MediaRemoteUI /Applications/ClockAngel.app/ClockAngel
      /Applications/MediaRemoteUI.app/MediaRemoteUI
      /System/Library/PrivateFrameworks/SpringBoardUIServices.framework/SpringBoardUIServices
-     /System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices $arm $kill" \
+     /System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices
+     SBUISystemApertureButton $arm $kill" \
     "SBFEffectiveArtworkSubtype SBEnableJindo SBSystemApertureStatusBarPillElementProvider
      SBUISystemApertureLayoutMetrics sensorRegionSize minimumScreenEdgeInsets _exclusionArea
-     interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
-     tweak.launches clockangel.launches clockangel.rate" \
+     SBSystemApertureContainerView interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
+     tweak.launches clockangel.launches clockangel.rate _UIStatusBarVisualProvider_Split" \
     "$legacy_arm" "$legacy_kill"
 
 [ "$fail" -eq 0 ] && echo "== ALL CHECKS PASSED" || { echo "== CHECKS FAILED"; exit 1; }

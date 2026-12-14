@@ -3,6 +3,8 @@
 #import "DNTEnvironment.h"
 #import "DNTGeometry.h"
 #import "DNTLog.h"
+#import "DNTShape.h"
+#import "DNTStatusBar.h"
 #import "DNTTrace.h"
 #import <dlfcn.h>
 #import <mach-o/dyld.h>
@@ -274,4 +276,6 @@ void DNTInstallHooks(const DNTTargets *targets) {
     memcpy(sPatchedEntry, entry, sizeof(sPatchedEntry));
     atomic_store_explicit(&sReady, true, memory_order_release);
     DNTLog("hooks: installed; ready (latch undecided until SB+0xda298 or SB+0x749360)");
+    DNTInstallShapeHook(targets->springBoardBase);  // cosmetic, inert until the latch says yes
+    DNTInstallStatusBarHook();                      // cosmetic, follows the shape hook's island span
 }

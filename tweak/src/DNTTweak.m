@@ -29,6 +29,11 @@ static void DNTStart(void) {
     DNTTargets targets;
     if (!DNTResolveTargets(&targets)) return;   // 5
     if (!DNTCrashGuardRecordAttempt(kDNTGuardPath, &history)) return;  // 6: counted from here on
+    // A launch that keeps SpringBoard's main queue running this long is not a crash loop: its record
+    // is cleared, so deliberate resprings never accumulate toward the trip.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, DNTGuardStableSeconds * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        DNTCrashGuardConfirm(kDNTGuardPath);
+    });
     long native = ((DNTSubtypeFunction)targets.subtypeSymbol)();  // 7: may run S's once-block
     if (native != DNTSubtypeNative) {
         DNTLogError("start: refusing, native SBFEffectiveArtworkSubtype() = %{public}ld, expected 2532", native);

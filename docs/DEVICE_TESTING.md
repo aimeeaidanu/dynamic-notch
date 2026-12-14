@@ -1179,3 +1179,225 @@ switch if a client misbehaves. The log category changes from `clockangel` to `cl
 
 **Rollback:** create the `.disabled` kill switch, respring, and run `killall ClockAngel MediaRemoteUI`.
 Or reinstall the 0.1.4 baseline `.deb`.
+
+### 11.19 Install and test 0.2.0 (owner, M2)
+
+0.2.0 changes only the SpringBoard dylib: notch-shaped island corners plus layout logging (RESEARCH
+§8.22). The client dylib is unchanged.
+
+1. Check the `.deb` SHA-256 against the PR, install it, and **respring**. ClockAngel and MediaRemoteUI
+   need no restart.
+2. Expected in Console (category `tweak`): `shape: notch corners installed`, then after the first island
+   appears, `metrics: …` lines and `shape: island {{x, y}, {w, h}} corner radius r` lines.
+3. Look at the island: top flush with the screen edge with square top corners, rounded bottom corners.
+   The detached minimal island (music + timer) should still be a full circle or pill.
+4. Screenshots, each with the island visible: idle Home Screen, compact music, compact timer, music and
+   timer together, expanded timer (touch and hold), expanded music, and an app with its status bar.
+5. Export the `metrics:` and `shape:` lines (category `tweak`) to `diagnostics/`. These drive the
+   status-bar, expanded-timer and spacing fixes.
+
+**Rollback:** reinstall the 0.1.6 baseline (`diagnostics/release/baseline-0.1.6/`), or create the
+`.disabled` kill switch and respring.
+
+### 11.20 Install and test 0.2.1 (owner, M2)
+
+0.2.1 applies the notch shape to the island's real background views (RESEARCH §8.22). Install the same
+way as §11.19: check the SHA-256 against the PR, install, and respring.
+
+1. Console (category `tweak`): `shape: notch corners installed (8 of 8 background views)`. When the first
+   wide island appears, a few `shape: _backgroundGroupingView … in …` and `shape: layer …` lines follow.
+2. Idle, compact music, compact timer, expanded timer and expanded music: square top corners flush with
+   the screen edge, rounded bottom corners. Touch and hold: no corner flicker during the squish.
+3. Music and timer together: the detached minimal island in the ear stays fully round.
+4. If the shape is still unchanged, export the `shape:` lines to `diagnostics/`.
+
+**Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch and respring.
+
+### 11.21 Install and test 0.2.2 (owner, M2)
+
+0.2.2 adds the notch silhouette (top extension and concave ears), the compact width cap and the
+stable-launch guard (RESEARCH §8.23). If `tweak.launches` says `tripped`, delete it first. Install, then
+respring.
+
+1. Console: `shape: notch corners installed (8 of 8 …)`. About 30 s later, `guard: launch confirmed
+   stable; record cleared`. After a long timer, `geometry: maximumCompactSize width 316.667 -> 274.000`.
+2. Idle, compact and expanded, including during expand and collapse and touch and hold: the island
+   meets the screen edge with smooth concave corners. No notch shows above it, and there are no seams.
+3. Music and timer together: the detached island stays fully round. Collapsing back shows no stray
+   black pieces.
+4. Long timer (over 1 hour): how much of the time and battery is still covered.
+5. Respring three times in a row: the tweak stays active.
+
+**Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch and respring.
+
+### 11.22 Install and test 0.2.3 (owner, M2)
+
+0.2.3 changes both dylibs: three-section sides in SpringBoard, and the timer-button fit in ClockAngel
+(RESEARCH §8.24). It also removes the 0.2.2 compact width cap.
+
+1. Install, **respring**, then `killall ClockAngel MediaRemoteUI`.
+2. Console: category `client`, `controls: timer button fit installed` (ClockAngel only). After the first
+   expanded timer, `controls: 2 timer buttons may shrink to fit beside the notch`.
+3. Sides, compact and expanded, including during animations: concave ear, then a straight edge, then
+   the rounded bottom, with no S-curve. The detached island stays round.
+4. Expanded timer: both buttons round and fully left of the notch. Pause and cancel work.
+5. Long timer (over 1 hour): full countdown readable.
+6. A screenshot of a compact timer and of music + timer on the Home Screen and in an app, for the
+   status-bar decision (RESEARCH §8.24).
+
+**Rollback:** reinstall the 0.1.6 baseline (respring, `killall ClockAngel MediaRemoteUI`), or create the
+`.disabled` kill switch.
+
+### 11.23 Install and test 0.2.4 (owner, M2)
+
+0.2.4 changes both dylibs (RESEARCH §8.25). Install, **respring**, then `killall ClockAngel MediaRemoteUI`.
+
+1. Expanded timer: both buttons are circles left of the notch, with centred symbols, and pause and
+   cancel work. Console, category `client`: `controls: button {{x, y}, {w, h}} radius r`, with w = h and
+   r = w / 2.
+2. The silhouette is unchanged from 0.2.3 in every state (ear, straight side, rounded bottom), and the
+   detached island is round.
+3. Long timer: full countdown readable.
+4. About 20 s after the respring, export the `statusbar:` lines (category `tweak`) to `diagnostics/`, with
+   screenshots of a compact timer and of music + timer on the Home Screen and in an app.
+
+**Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch.
+
+### 11.24 Install and test 0.2.5 (owner, M2)
+
+0.2.5 changes both dylibs (RESEARCH §8.26). Install, **respring**, then `killall ClockAngel MediaRemoteUI`.
+
+1. Expanded timer, then collapse and expand again at least five times, including a quick collapse
+   during the expansion: both buttons are circles every time. Symbols are centred, and press, pause and
+   cancel work. Console, category `client`: `controls: button … radius …, N circular layers`, with
+   w = h on every line.
+2. Each side of the island: concave ear, then one straight edge, then the rounded bottom. No step or
+   indentation where the ear meets the side, in compact, expanded and while animating. The detached
+   island is round.
+3. Long timer: full countdown readable.
+4. About 20 s after the respring, export the `statusbar:` lines (category `tweak`) to `diagnostics/`.
+
+**Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch.
+
+### 11.25 Install and test 0.2.6 (owner, M2)
+
+0.2.6 changes only the SpringBoard dylib (RESEARCH §8.27). Install, then **respring**.
+
+1. Idle: the island's bottom corners match the physical notch's (no sharper corner outside the cut-out).
+2. Compact and expanded, and while growing, shrinking and squishing: each side is a concave ear, a
+   straight edge and a round bottom corner of the same curvature at every width. The top is always
+   covered, and there is no step at the ear.
+3. Music and timer together: the detached island is round, Apple's shape.
+4. Expanded timer: buttons stay circles (unchanged). Long timer readable.
+
+**Rollback:** reinstall 0.2.5 or the 0.1.6 baseline, or create the `.disabled` kill switch.
+
+### 11.26 Install and test 0.2.7 (owner, M2)
+
+0.2.7 adds `zDynamicNotch-StatusBar.dylib` (all UIKit apps) and the island span in the SpringBoard dylib
+(RESEARCH §8.28). The silhouette is unchanged. Install, **respring**, then reopen the apps you test:
+apps already running before the respring keep their old status bar until relaunched.
+
+1. Timer and music compact, Home Screen and one or two apps: the time moves left and the icons move
+   right, clear of the island. Time and battery stay readable. Nothing overlaps the island.
+2. The island grows, shrinks and expands: the items follow with a smooth animation. When it returns to
+   the bare notch, the status bar is exactly as before.
+3. Music and timer together (detached island): the items clear both.
+4. Lock Screen and Control Center: no clipped or overlapping items.
+5. Logs: `statusbar: ready`, one `statusbar: … cutout … wide` line per process, `island: span …`
+   lines from SpringBoard. If `statusbar: cutout guide constraints not as expected` appears, send the
+   lines after it.
+
+**Rollback:** create the `.disabled` kill switch and respring (apps then stay native on relaunch), or
+reinstall the 0.2.6 baseline.
+
+### 11.27 Install and test 0.2.8 (owner, M2)
+
+0.2.8 fixes the status-bar dylib and the span publication (RESEARCH §8.29). The silhouette is
+unchanged. Install, **respring**, then quit and reopen the apps you test.
+
+1. Same checks as §11.26 (compact timer, music, both together, Home Screen, an app, Lock Screen).
+2. Privacy indicator: with the camera or microphone in use, the dot stays visible.
+3. Collect the log archive. Expect `statusbar: ready` in SpringBoard and in each app, one `statusbar: …
+   cutout … for island …` line per process, and a `statusbar: view …` dump after it. Any `statusbar:
+   inert …`, `no notch provider …` or `cutout guide …` line explains a failure.
+
+**Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
+
+### 11.28 Install and test 0.2.9 (owner, M2)
+
+0.2.9 removes `zDynamicNotch-StatusBar.dylib` and moves the status bar's own regions from SpringBoard
+(RESEARCH §8.30). The silhouette is unchanged. Install, **respring**.
+
+1. Compact timer, compact music and both together, on the Home Screen and in an app: the time moves
+   left and the icons move right as the island grows, then back as it shrinks.
+2. Privacy indicator (camera or microphone in use): the dot stays visible.
+3. Lock Screen and Control Center: nothing clipped.
+4. Collect the log archive. Expect `statusbar: region hook installed`, a `left region …` and a `right
+   region …` line with their constraints, and a `statusbar: view …` dump after the first compact island.
+
+**Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
+
+### 11.29 Install and test 0.2.10 (owner, M2)
+
+0.2.10 moves the status bar's items themselves, by their measured frames, in step with the island
+(RESEARCH §8.31). The silhouette is unchanged. Install, **respring**.
+
+1. Compact timer, compact music and both together, on the Home Screen and in an app: the time moves
+   left and stays on screen; the battery stays fully visible; icons that do not fit fade; the movement
+   lands with the island and reverses smoothly when it shrinks.
+2. Idle island: every item in its stock position.
+3. Privacy indicator (camera or microphone in use): the dot stays visible.
+4. Collect the log archive. Expect `statusbar: item hook installed`, `statusbar: left … right … by …`
+   lines, and a `statusbar: view …` dump after the first move.
+
+**Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
+
+### 11.30 Install and test 0.2.11 (owner, M2)
+
+0.2.11 composes the item shifts with Apple's own item updates and ignores cosmetic island animations
+(RESEARCH §8.32). The silhouette is unchanged. Install, **respring**.
+
+1. Start, cancel and restart timers and music several times; expand and collapse; switch apps. The
+   time and icons move aside every time and return to stock when the island is idle.
+2. Tap the idle notch repeatedly: the status bar does not move.
+3. With an activity showing, turn Focus or Wi-Fi on or off: the new icon appears in place.
+4. Privacy indicator (camera or microphone in use): the dot stays visible.
+5. Collect the log archive. Expect `statusbar: display item hooks installed`, `island: … activity` /
+   `idle` / `transient` lines, and `statusbar: left … right …` lines.
+
+**Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
+
+### 11.31 Install and test 0.2.12 (owner, M2)
+
+0.2.12 replaces 0.2.11, which hid every status-bar item (RESEARCH §8.33). The silhouette is unchanged.
+Install, **respring**.
+
+1. Idle: every status-bar item visible in its stock position, on the Home Screen, in apps and on the
+   Lock Screen.
+2. Start, cancel and restart timers and music several times; expand and collapse; switch apps. The
+   time and icons move aside every time and return to stock when idle.
+3. Tap the idle notch repeatedly: the status bar does not move.
+4. With an activity showing, turn Focus or Wi-Fi on or off: the new icon appears in place.
+5. Privacy indicator: the dot stays visible.
+6. Collect the log archive. Expect `statusbar: hooks installed`, `island: …` lines and
+   `statusbar: left … right …` lines.
+
+**Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
+
+### 11.32 Install and test 0.2.13 (owner, M2)
+
+0.2.13 is 0.2.12 plus one change: the Focus icon beside the time fades when a long timer leaves no room
+(RESEARCH §8.34). Install, **respring**.
+
+1. Focus on, long timer: Focus fades out, the time stays fully visible; Focus returns when the island
+   shrinks or goes idle.
+2. Focus on, compact music and short timer: Focus stays visible if it fits.
+3. Quick repeat of test 21: idle stock positions, repeated activities, the idle pop, privacy dot.
+
+**Rollback:** reinstall the 0.2.12 status-bar baseline (`diagnostics/release/baseline-0.2.12/`), or
+create the `.disabled` kill switch and respring.
+
+
+
+

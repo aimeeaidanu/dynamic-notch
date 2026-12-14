@@ -2692,6 +2692,463 @@ implements the §8.20 proposal in that form.
 This confirms the §8.20 hypothesis: MediaRemoteUI was blocked at the same client gate as ClockAngel.
 0.1.6 is the known-good baseline (tag `m1b-0.1.6-baseline`, `.deb` SHA-256 `b17b8329…f6ed0`).
 
+### 8.22 M2 0.2.0–0.2.1: notch shape and layout diagnostics
+
+**Shape.** The island is drawn by `SBSystemApertureContainerView` (probe run 2): background views
+(clipping view, key lines, shadow, black fill, gain map) with a continuous corner radius on every corner,
+and the element's content under the `_contentView` ivar. 0.2.0 hooks the container's own
+`-layoutSubviews` (`v16@0:8`, IMP in SpringBoard). After the original runs, and only once the latch is
+yes, it sets `maskedCorners` on the container and the background layers with a radius (depth ≤ 4, never
+inside `_contentView`). While the island touches the top edge and spans the screen centre, only the
+bottom corners are rounded, so the top meets the screen edge like the notch. Otherwise, for example the
+detached minimal island in the ear, all four corners are rounded. Apple's radius, curve and animations
+are kept. The hook is cosmetic: on an encoding, ivar or image mismatch it logs once and installs nothing.
+
+**Diagnostics** (for priorities 2–4): once per SpringBoard launch, the values of the
+`SBUISystemApertureLayoutMetrics` getters (`metrics: …`), and the screen frame and radius of the first
+24 distinct island sizes (`shape: island …`).
+
+**Device test 9 (owner, 0.2.0): shape unchanged.** The hook ran (`shape: notch corners installed`,
+frames logged), but the island looked exactly as before. Cause: the probe's
+`SBSystemApertureViewController` ivars `_containerBackgroundParent` and `_containerSubBackgroundParent`
+show that each container's background views are re-parented into shared parents, outside the
+container's subview tree. The visible black silhouette therefore lives outside the tree 0.2.0 walked.
+Logged frames: idle {{114.333, 0}, {161.333, 33.667}} (exactly the notch); compact 214–274 × 33.667 at
+y 0; expanded {{11.333, 0}, {367.333, 82}} r 41; bounce overshoot at y −1; and touch-down squish states
+inset by 4 pt (y 4, e.g. {{4, 4}, {382, 86.333}}). Metrics: compact 161.333–316.667 × 33.667, expanded
+min 367.333 × 84, corner radius 16.833–36.
+
+**0.2.1 correction.** After the original layout, the masked corners are applied to the layer trees
+(depth ≤ 5, mask layers included) of the container and of its background ivars wherever they are
+parented: `_backgroundGroupingView`, `_subBackgroundGroupingView`, `_blobEnablingBlackFillView`,
+`_gainMapView`, `_contentClippingView`, both key-line views and `_shadowView`. The element content
+layer is skipped. "Attached" now means top ≤ 5 pt, so the 4 pt squish doesn't flip the corners. A
+one-time dump (`shape: <ivar> … in <parent>`, `shape: layer …`: class, size, radius, curve, masked
+corners, clipping, mask, shadow path and filters) records how the silhouette is drawn. If 0.2.1 is still
+unchanged, that dump shows the remaining mechanism (for example a mask path or a blob filter on the
+shared parent).
+
+### 8.23 M2 0.2.2: notch silhouette, compact width cap, stable-launch guard
+
+**Device test 10 (owner, 0.2.1): shape changed.** The layer dump (`diagnostics/test10`) shows:
+- `_backgroundGroupingView` (in the shared background parent, root filter `colorInvertDisplayAware`)
+  holds the black fill (inset 0.67 pt, clips).
+- The sub-background view holds a backdrop, the dark key line (`plusL`, 1.67 pt outside the island),
+  the light key line (`CABackdropLayer`, `colorMatrix`), the shadow, and the gain map
+  (`CAGainMapLayer`).
+- Every rounded layer uses Apple's private corner curve `id0`. 0.2.1 set masked corners 12 (bottom
+  only) on all of them. There are no mask layers or shadow paths.
+
+Remaining defects:
+- The top could be uncovered: the touch-down squish (y 4) and transforms.
+- Square top corners looked abrupt.
+- The physical notch showed above the island.
+- Long timers covered the status bar.
+- The crash guard tripped after three deliberate resprings: records were never cleared.
+
+**0.2.2:**
+- **Silhouette.** Three black pieces (`DNTNotchPieceView`, non-interactive) inside
+  `_backgroundGroupingView`, below Apple's fill:
+  - a bar from 24 pt above the screen edge to 2 pt into the island;
+  - two 6 pt concave ears (quarter circles tangent to the screen edge and the island's sides) at the
+    screen edge. The 6 pt radius is a HYPOTHESIS for the physical notch's.
+
+  The pieces are subviews with autoresizing (bar flexible width, right ear flexible left margin), so
+  they follow Apple's animated resizes. Their frames are set in the same layout pass. A detached
+  island's pieces fade to alpha 0.
+- **Outlines and shadow.** The key lines and shadow get a band mask that hides everything above the
+  ears' lower end, so the outline starts where the ears meet the sides. An Apple mask would never be
+  replaced (none was seen).
+- **Status bar.** `maximumCompactSize` width is capped at 274 pt, the widest normal compact seen
+  (Now Playing). Native is 316.667: 161.333 notch + 2 × 77.667. iOS 18.2 derives
+  `maximumLeadingTrailingViewSize` from it (HYPOTHESIS for 16.4.1), so each side gets ≤ 56.333 pt and
+  the island stays ≥ 58 pt from the screen edges. A first step only: the notch ears are 114.333 pt
+  wide, so any compact content still covers part of the time and the battery.
+- **Crash guard.** 30 s after a recorded launch (main queue), the record is cleared. Only quick repeated
+  failures trip it now.
+
+### 8.24 M2 0.2.3: three-section sides, timer controls, status bar finding
+
+**Device test 11 (owner, 0.2.2).** The top edge attaches. The sides read as one S-curve: the 6 pt ear,
+about 11 pt of straight edge, and Apple's 16.833 pt bottom radius (half the height) run together.
+
+**Sides (0.2.3).** The ear radius is min(6, 0.18 h); the bottom radius is min(Apple's, 0.36 h).
+
+| | h | ear | straight | bottom |
+| --- | --- | --- | --- | --- |
+| Compact | 33.667 | 6 | 15.5 | 12.1 |
+| Expanded | 82 | 6 | 46.5 | 29.5 |
+
+- Every rounded background layer gets the new radius plus its own concentric offset (key lines +1.667,
+  fill −0.667, shadow −1).
+- The container's own layer keeps Apple's radius as the reference.
+- A detached island gets Apple's radii back.
+- The ear is a circular arc, tangent to the screen edge and to the side. Apple's `id0` bottom curve is
+  tangent to the side. The island height is unchanged.
+
+**Expanded timer controls (0.2.3, ClockAngel).** The two buttons need 122.27 pt left of the 161.333 pt
+obstructed-area guide, but only 103 pt is there (§8.17). UIKit broke `width == height` and the guide
+constraint, so the buttons crossed into the notch.
+- The client hooks `-[SBUISystemApertureButton didMoveToWindow]`.
+- On the next main-queue turn it replaces each button's 17 pt top and bottom pins with: centred,
+  preferred height `container − 34` (priority 750), at most that (999).
+- With Apple's 16 pt leading, 10 pt gap, `width == height` and the guide constraint, Auto Layout
+  shrinks the buttons to about 38.5 pt. They end at the notch's left edge, still square, with no broken
+  constraints.
+- If the exact pins aren't found, nothing changes (logged once).
+
+**Status bar (finding, not fixed).**
+- The notch leaves 114.333 pt per ear, and the status bar's time (left) and icons (right) sit in those
+  ears.
+- Apple's compact side views are about 56 pt (concentric area 33.667 + 2 × 10 insets; Now Playing is
+  274 pt wide in total), so any compact island reaches into both ears.
+- The detached minimal island sits in the right ear.
+- The 0.2.2 cap (274 pt) can't change that, and it limits a long timer's trailing text to 56 pt. 0.2.3
+  removes it, so long timers keep their native width.
+- Apps draw their own status bars, so SpringBoard can't move their items. A fix needs one of two
+  options (owner decision):
+  - (a) a small status-bar hook in apps that hides items under the island's current frame;
+  - (b) SpringBoard's status-bar data (`SBStatusBarStateAggregator`), disabling covered items for
+    every app. That needs a read-only look at the class on 16.4.1 first.
+
+### 8.25 M2 0.2.4: circular timer buttons, silhouette scope, status-bar runtime log
+
+**Device test 12 (owner, 0.2.3).** The three-section silhouette looks better. The expanded timer's pause
+and cancel buttons became rounded diamonds.
+
+**Cause (inference from the code; the 0.2.4 log confirms it).** The buttons live in ClockAngel's own
+window, which SpringBoard shows as a remote layer, so SpringBoard's shape code (`DNTApplyCorners`)
+never reaches them. `DNCControls` shrank them from 48.13 pt to about 38.5 pt, but their round
+background kept the radius Apple set for 48 pt, about 24 pt. A radius above half the side, on a
+continuous corner curve, draws as a rounded diamond.
+
+**0.2.4:**
+- **Buttons.** The ClockAngel hook moved to `-[SBUISystemApertureButton layoutSubviews]`.
+  - After Apple's layout, and again on the next main-queue turn, any layer in the button rounded
+    beyond half its shorter side is set to exactly half. That is the native ratio, so the button is a
+    circle again.
+  - The symbol, gestures and highlight stay Apple's.
+  - The same turn applies the 0.2.3 constraint fit once.
+  - The first fitted frames are logged (`controls: button …`).
+- **Silhouette scope.** `DNTApplyCorners` now changes only rounded layers within 6 pt of the island's
+  size: fill −1.3, key lines +3.3, shadow −2. Any smaller rounded layer in these trees keeps Apple's
+  shape.
+- **Status bar, option B, step 1 (read-only).** 20 s after launch, SpringBoard logs:
+  - the `*StatusBar*` class names in SpringBoard, UIKitCore, StatusKit(UI) and the SpringBoard
+    frameworks;
+  - the ivars and methods of the aggregator, publisher, manager, override, server and split
+    visual-provider classes (`statusbar: …`).
+
+  No status-bar object is messaged. Constraint for the next step: apps lay out their own status bar
+  from a per-device split provider (§4). So SpringBoard can change the status-bar *data* all apps
+  receive, but where apps place items is decided in each app. The log shows which native controls
+  16.4.1 offers.
+
+### 8.26 M2 0.2.5: fill-aligned silhouette, circular buttons that follow their size, consolidation
+
+**Device test 13 (owner, 0.2.4).**
+- The buttons are circles on the first expansion but square after reopening.
+- There is a slight indentation where the ear meets the side.
+- The newest archive in `diagnostics/` (`test11`) is from 0.2.2, so the 0.2.4 `statusbar:` lines are
+  still to be exported.
+
+**Indentation: cause.** The test 11 dump shows Apple's black fill (`_blobEnablingBlackFillView`)
+inset 0.667 pt inside the container: 235.7 × 32.3 in a 237 × 33.7 grouping view. The ears and bar were
+placed on the container's edge, so each ear ended 0.667 pt outside the visible straight side.
+- **0.2.5:** the bar and ears are laid out from the fill's frame in the grouping view. Each ear is a
+  quarter circle tangent to the screen edge and to the fill's side.
+- The fill's straight side then runs unbroken from the ear to Apple's bottom curve.
+- The outline (key lines) and shadow now fade in over one ear radius below the ears (gradient mask),
+  instead of starting with a hard edge next to the ear.
+
+**Square buttons: cause.** 0.2.4's clamp only lowered radii. A collapse transient (buttons a few
+points tall) lowered the background radius for good, so the next expansion drew squares. 0.2.5:
+- the circular layers are recognised once, while the button is a valid size (both sides ≥ 20 pt), by a
+  radius of at least 90 % of half the shorter side;
+- from then on, on every button layout and again on the next turn, their radius is half their current
+  shorter side, in both directions;
+- other layers, including the symbol and the press highlight, are untouched;
+- each new valid size is logged with the circular-layer count (`controls: button …`), up to 12, to
+  check repeated expansions.
+
+**Consolidation.** The layout metrics log, the frame log and the background layer dump are removed
+(their data is recorded in §8.22–§8.25). `DNTShape.m` is one module: corners, pieces, band.
+
+**Status bar.** The 0.2.4 runtime log is still in 0.2.5. The design of option B waits for its export.
+
+### 8.27 M2 0.2.6: the physical notch as the geometric reference; status-bar findings
+
+**Device test 14 (owner, 0.2.5; `diagnostics/test14`).** The silhouette and the timer buttons are better.
+Over five expansions the buttons logged 38.67 × 38.67 and 38.33 × 38.67, radius 19.33 and 19.17, with 3
+circular layers each: circles every time. Remaining: the idle island's bottom corners look sharper than
+the physical notch.
+
+**Reference.** Apple's iPhone X notch template (PaintCode, "iPhone X Screen Demystified") is 30 pt tall,
+with 6 pt and 20 pt circular radii: 6 pt for the concave top ears and 20 pt for the convex bottom
+corners (HYPOTHESIS for that assignment; it matches the owner's observation that the physical bottom
+corners are rounder than 12.1 pt). Scaled to this notch's measured height (33.667 pt, §4):
+- ear 6.733 pt;
+- straight side 4.49 pt;
+- bottom 22.444 pt, all circular.
+
+The 0.36 × height rule is gone. The radii no longer depend on the island's size, so the curvature stays
+the same as the island grows or shrinks. At idle, a bottom radius at least as round as the physical one
+keeps the island inside the cut-out, so the visible shape is the notch itself.
+
+**Why the background is extended.** Core Animation limits a radius to half the layer's height, and the
+compact island is 33.667 pt tall (16.833 pt maximum). Apple's continuous `id0` curve also spans about
+1.5 × its nominal radius, which is what produced 0.2.2's S-curve. So 0.2.6:
+- moves the island-sized background views (fill, gain map, both key lines, shadow) 24 pt above the
+  island's top. The frame is computed from the island every layout, in Apple's layout pass, so it
+  animates with Apple and never accumulates. This also replaces the separate top bar;
+- gives them circular bottom corners of the notch radius plus their concentric offset;
+- keeps the ears as before (circular, tangent to the fill's side) and the outline fade-in below them;
+- leaves the content clip island-sized (its radius is capped at half its height; content sits well
+  inside the corners);
+- restores Apple's frames, radii and `id0` curve on a detached island.
+
+**Status bar (0.2.4 runtime log, `diagnostics/test14/statusbar-runtime.txt`).**
+- SpringBoard already has a native avoidance mechanism. `SBWindowSceneStatusBarManager` keeps
+  per-reason avoidance frames (`setAvoidanceFrame:reason:statusBar:animationSettings:options:`,
+  `_applyAvoidanceFrameToStatusBar:…`).
+- Only `_UIStatusBarVisualProvider_DynamicSplit` (the island layout) acts on them: `_cutoutWidthConstraint`,
+  `_cutoutCenterConstraint`, `avoidanceFrameUpdatedFromFrame:withAnimationSettings:options:`. So on
+  island phones the time and icons move aside for the island.
+- The notch providers (`_Split`, `_Split1170_Wide`) have a fixed `cutoutLayoutGuide` sized from
+  `+notchSize`, and no avoidance code.
+- SpringBoard can also hide status-bar parts (`SBStatusBarPartVisibilityAssertion`) and hides items tied
+  to visible aperture elements (`SBStatusBarStateAggregator`
+  `_systemApertureElementIsVisibleForStatusBarItem:`).
+- Each app picks its provider in-process from the display exclusion area (§4).
+- **Conclusion:** SpringBoard alone can move items only in its own status bars (Home Screen, Lock
+  Screen, Control Center), by making the notch provider there follow the avoidance frame. In apps it can
+  only hide parts. Native repositioning inside apps needs app-side code: a small hook in UIKit's notch
+  provider that applies the avoidance frame to its cutout guide. That is the owner's decision. The
+  runtime logger is removed (its output is saved).
+
+**Device test 15 (owner, 0.2.6): pass.** The notch geometry is visually approved. Music, timer,
+expanded controls and simultaneous activities render correctly. 0.2.6 is the M2 visual baseline (tag
+`m2-0.2.6-visual-baseline`, `diagnostics/release/baseline-0.2.6/`, SHA-256 `f71d23b0…0035`). The
+silhouette is frozen unless a concrete defect is found.
+
+### 8.28 M2 0.2.7: the notch status bar makes room for the compact island (app-side)
+
+**Owner decision (2026-12-14):** an app-side UIKit hook, after §8.27.
+
+**Design.**
+- **SpringBoard publishes** the span of every visible island container that lies in the status-bar band
+  (top ≤ 47 pt and height ≤ 47 pt, the Split provider's height; an expanded island covers the bar and is
+  left out). It runs from the shape hook's layout pass, which does not change the silhouette.
+  - The span is the union of min x, max x and max y, in pixels, in the 64-bit state of the Darwin notify
+    name `com.aimeeaidanu.dynamicnotch.island` (`DNTIslandRules.h`).
+  - Every launch on the target clears the state first. Only an installed shape hook marks it active. A
+    stock, killed or tripped SpringBoard therefore leaves apps native.
+- **`zDynamicNotch-StatusBar.dylib`** loads into every UIKit process (filter `com.apple.UIKit`) and acts
+  only in an `.app` on the exact device with no DynamicPen* image.
+  - It hooks (0.2.7; 0.2.8 uses the guide setter, §8.29) `-[_UIStatusBarVisualProvider_Split setupInContainerView:]`, after checking that it is
+    Split's own method in UIKitCore, the encoding `@24@0:8@16`, and that `cutoutLayoutGuide` is `@16@0:8`.
+  - It skips `DynamicSplit`, which has its own avoidance.
+  - Outside SpringBoard it installs only if the state is already active. In SpringBoard, whose state is
+    still the previous launch's at that point, it installs only with the arm file.
+  - On each state change, the guide's width constraint (and its centre-X constraint, if there is one)
+    is set so the cutout covers the span. Apple's margin beyond the notch is kept, and the cutout is
+    never narrower than native.
+  - The cutout stops 64 pt short of each edge, so the time and the battery keep room (removed in 0.2.8,
+    §8.29).
+  - Changes animate with a 0.45 s critically damped spring. Apple's regions move the items; nothing is
+    hidden or drawn.
+- **Hypotheses for device test 16:**
+  - the guide has exactly one constant width constraint and at most one centre-X constraint (otherwise
+    it logs its constraints once and stays native);
+  - Apple's leading and trailing regions are pinned to the guide;
+  - the notch is centred (exclusion area 114.333–275.667 of 390, §2).
+
+### 8.29 Device test 16 (0.2.7) and the 0.2.8 correction
+
+**Result (owner):** the status bar still overlaps the compact island; the time and battery are partly
+covered. Archive: `diagnostics/test16/test16.logarchive`.
+
+**Findings (log):**
+- **SpringBoard published correct spans.** The idle island is 114.33–275.67 (the notch), the compact
+  timer 66.00–340.00 (bottom 33.67), and squish and expansion transitions in between. Expanded islands
+  were left out ("no compact island").
+- **The status-bar hook did not install in SpringBoard:** `notch provider setup or cutout guide not as
+  expected`. The test 14 dump lists every method of `_UIStatusBarVisualProvider_Split` (95), and
+  `setupInContainerView:` is not one of them (only DynamicSplit's own is). So 0.2.7's "Split's own
+  method" check failed correctly. The notch subclass's setup is in a class that was not dumped
+  (`FixedSplit`).
+- **No app logged anything** (MobileTimer, ClockAngel, MediaRemoteUI, the third-party music app and a
+  mail app ran). The only silent exit is "state not active". Cause (inference): SpringBoard cancelled its
+  notify registration right after each `notify_set_state`, and notifyd keeps a name's state only while
+  someone is registered. With no listener alive, apps read 0.
+- **Constraints:** not observed, because the hook never ran.
+- **64 pt rule:** it would also have failed. For the 66–340 island it caps the cutout at 326, 14 pt
+  short of the island's right edge (over the battery).
+
+**0.2.8:**
+- SpringBoard keeps its notify registration for its whole life.
+- The hook is on Split's own `setCutoutLayoutGuide:` (`v24@0:8@16`, confirmed in the test 14 dump,
+  UIKitCore). The first apply runs on the next main-queue turn, once the constraints are active.
+- The guide may be constrained as (A) a constant width with at most one centre-X, or (B) a left/leading
+  plus a right/trailing edge. Anything else logs the guide's constraints once and stays native.
+- Apple's cutout is computed from the guide's laid-out frame, minus the tweak's own offsets.
+- The edge reserve is removed. An edge moves only where the island reaches past Apple's cutout, to the
+  island plus Apple's margin (at least 4 pt), and stays on screen. Items that still do not fit sit under
+  the island.
+- **Diagnostics (once per process):**
+  - an `inert` line with the state value in apps;
+  - `no notch provider has set its cutout guide`, if the setter is never used (hypothesis: setup
+    stores the ivar directly);
+  - after the first applied span, the guide constraints and the status bar's view tree (classes, frames,
+    alpha). This shows whether Apple's regions follow the guide and what happens when they get narrow.
+- **Hypothesis:** the notch provider has no width-based item hiding (DynamicSplit's cutoff tables are its
+  own). If the trailing region is too narrow, the 0.2.8 dump decides between native options next.
+
+### 8.30 Device test 17 (0.2.8) and 0.2.9: SpringBoard moves the native regions
+
+**Result (owner):** overlap unchanged in compact music and timer, and the positions did not move.
+Archive: `diagnostics/test17/test17.logarchive`.
+
+**Findings (log, confirmed):**
+- **No app builds a notch status bar.** Every app that started (MobileTimer, ClockAngel, Spotlight,
+  MediaRemoteUI, Sileo and others) logged `ready`, then `island span received, but no notch provider has
+  set its cutout guide`. Only SpringBoard's setter fired. So SpringBoard draws the status bar seen over
+  apps too, and §8.27's "each app picks its provider in-process" does not describe the visible bar.
+  0.2.7's app-side dylib was unnecessary.
+- **SpringBoard's cutout guide** (`_UIStatusBarForegroundView`, one notch status bar):
+  - `guide.top = foreground.top`; `foreground.trailing = guide.trailing + 114.333`; `guide.width = 161.333`;
+    `guide.height = 33.667`.
+  - Two layout guides have `bottom = guide.bottom`, and one has `leading = guide.trailing + 6.667`
+    (the right region).
+  - The left (time) region has no horizontal constraint to the guide. Widening the guide can move only
+    the right region, never the time. 0.2.8 rejected this shape (width + one edge) and stayed native.
+- **Spans:** correct as in test 16.
+
+**DynamicSplit (§8.27, by inference):** Apple's island layout gets avoidance frames from SpringBoard
+and, from them, sets its cutout width and centre constraints. Both regions are pinned to that cutout,
+and per-width tables scale or hide items. The notch layout has none of this. So the equivalent here is
+to move the notch layout's own regions.
+
+**0.2.9 (SpringBoard only; the app dylib and the notify state are removed):**
+- Hooks Split's own `setCutoutLayoutGuide:` in SpringBoard (UIKitCore, `v24@0:8@16`) to collect status
+  bars.
+- The region guides are those whose `bottom` equals the cutout's bottom; it expects 2, else it logs and
+  stays native.
+- For each region it moves the constraint on its inner edge (the right/trailing edge of the left
+  region, the left/leading edge of the right one), or else its single centre-X. Apple's region layouts
+  then place the time and icons. Nothing is drawn, hidden or scaled.
+- An inner edge moves only where the island reaches past the notch, then keeps Apple's gap to the notch
+  (at least 4 pt) from the island. It never moves inward or past the region's outer edge.
+- Every span change animates with a 0.45 s critically damped spring and restores on shrink. Apple's
+  native frames are recorded before the first change.
+- **Diagnostics (once per SpringBoard launch):** each region's frame, its constraints and the chosen
+  constraint; after the first move, the status bar's view tree.
+- **Hypothesis:** the notch layout has no width-based item hiding. If the right region is too narrow
+  for its icons, the dump shows how Apple's region layout handles it; that decides the next step.
+
+### 8.31 Device test 18 (0.2.9) and 0.2.10: moving the items themselves
+
+**Test 18 (0.2.9):** the status bar moved for the first time, but the time left the screen and the
+icons did not move.
+- The two guides sharing the cutout's bottom are the time region (width 66.667, centre-X = foreground
+  leading + 66) and a full-width guide (width 390, trailing = foreground trailing), most likely Split's
+  `_mainRegionsLayoutGuide`. The icons sit in a third guide, the one whose leading = cutout trailing +
+  6.667.
+- The "inner edge" constraint 0.2.9 found on each was the guide's own content inset (`UILayoutGuide.trailing
+  = self.trailing − 5.667`, `UILayoutGuide.leading = self.leading + 25.5`), with the wrong sign: the time
+  ended at x −61…−24, and the trailing-aligned icons stayed put.
+- The items are direct subviews of `_UIStatusBarForegroundView` (music island): time
+  `_UIStatusBarStringView` −61…−24 (moved), cellular 285.3–304.7, network type 312–329, battery
+  336.3–363.7.
+- Spans arrive in quick steps during one transition (84.33–298.33, then 66–340 within 0.1 s; an idle
+  bounce at 111.67–278.33). Each restarted 0.2.9's 0.45 s spring.
+
+**0.2.10 (SpringBoard only, same hook):**
+- On every island layout, the foreground's item views (class `_UI…`, not containers, in the main row)
+  are measured by their own untransformed frame (`center`, `bounds`) and split by side.
+- Each side moves together by the smallest whole-pixel translation that keeps 6 pt from the island,
+  never toward it and never closer than 12 pt to the screen edge. Idle (span = notch) gives zero:
+  stock positions. Pure rule `DNTPlaceItems`, host-tested.
+- If the edge stops them short, right-side items that would still touch the island fade (alpha), and
+  the rest move only as far as they need. The time, the battery (`Battery`), the privacy indicator
+  (`Sensor`) and pills never fade. Apple's alpha is restored; if Apple changes it meanwhile, Apple's
+  value stands. A view whose transform Apple set is left alone.
+- **Timing:** inside Apple's animation block the change joins it; otherwise, if the island container
+  has a running `bounds`/`position` animation, a copy of it (class, curve, duration, begin time;
+  delegate removed) carries the change from the current presentation value; otherwise a 0.35 s spring.
+- Expected: music (75–312) time −15.67 pt, cellular fades, network type and battery +6 pt; timer
+  (66–340) time −24.67 pt, battery +9.67 pt, cellular and network type fade.
+- **Diagnostics:** one line per changed placement (shifts, counts, fades, timing source; 24 max) and a
+  view dump after the first move.
+
+### 8.32 Device test 19 (0.2.10) and 0.2.11: composing with Apple's item updates
+
+**Test 19 (0.2.10):** placement worked after a respring, then the time stopped moving, and the idle
+island's tap pop moved it.
+- `statusbar: an item has Apple's own transform` appeared at the first collapse; from then on the time
+  was skipped (`left +0.00 (0 items)`). Apple's `_UIStatusBarDisplayItem` sets its view's `transform`
+  and `alpha` from its own state (`-_updateComputedTransform`, `-_updateComputedAlpha`; iOS 16 runtime
+  headers). That erased the translation, and the cached record no longer matched, so the time looked
+  like Apple's.
+- The tap pop is reported as spans 98.33–292 / 95–295 with bottom 37.33–37.67, and the collapse bounce
+  as 111.67–278.33 with bottom 34.33. Every compact activity is exactly the notch height (bottom
+  33.67).
+- Placement never found the island's animation (`by an own 0.35 s spring` throughout).
+
+**0.2.11 (SpringBoard only):**
+- **Island state** (`DNTClassifySpan`, host-tested): no island; idle (within 3 pt of the notch, which
+  includes the bounce); activity (notch height ± 0.5 pt); transient (anything else, such as the pop).
+  A transient layout leaves the status bar as it was.
+- **Composition:** a region carries a shift, a display item a fade flag (weak map tables). Hooks on
+  `_UIStatusBarDisplayItem`'s own `_updateComputedTransform` and `_updateComputedAlpha` add them
+  after Apple computes its value. Apple's value is recomputed each time, so offsets cannot
+  accumulate, and a zero shift leaves Apple's value untouched. If Apple did not write (the view still
+  holds our last value), Apple's last value is the base.
+- **Lifecycle:** placement runs when the island state changes and after Split's own
+  `statusBarRegionsUpdated` (coalesced to the next main-queue turn), so new or re-laid-out items are
+  placed without an island resize. A new item joins its region's shift as soon as Apple computes its
+  transform.
+- Items are measured on screen minus the shift applied. Each side's shift is applied to every region
+  whose main-row items are on that side. The timing search now also covers the container's subviews.
+- All hooked and called methods are checked (own or inherited, encoding, UIKitCore); on any mismatch
+  it logs the method and encoding and stays native.
+
+### 8.33 Device test 20 (0.2.11) and 0.2.12: back to view-level placement
+
+**Test 20 (0.2.11): every status-bar item disappeared.**
+- At 02:47:09 a placement forced Apple's `_updateComputedTransform` and `_updateComputedAlpha` on
+  three items. From 02:47:11 the time was no longer found (`left +0.00 (0 items)`): its alpha was 0.
+  After that, one right-side fade flipped on and off every 1.5–2 s, through region updates and our
+  forced recomputes.
+- **Root cause:** Apple's computed values are not what the views show. Split drives item visibility
+  and animations on the views as well, so recomputing from outside Apple's own flow overwrote the live
+  rendering state, and the composition hooks then kept it. Calling or hooking these display-item
+  methods is dropped; `verify-tweak-package.sh` now fails if their selectors appear.
+- The island classification worked: pops and bounces were `transient` or `idle` and left the status
+  bar alone.
+
+**0.2.12 (from 0.2.10, SpringBoard only):**
+- Same item measurement, placement rule and fades as 0.2.10, on the item views only (`_UI…`
+  foreground subviews in the main row). Nothing of Apple's is called.
+- **Lifecycle fix (test 19):** what the view shows that is not our own last value is Apple's, and ours
+  goes on top of it. A view is never skipped. Idle hands Apple's values back; if Apple wrote since, its
+  value stands. Views we never touched are never written.
+- Placement reruns when the island state changes (0.2.11 classification) and after Split's own
+  `statusBarRegionsUpdated` (coalesced). Measurement ignores transforms, so reruns are idempotent.
+- Animation: joins the island's animation block if one is open, else a 0.4 s critically damped
+  spring from the current state. The search for the island's animation is removed: tests 19 and 20
+  never found one.
+
+### 8.34 Device test 21 (0.2.12, pass) and 0.2.13: Focus beside the time
+
+- Test 21: status-bar placement works with compact music, short and long timers; time and battery
+  stay fully visible. 0.2.12 is the status-bar baseline (`m2-0.2.12-statusbar-baseline`).
+- Remaining: the Focus icon is half under a long timer. On the notch layout it sits beside the time
+  (tests 19–20: two left-side items during timers). 0.2.12 never faded left-side items, so when the
+  screen edge stopped the group, Focus stayed under the island.
+- 0.2.13: on the left, only the time (the string view) is protected; Focus and other icons there may
+  fade like the right side's. The time then moves only as far as it needs. Nothing else changes.
+
 ## 9. Sources
 
 - Header and symbol sources:
@@ -2702,6 +3159,7 @@ This confirms the §8.20 hypothesis: MediaRemoteUI was blocked at the same clien
 - Decompiles: [SuperChaoM/iPhone15-3_17.6.1_21G101_Restore](https://github.com/SuperChaoM/iPhone15-3_17.6.1_21G101_Restore),
   [EthanArbuckle/iPhone17-1_18.2_22C152_Restore](https://github.com/EthanArbuckle/iPhone17-1_18.2_22C152_Restore)
 - Status bar provider selection: [andyleenz/pixel3-ios ios16-red-status-bar.md](https://github.com/andyleenz/pixel3-ios/blob/main/docs/ios16-red-status-bar.md) (third-party, iOS 16.7)
+- Notch geometry reference: [PaintCode, iPhone X Screen Demystified](https://www.paintcodeapp.com/news/iphone-x-screen-demystified) (209 × 30 pt notch, 6 pt and 20 pt radii; §8.27)
 - Tweaks: listed in section 1.
 - Dopamine: [opa334/Dopamine](https://github.com/opa334/Dopamine) (`systemhook/src/common/common.c`,
   `launchdhook/src/jbserver/jbdomain_watchdog.c`, `DOJailbreaker.m`)

@@ -555,6 +555,15 @@ static void test_island(void) {
     CHECK(DNTPlaceItems(-1, time, 1, 390, &oneSided) == 0 && DNTPlaceItems(1, right, 3, 390, &oneSided) > 0,
           "a one-sided span moves one side");
     CHECK(!right[0].faded, "the minimum move clears the island without fading");
+    // Left with Focus beside the time (test 21): time 27.67–64.67, Focus 69–82, long timer 83–317.33.
+    DNTItem left[2] = { { 83 / 3.0, 194 / 3.0, 0, 0 }, { 69, 82, 1, 0 } };
+    DNTIslandSpan longTimer = { 83, 952 / 3.0, 101 / 3.0 };
+    DNTIslandSpan farLeft = { 30, 952 / 3.0, 101 / 3.0 };
+    dx = DNTPlaceItems(-1, left, 2, 390, &farLeft);
+    CHECK(left[1].faded && !left[0].faded && 83 / 3.0 + dx >= DNTScreenInset - 0.01,
+          "left: Focus fades when the edge stops the group; the time stays on screen");
+    dx = DNTPlaceItems(-1, left, 2, 390, &longTimer);
+    CHECK(!left[1].faded && 82 + dx <= 83 - DNTItemGap, "left: Focus stays when the group fits");
     DNTItem pixel[1] = { { 300, 310, 0, 0 } };
     DNTIslandSpan odd = { 100, 300.1, 30 };
     dx = DNTPlaceItems(1, pixel, 1, 390, &odd);

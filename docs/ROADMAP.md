@@ -166,7 +166,7 @@ Progress:
 - [x] 0.2.6: notch-template geometry (ear 6.733, bottom 22.444, circular) at every size, using
   extended native background layers. Device test 15: pass; visual baseline (tag
   `m2-0.2.6-visual-baseline`). Silhouette frozen unless a concrete defect is found.
-- [ ] 0.2.7: status bars make room for the compact island. SpringBoard publishes the island span; a
+- [x] 0.2.7: status bars make room for the compact island. SpringBoard publishes the island span; a
   UIKit status-bar dylib widens the notch provider's cutout in every app (RESEARCH §8.28). Device
   test 16: no effect (hook target and notify state lifetime, §8.29).
 - [x] 0.2.8: status-bar hook on the guide setter, persistent notify state, no edge reserve. Device test
@@ -179,9 +179,17 @@ Progress:
 - [x] 0.2.11: shifts composed with Apple's display-item transform and alpha, re-placed on region updates,
   cosmetic island animations ignored (RESEARCH §8.32). Device test 20: every item disappeared;
   reverted.
-- [ ] 0.2.12: back to 0.2.10's view-level placement with Apple's values as the base, re-placed on region
-  updates, cosmetic animations ignored (RESEARCH §8.33). Device test 21 pending.
-- [ ] Spacing and positioning polish.
+- [x] 0.2.12: back to 0.2.10's view-level placement with Apple's values as the base, re-placed on region
+  updates, cosmetic animations ignored (RESEARCH §8.33). Device test 21: pass (music, short and long
+  timers; time and battery fully visible); status-bar baseline (tag `m2-0.2.12-statusbar-baseline`).
+  Status-bar architecture frozen.
+- [ ] 0.2.13: the Focus icon beside the time may fade when a long timer leaves no room (RESEARCH
+  §8.34). Device test 22 pending.
+
+**M2 close-out (after device test 22 passes):** merge PR #4; baselines `m2-0.2.6-visual-baseline`
+(silhouette) and `m2-0.2.12-statusbar-baseline` (status bar). Then the next milestone: more native
+Dynamic Island features (activities beyond Clock and Now Playing; calls, SOS and Face ID checks from
+the M1b list).
 
 ## Out of scope
 

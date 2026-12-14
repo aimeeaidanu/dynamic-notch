@@ -1385,5 +1385,19 @@ Install, **respring**.
 
 **Rollback:** create the `.disabled` kill switch and respring, or reinstall the 0.2.6 baseline.
 
+### 11.32 Install and test 0.2.13 (owner, M2)
+
+0.2.13 is 0.2.12 plus one change: the Focus icon beside the time fades when a long timer leaves no room
+(RESEARCH §8.34). Install, **respring**.
+
+1. Focus on, long timer: Focus fades out, the time stays fully visible; Focus returns when the island
+   shrinks or goes idle.
+2. Focus on, compact music and short timer: Focus stays visible if it fits.
+3. Quick repeat of test 21: idle stock positions, repeated activities, the idle pop, privacy dot.
+
+**Rollback:** reinstall the 0.2.12 status-bar baseline (`diagnostics/release/baseline-0.2.12/`), or
+create the `.disabled` kill switch and respring.
+
+
 
 

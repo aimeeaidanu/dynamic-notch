@@ -3139,6 +3139,16 @@ island's tap pop moved it.
   spring from the current state. The search for the island's animation is removed: tests 19 and 20
   never found one.
 
+### 8.34 Device test 21 (0.2.12, pass) and 0.2.13: Focus beside the time
+
+- Test 21: status-bar placement works with compact music, short and long timers; time and battery
+  stay fully visible. 0.2.12 is the status-bar baseline (`m2-0.2.12-statusbar-baseline`).
+- Remaining: the Focus icon is half under a long timer. On the notch layout it sits beside the time
+  (tests 19–20: two left-side items during timers). 0.2.12 never faded left-side items, so when the
+  screen edge stopped the group, Focus stayed under the island.
+- 0.2.13: on the left, only the time (the string view) is protected; Focus and other icons there may
+  fade like the right side's. The time then moves only as far as it needs. Nothing else changes.
+
 ## 9. Sources
 
 - Header and symbol sources:

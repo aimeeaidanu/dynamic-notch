@@ -74,9 +74,11 @@ static BOOL DNTOurFade(UIView *view) {
     return [sAppleA objectForKey:view] && view.alpha < 0.01;
 }
 
+// The time (the left side's string view), the battery, the privacy indicator and pills never fade. The
+// Focus icon beside the time may (0.2.13: half under a long timer in test 21).
 static BOOL DNTMayFade(UIView *view, int side) {
-    if (side < 0) return NO;  // the time's side: move only
     NSString *name = NSStringFromClass(view.class);
+    if (side < 0 && [name rangeOfString:@"StringView"].location != NSNotFound) return NO;
     return [name rangeOfString:@"Battery"].location == NSNotFound &&
            [name rangeOfString:@"Sensor"].location == NSNotFound &&  // privacy indicator
            [name rangeOfString:@"Pill"].location == NSNotFound;

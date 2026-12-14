@@ -60,6 +60,22 @@ static inline const DNCClient *DNCClientFor(const char *bundle, const char *exec
     return NULL;
 }
 
+// M3 (RESEARCH.md §8.35): every other process that loads SpringBoardUIServices (filter plist) observes
+// only: the answer stays native and the callers are logged, to find which processes would show island
+// content (calls, Maps, AirPods, …). The name used in logs: an Apple bundle identifier, else an Apple
+// executable's name, else "a third-party process" (no third-party identity). NULL: stay inert
+// (SpringBoard, where zDynamicNotch.dylib owns the gates).
+static inline const char *DNCObserverName(const char *bundle, const char *executable) {
+    if (bundle && strcmp(bundle, "com.apple.springboard") == 0) return NULL;
+    if (!executable) return NULL;
+    if (bundle && strncmp(bundle, "com.apple.", 10) == 0) return bundle;
+    if (strncmp(executable, "/System/", 8) == 0 || strncmp(executable, "/usr/", 5) == 0) {
+        const char *slash = strrchr(executable, '/');
+        return slash ? slash + 1 : executable;
+    }
+    return "a third-party process";
+}
+
 // The hooked answer: YES if the original already says YES, else the native Jindo flag, which is what
 // SBSIsSystemApertureAvailable returns on an island phone. Before `ready` the original stands.
 static inline int DNCEnabledAnswer(int ready, int original, int enableJindo) {

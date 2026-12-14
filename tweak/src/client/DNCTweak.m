@@ -1,7 +1,9 @@
-// DNCTweak.m: the Live Activity client dylib (RESEARCH.md §8.14, §8.20). One hook, in the allowlisted
-// processes only (kDNCClients): SBUIIsSystemApertureEnabled returns the native Jindo flag, as it does on
+// DNCTweak.m: the Live Activity client dylib (RESEARCH.md §8.14, §8.20, §8.35). One hook. In the
+// allowlisted processes (kDNCClients): SBUIIsSystemApertureEnabled returns the native Jindo flag, as it does on
 // an island phone, so the process's aperture scene publishes its element (the timer in ClockAngel,
-// Now Playing in MediaRemoteUI). Every failed step logs one reason and returns with nothing installed.
+// Now Playing in MediaRemoteUI). In every other process that loads SpringBoardUIServices, except
+// SpringBoard, it only observes: the answer stays native and each caller is logged once (M3 discovery).
+// Every failed step logs one reason and returns with nothing installed.
 #import "DNCControls.h"
 #import "DNCRules.h"
 #import "../DNTEnvironment.h"
@@ -36,10 +38,17 @@ static const DNCClient *sClient;
 static atomic_bool sReady;
 static _Atomic uintptr_t sSlots[DNCTraceSlotCount];
 static atomic_bool sFullLogged;
+static char sObserverName[128];
+static DNCClient sObserver;  // sClient == &sObserver: observe only, answers stay native
+
+static BOOL DNCObserving(void) {
+    return sClient == &sObserver;
+}
 
 #pragma mark - Identity, load rules, resolution (read-only)
 
-// Step 1: an allowlisted process: bundle identifier and resolved main executable both match.
+// Step 1: an allowlisted process (bundle identifier and resolved main executable both match), else an
+// observer (any other process that loads SpringBoardUIServices, except SpringBoard), else inert.
 static const DNCClient *DNCIdentify(const char **reason) {
     char dyldPath[PATH_MAX], resolved[PATH_MAX];
     uint32_t size = sizeof(dyldPath);
@@ -49,9 +58,18 @@ static const DNCClient *DNCIdentify(const char **reason) {
         return NULL;
     }
     const DNCClient *client = DNCClientFor(bundle, resolved);
-    if (!client) *reason = "process is not on the client allowlist";
-    else DNTLog("start: process %{public}s, executable %{public}s", client->bundle, resolved);
-    return client;
+    if (client) {
+        DNTLog("start: process %{public}s, executable %{public}s", client->bundle, resolved);
+        return client;
+    }
+    const char *name = DNCObserverName(bundle, resolved);
+    if (!name) {
+        *reason = "SpringBoard (zDynamicNotch.dylib owns it)";
+        return NULL;
+    }
+    strlcpy(sObserverName, name, sizeof(sObserverName));
+    sObserver = (DNCClient){ sObserverName, NULL, sObserverName };
+    return &sObserver;
 }
 
 // Step 2: no DynamicPen* image loaded in this process.
@@ -160,6 +178,11 @@ static void DNCLogCall(uintptr_t returnAddress, BOOL original, BOOL answer) {
     if (result != DNTTraceNew) return;
     char call[96];
     DNCDescribeCall(returnAddress, call, sizeof(call));
+    if (DNCObserving()) {
+        DNTLog("observe: %{public}s asks SBUIIsSystemApertureEnabled at %{public}s, native answer %{public}s (%{public}s thread)",
+               sClient->name, call, answer ? "YES" : "NO", pthread_main_np() ? "main" : "background");
+        return;
+    }
     DNTLog("enabled: SBUIIsSystemApertureEnabled original %{public}s, answer %{public}s, for call at %{public}s (%{public}s thread)",
            original ? "YES" : "NO", answer ? "YES" : "NO", call, pthread_main_np() ? "main" : "background");
 }
@@ -170,8 +193,8 @@ static BOOL DNCEnabledReplacement(void) {
     uintptr_t ra = (uintptr_t)ptrauth_strip(__builtin_return_address(0), ptrauth_key_return_address);
     BOOL original = sAvailable();
     int ready = atomic_load_explicit(&sReady, memory_order_acquire);
-    int jindo = ready && !original ? sEnableJindo() : 0;
-    BOOL answer = DNCEnabledAnswer(ready, original, jindo) ? YES : NO;
+    int jindo = ready && !original && !DNCObserving() ? sEnableJindo() : 0;
+    BOOL answer = DNCObserving() ? original : DNCEnabledAnswer(ready, original, jindo) ? YES : NO;
     if (ready) DNCLogCall(ra, original, answer);
     return answer;
 }
@@ -210,6 +233,10 @@ static void DNCStart(void) {
         return;
     }
     atomic_store_explicit(&sReady, true, memory_order_release);
+    if (DNCObserving()) {
+        DNTLog("hooks: installed; observing (SBUIIsSystemApertureEnabled stays native in %{public}s)", sClient->name);
+        return;
+    }
     DNTLog("hooks: installed; ready (SBUIIsSystemApertureEnabled answers SBSEnableJindo() in %{public}s)", sClient->name);
     if (sClient == &kDNCClients[0]) DNCInstallControlsHook();  // ClockAngel: expanded timer buttons
 }

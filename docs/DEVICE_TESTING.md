@@ -1398,6 +1398,27 @@ Install, **respring**.
 **Rollback:** reinstall the 0.2.12 status-bar baseline (`diagnostics/release/baseline-0.2.12/`), or
 create the `.disabled` kill switch and respring.
 
+## 12. M3
 
+### 12.1 Install and test 0.3.0 (owner, M3 test 23)
 
+0.3.0 changes no behavior: it maps which checks keep native island features off (RESEARCH §8.35). The
+client dylib now also loads, observe-only, in every process that loads SpringBoardUIServices.
+Install, **respring**, then wait 40 s (the gate map runs once, 35 s after launch). Note the time of each
+step:
+
+1. Plug in and unplug the charger.
+2. Flip the silent switch both ways.
+3. Connect AirPods (open the case near the phone), then disconnect.
+4. Lock and unlock with Face ID.
+5. Turn the flashlight on and off from Control Center.
+6. Start Maps navigation for a minute, then end it.
+7. A short call (not an emergency number), and a missed call if convenient.
+8. A third-party app with a Live Activity (a delivery, sports or timer app), if available: start it.
+9. Quick regression: timer, Now Playing, idle stock status bar.
+10. Collect the log archive. Expect `gatemap:` lines (functions, references, native sites) and
+    `observe:` lines from other processes.
+
+**Rollback:** reinstall the 0.2.13 baseline (`diagnostics/release/baseline-0.2.13/`), or create the
+`.disabled` kill switch and respring.
 

@@ -4,6 +4,7 @@
 #import "DNTGeometry.h"
 #import "DNTLog.h"
 #import "DNTShape.h"
+#import "DNTGateMap.h"
 #import "DNTStatusBar.h"
 #import "DNTTrace.h"
 #import <dlfcn.h>
@@ -278,4 +279,5 @@ void DNTInstallHooks(const DNTTargets *targets) {
     DNTLog("hooks: installed; ready (latch undecided until SB+0xda298 or SB+0x749360)");
     DNTInstallShapeHook(targets->springBoardBase);  // cosmetic, inert until the latch says yes
     DNTInstallStatusBarHook();                      // cosmetic, follows the shape hook's island span
+    DNTGateMapStart(targets->springBoardBase, targets->uiServicesBase);  // M3 diagnostics, read-only
 }

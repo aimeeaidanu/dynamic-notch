@@ -19,6 +19,7 @@ cat > "$work/harness.c" <<'HARNESS'
 #include "DNTRules.h"
 #include "client/DNCRules.h"
 #include "DNTIslandRules.h"
+#include "DNTGateRules.h"
 
 static int ok, bad;
 #define CHECK(cond, ...) do { if (cond) ok++; else { bad++; printf("bad: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -579,6 +580,39 @@ static void test_island(void) {
           DNTClassifySpan(&long_, nl, nr, nh) == DNTIslandActive, "compact activities: active");
 }
 
+static void test_gate(void) {
+    // BL / B at 0x1000 to 0x2000: imm26 = 0x400 words.
+    uint32_t calls[2] = { 0x94000400, 0x14000400 };
+    CHECK(DNTCodeRefersTo(calls, 2, 0, 0x1000, 0x2000) == DNTRefCall, "bl reaches the target");
+    CHECK(DNTCodeRefersTo(calls, 2, 1, 0x1004, 0x2004) == DNTRefBranch, "b reaches the target");
+    CHECK(DNTCodeRefersTo(calls, 2, 0, 0x1000, 0x2004) == DNTRefNone, "bl elsewhere is not a reference");
+    // adrp x8, page(+0x5000); add x8, x8, #0x123  at 0x10000 -> 0x15123.
+    uint32_t adr[3] = { 0xB0000028, 0xD503201F, 0x91048D08 };
+    CHECK(DNTCodeRefersTo(adr, 3, 0, 0x10000, 0x15123) == DNTRefAddress, "adrp + add forms the target");
+    CHECK(DNTCodeRefersTo(adr, 3, 0, 0x10000, 0x15124) == DNTRefNone, "adrp + add elsewhere is not a reference");
+    uint32_t other[2] = { 0xB0000028, 0x91048D29 };  // add x9, x9: another register
+    CHECK(DNTCodeRefersTo(other, 2, 0, 0x10000, 0x15123) == DNTRefNone, "add on another register is not a reference");
+    CHECK(DNTCodeRefersTo(adr, 1, 0, 0x10000, 0x15123) == DNTRefNone, "adrp at the end of the text");
+    int sb = 0, ui = 0;
+    for (int i = 0; i < DNTGateFunctionCount; i++) {
+        if (kDNTGateFunctions[i].image) ui++;
+        else sb++;
+    }
+    CHECK(sb == 24 && ui == 2, "gate table: 24 SpringBoard and 2 SpringBoardUIServices functions");
+    CHECK(kDNTGateFunctions[0].start == 0x70701c && kDNTGateFunctions[1].start == 0x498390,
+          "the two pre-latch callers lead the table");
+    // Client observers (0.3.0).
+    CHECK(!DNCObserverName("com.apple.springboard", "/System/Library/CoreServices/SpringBoard.app/SpringBoard"),
+          "SpringBoard: inert");
+    CHECK(strcmp(DNCObserverName("com.apple.InCallService", "/Applications/InCallService.app/InCallService"),
+                 "com.apple.InCallService") == 0, "Apple bundle: its identifier");
+    CHECK(strcmp(DNCObserverName(NULL, "/usr/libexec/somed"), "somed") == 0, "Apple daemon: its executable name");
+    CHECK(strcmp(DNCObserverName("org.example.app", "/private/var/containers/Bundle/Application/X/A.app/A"),
+                 "a third-party process") == 0, "third party: anonymous");
+    CHECK(!DNCClientFor("com.apple.InCallService", "/Applications/InCallService.app/InCallService"),
+          "observers are not enabled clients");
+}
+
 int main(void) {
     test_arming();
     test_guard_parse();
@@ -595,6 +629,7 @@ int main(void) {
     test_trace();
     test_client();
     test_island();
+    test_gate();
     printf("%d ok, %d bad\n", ok, bad);
     return bad != 0;
 }

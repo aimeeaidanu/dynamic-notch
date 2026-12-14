@@ -193,6 +193,17 @@ Progress:
   `m2-0.2.13-baseline` (release; package in `diagnostics/release/baseline-0.2.13/`).
 - PR #4 merged. Next: M3, more native Dynamic Island features (separate PR).
 
+## M3: more native Dynamic Island features (separate PR)
+
+Goal: the native features an island phone has: AirPods connections, charging, silent mode, calls,
+Maps navigation, Face ID, third-party Live Activities. Open the shared activation paths (RESEARCH
+§8.35), not each feature. Geometry and the status bar stay as in the M2 baselines.
+
+- [ ] 0.3.0: gate map (SpringBoard, read-only) and client discovery (observe-only in every process
+  that loads SpringBoardUIServices). Device test 23 pending.
+- [ ] 0.3.1: open the mapped paths (earlier latch, tier-B promotions, client allowlist).
+- [ ] Calls and Emergency SOS verified usable before their path is opened.
+
 ## Out of scope
 
 - Other devices or firmware.

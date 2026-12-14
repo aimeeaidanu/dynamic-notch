@@ -3149,6 +3149,56 @@ island's tap pop moved it.
 - 0.2.13: on the left, only the time (the string view) is protected; Focus and other icons there may
   fade like the right side's. The time then moves only as far as it needs. Nothing else changes.
 
+### 8.35 M3: shared activation mechanisms for native island features (0.3.0, investigation)
+
+The island features all go through one of three activation paths. M3 maps each feature to its path
+and then opens the path, not the feature.
+
+**A. SpringBoard's own elements** (charging `SBChargingSystemApertureElementProvider`, ringer/silent
+mode, Face ID lock glyph, flashlight, alert items through `SBSystemApertureAlertItemPresenter`, …).
+They are created by SpringBoard code that asks whether this is an island device, through:
+- **the subtype `S` at tier-B sites** (§8.3; Jindo flag + subtype, unattributed). Runtime traces from
+  tests 16–20 show eight are hit: `3b4e80`, `4ab1d8`, `14dff0`, `25815c` at startup, `6c10d4`,
+  `457c0c` later, and `1afcc8` right after a timer starts. All still get 2532.
+- **`SBUIIsSystemApertureEnabled` before the latch decides** (new finding, tests 16–20): SpringBoard
+  functions `70701c` (two calls) and `498390` call it once per launch at about +0.4 s after hooks, ~0.4 s
+  *before* the latch decides at the aperture controller's init, so they get NO. If they set up
+  components once (likely, one call per launch), those components run in non-island mode for the whole
+  session. This is a startup-ordering gap of the stage-1 latch, shared by every feature behind them.
+- excluded sites (privacy indicators, Face ID glyph `SBUI 1f0dc`/`63010`, `UISDisplayContext`) stay
+  excluded unless a feature needs them and evidence shows it is safe.
+
+**B. Out-of-process elements** (calls in InCallService, Maps navigation, AirPods/accessory cards,
+Clock timer, Now Playing). A process hosts an element through `SBUISystemApertureElementSource` /
+`SBSSystemApertureSceneCreationRequest`; SpringBoard hosts the scene in `SBSystemApertureSceneElement`
+(whose init asks `SBUIIsSystemApertureEnabled`, already YES). The client side asks
+`SBUIIsSystemApertureEnabled` in its own process (SBUI `63858` / `516fc`), which outside SpringBoard
+is exactly `SBSIsSystemApertureAvailable()` (2532: NO). So **one hook per process** activates any
+out-of-process feature: the client dylib's, already proven for ClockAngel and MediaRemoteUI. Adding a
+feature is adding its process to `kDNCClients` once evidence shows the process asks.
+
+**C. Live Activities** (third-party and Apple ActivityKit): `SBActivityManager` and the activity
+element observer in SpringBoard, gated by `_enableActivities:` (`da298`, allowlisted) and
+`SBUIIsSystemApertureEnabled` (YES). Third-party activities render from their archived views in
+SpringBoard's scene. Expected to work already (hypothesis); test 23 checks it. Apple apps whose
+activity UI is a hosted scene (Clock, Now Playing) need path B.
+
+**0.3.0 (diagnostics, no behavior change):**
+- **Gate map (SpringBoard, read-only, 35 s after launch, utility queue).** For the 26 unattributed
+  gate functions (`kDNTGateFunctions`) and every traced native call, it logs the nearest
+  Objective-C method before it (blocks and helpers are emitted after their method: a heuristic) and
+  the code that calls it, tail-calls it, forms its address (ADRP+ADD), or forms the address of a
+  constant block literal whose invoke it is. Pure rule `DNTCodeRefersTo`, host-tested.
+- **Client discovery.** The client dylib's filter adds `com.apple.SpringBoardUIServices`, so it loads
+  in every process that loads that framework. Outside the allowlist it only observes: the answer stays
+  native and each caller is logged once with the process (Apple bundle or executable name; a third-party
+  process is not named). SpringBoard is excluded.
+- Next (0.3.1, evidence-based): decide the latch earlier (tentatively at the first main-thread
+  `SBUIIsSystemApertureEnabled` call, as `da298` already does) if the map shows `70701c`/`498390` own
+  island features; promote tier-B sites that the map attributes to feature elements; add the observed
+  feature processes to the client allowlist. Calls and Emergency SOS only after their UI is verified to
+  remain usable.
+
 ## 9. Sources
 
 - Header and symbol sources:

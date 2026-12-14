@@ -164,7 +164,8 @@ Progress:
   the button size, diagnostics consolidated. Device test 14: better; buttons circular over repeated
   expansions; idle bottom corners sharper than the notch.
 - [x] 0.2.6: notch-template geometry (ear 6.733, bottom 22.444, circular) at every size, using
-  extended native background layers. Awaiting device test 15 (DEVICE_TESTING §11.25).
+  extended native background layers. Device test 15: pass; visual baseline (tag
+  `m2-0.2.6-visual-baseline`). Silhouette frozen unless a concrete defect is found.
 - [ ] Status-bar overlap: SpringBoard can reposition only its own status bars and can only hide parts in
   apps; in-app repositioning needs a UIKit notch-provider hook (owner decision, RESEARCH §8.27).
 - [ ] Spacing and positioning polish.

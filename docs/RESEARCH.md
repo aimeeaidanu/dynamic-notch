@@ -2926,6 +2926,11 @@ compact island is 33.667 pt tall (16.833 pt maximum). Apple's continuous `id0` c
   provider that applies the avoidance frame to its cutout guide. That is the owner's decision. The
   runtime logger is removed (its output is saved).
 
+**Device test 15 (owner, 0.2.6): pass.** The notch geometry is visually approved. Music, timer,
+expanded controls and simultaneous activities render correctly. 0.2.6 is the M2 visual baseline (tag
+`m2-0.2.6-visual-baseline`, `diagnostics/release/baseline-0.2.6/`, SHA-256 `f71d23b0…0035`). The
+silhouette is frozen unless a concrete defect is found.
+
 ## 9. Sources
 
 - Header and symbol sources:

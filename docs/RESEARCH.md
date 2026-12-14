@@ -2811,6 +2811,39 @@ constraint, so the buttons crossed into the notch.
   - (b) SpringBoard's status-bar data (`SBStatusBarStateAggregator`), disabling covered items for
     every app. That needs a read-only look at the class on 16.4.1 first.
 
+### 8.25 M2 0.2.4: circular timer buttons, silhouette scope, status-bar runtime log
+
+**Device test 12 (owner, 0.2.3).** The three-section silhouette looks better. The expanded timer's pause
+and cancel buttons became rounded diamonds.
+
+**Cause (inference from the code; the 0.2.4 log confirms it).** The buttons live in ClockAngel's own
+window, which SpringBoard shows as a remote layer, so SpringBoard's shape code (`DNTApplyCorners`)
+never reaches them. `DNCControls` shrank them from 48.13 pt to about 38.5 pt, but their round
+background kept the radius Apple set for 48 pt, about 24 pt. A radius above half the side, on a
+continuous corner curve, draws as a rounded diamond.
+
+**0.2.4:**
+- **Buttons.** The ClockAngel hook moved to `-[SBUISystemApertureButton layoutSubviews]`.
+  - After Apple's layout, and again on the next main-queue turn, any layer in the button rounded
+    beyond half its shorter side is set to exactly half. That is the native ratio, so the button is a
+    circle again.
+  - The symbol, gestures and highlight stay Apple's.
+  - The same turn applies the 0.2.3 constraint fit once.
+  - The first fitted frames are logged (`controls: button …`).
+- **Silhouette scope.** `DNTApplyCorners` now changes only rounded layers within 6 pt of the island's
+  size: fill −1.3, key lines +3.3, shadow −2. Any smaller rounded layer in these trees keeps Apple's
+  shape.
+- **Status bar, option B, step 1 (read-only).** 20 s after launch, SpringBoard logs:
+  - the `*StatusBar*` class names in SpringBoard, UIKitCore, StatusKit(UI) and the SpringBoard
+    frameworks;
+  - the ivars and methods of the aggregator, publisher, manager, override, server and split
+    visual-provider classes (`statusbar: …`).
+
+  No status-bar object is messaged. Constraint for the next step: apps lay out their own status bar
+  from a per-device split provider (§4). So SpringBoard can change the status-bar *data* all apps
+  receive, but where apps place items is decided in each app. The log shows which native controls
+  16.4.1 offers.
+
 ## 9. Sources
 
 - Header and symbol sources:

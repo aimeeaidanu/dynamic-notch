@@ -1247,3 +1247,18 @@ respring.
 
 **Rollback:** reinstall the 0.1.6 baseline (respring, `killall ClockAngel MediaRemoteUI`), or create the
 `.disabled` kill switch.
+
+### 11.23 Install and test 0.2.4 (owner, M2)
+
+0.2.4 changes both dylibs (RESEARCH §8.25). Install, **respring**, then `killall ClockAngel MediaRemoteUI`.
+
+1. Expanded timer: both buttons are circles left of the notch, with centred symbols, and pause and
+   cancel work. Console, category `client`: `controls: button {{x, y}, {w, h}} radius r`, with w = h and
+   r = w / 2.
+2. The silhouette is unchanged from 0.2.3 in every state (ear, straight side, rounded bottom), and the
+   detached island is round.
+3. Long timer: full countdown readable.
+4. About 20 s after the respring, export the `statusbar:` lines (category `tweak`) to `diagnostics/`, with
+   screenshots of a compact timer and of music + timer on the Home Screen and in an app.
+
+**Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch.

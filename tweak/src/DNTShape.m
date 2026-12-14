@@ -82,18 +82,25 @@ typedef struct {
     CALayer *keep;      // the container's own layer: keeps Apple's radius, the reference for the rest
     CACornerMask mask;
     CGFloat radius;     // bottom radius for a layer of the island's height
-    CGFloat height;     // the island's height
+    CGSize size;        // the island's size
 } DNTCorners;
+
+// Only the island's own silhouette layers: rounded, and within 6 pt of the island's size in both
+// directions (fill −1.3, key lines +3.3, shadow −2; test 10). Smaller rounded layers that may sit in
+// these trees keep Apple's shape.
+static const CGFloat kDNTSilhouetteSlack = 6.0;
 
 // Every rounded layer (and rounded mask layer) of a background view; stops at the element content.
 // Apple's layers are concentric with the island (radius + half their extra height: key lines +1.667,
 // fill −0.667, shadow −1), so each keeps that offset from the new radius.
 static void DNTApplyCorners(CALayer *layer, const DNTCorners *c, int depth) {
     if (!layer || layer == c->content || depth > DNTLayerMaxDepth) return;
-    if (layer.cornerRadius > 0) {
+    CGSize size = layer.bounds.size;
+    if (layer.cornerRadius > 0 && fabs(size.width - c->size.width) <= kDNTSilhouetteSlack &&
+        fabs(size.height - c->size.height) <= kDNTSilhouetteSlack) {
         if (layer.maskedCorners != c->mask) layer.maskedCorners = c->mask;
         if (layer != c->keep) {
-            CGFloat radius = MAX(0.5, c->radius + (CGRectGetHeight(layer.bounds) - c->height) / 2);
+            CGFloat radius = MAX(0.5, c->radius + (size.height - c->size.height) / 2);
             if (fabs(layer.cornerRadius - radius) > 0.01) layer.cornerRadius = radius;
         }
     }
@@ -277,7 +284,7 @@ static void DNTContainerLayout(__unsafe_unretained UIView *container, SEL _cmd) 
     CGFloat height = CGRectGetHeight(container.bounds), native = container.layer.cornerRadius;
     CGFloat ear = MIN(kDNTEarMax, kDNTEarRatio * height);
     DNTCorners corners = { content, container.layer, attached ? kDNTBottomCorners : kDNTAllCorners,
-                           attached ? MIN(native, kDNTBottomRatio * height) : native, height };
+                           attached ? MIN(native, kDNTBottomRatio * height) : native, container.bounds.size };
     DNTApplyCorners(container.layer, &corners, 0);
     for (int i = 0; i < DNTBackgroundIvarCount; i++) {
         UIView *view = DNTBackgroundView(container, i);

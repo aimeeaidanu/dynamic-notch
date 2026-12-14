@@ -157,9 +157,11 @@ Progress:
   width cap 274 pt, stable-launch guard clearing. Device test 11: top attaches; sides read as an
   S-curve.
 - [x] 0.2.3: three-section sides (ear, straight edge, smaller bottom radius), expanded timer buttons fit
-  left of the notch, compact cap removed. Awaiting device test 12 (DEVICE_TESTING §11.22).
-- [ ] Status-bar overlap: owner decision between an in-app status-bar hook and SpringBoard status-bar
-  data (RESEARCH §8.24).
+  left of the notch, compact cap removed. Device test 12: silhouette better; buttons became diamonds.
+- [x] 0.2.4: circular timer buttons, silhouette limited to island-sized layers, read-only status-bar
+  runtime log. Awaiting device test 13 (DEVICE_TESTING §11.23).
+- [ ] Status-bar overlap, option B (owner, 2026-12-13): SpringBoard-side integration, designed from the
+  0.2.4 runtime log (RESEARCH §8.25).
 - [ ] Spacing and positioning polish.
 
 ## Out of scope

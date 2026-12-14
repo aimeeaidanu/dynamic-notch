@@ -28,23 +28,41 @@ gate before it is passed.
    excluded from SpringBoard first; offline IPSW analysis deferred until shown to be needed).
 4. Decide the minimal gate set. Review gate.
 
-Status: **complete, pending the M1a review gate.** Run 1 (with DynamicPeninsula) is analysed in
+Status: **complete** (merged at the M1a review gate). Run 1 (with DynamicPeninsula) is analysed in
 RESEARCH.md §6, run 2 (clean baseline, probe 0.0.3) in §7. Every step 2 question is answered at L3
 (§7.9), the fingerprints are clean (§8.3), and the minimal gate set is one call-site-scoped
 `SBFEffectiveArtworkSubtype` hook (§8.4). No further diagnostic run is planned.
 
 ## M1b: minimal native island in the notch
 
-New `tweak/` package (`com.aimeeaidanu.dynamicnotch`, dylib `zDynamicNotch.dylib`), SpringBoard only.
-The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
+New `tweak/` package (`com.aimeeaidanu.dynamicnotch`): `zDynamicNotch.dylib` (SpringBoard) and, since
+0.1.3, `zDynamicNotch-ClockAngel.dylib` (`com.apple.ClockAngel` only, RESEARCH.md §8.14).
+The exact plan, with fingerprints and site offsets, is RESEARCH.md §8; the implementation record
+is §8.9.
 
-- **Guard layer**, which runs completely in `%ctor` **before any hook is installed**. If any check
+Status: **functional baseline reached in 0.1.4.**
+- Device test 6 showed the native Clock timer in the notch, compact and expanded, with both components
+  active (RESEARCH.md §8.17).
+- 0.1.4 is the known-good baseline. Its activation architecture is frozen, and no further capability
+  hook is planned.
+- Earlier history: 0.1.0–0.1.2 (§8.10–§8.11), the ClockAngel discovery (§8.13), 0.1.3 (§8.14), and
+  0.1.4's jailbreak-root shared state (§8.15, test 5 §8.16).
+- 0.1.5 corrects only the ClockAngel crash guard (§8.18). The 0.1.4 baseline is tagged
+  `m1b-0.1.4-baseline`.
+- 0.1.6 (§8.21): the Live Activity client dylib (ClockAngel + MediaRemoteUI) for native Now Playing,
+  with simplified safeguards (development policy in AGENTS.md). Next: other island features, then
+  geometry and visual polish (M2).
+- Remaining work: the M1b close-out below.
+The package is disabled by default until armed.
+
+- **Guard layer**, which runs completely in the constructor **before any hook is installed**. If any check
   fails, nothing is installed. Hooks that are installed but pass through while DynamicPeninsula runs
   are **not approved** (RESEARCH.md §6.9, §8.2).
   - exact target (iPhone14,7 / 16.4.1 / rootless);
-  - kill-switch file;
-  - crash guard: refuses on the third hooked launch within 10 minutes and stays off until its file is
-    deleted; it decides only after every other check passed, so clean refusals are never counted;
+  - arming: an arm file is required and the kill-switch file overrides it;
+  - crash guard: refuses on the third attempted launch within 10 minutes and stays off until its file is
+    deleted; it records the attempt after the read-only checks and before the first call into
+    SpringBoard code, so clean refusals are never counted (RESEARCH.md §8.7 risk 10);
   - fingerprint check of `SBFEffectiveArtworkSubtype`, every allowlisted call site and every hooked
     method against the run-2 words; on any mismatch, install nothing;
   - never coexist with DynamicPeninsula, and log a clear reason. `zDynamicNotch.dylib` sorts after
@@ -53,10 +71,10 @@ The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
     comparison), if its
     load-order self-check fails, or if any TweakInject dylib sorts after it
     (RESEARCH.md §6.9 option 3, validated in §7.6, final rules in §8.2; the residual risk of a later
-    load is for the owner to decide at this gate).
-- **Enable layer**: one `MSHookFunction` hook on `SBFEffectiveArtworkSubtype`, installed in `%ctor`.
+    load was accepted by the owner for supervised testing only).
+- **Enable layer**: one `MSHookFunction` hook on `SBFEffectiveArtworkSubtype`, installed in the constructor.
   It returns 2556 only to the 10 stage-1 call sites (matched by return address) and to the pill
-  provider's `init` (thread-local token), behind a once-decided latch. Every other direct caller gets
+  provider's `init` (a one-shot token owned by the calling thread), behind a once-decided latch. Every other direct caller gets
   2532; the `SBUIIsSystemApertureEnabled` site makes that function true for all its SpringBoard
   callers, as on an island phone (RESEARCH.md §8.4). No
   flag-side hook (the Jindo flag is on natively), no MobileGestalt writes, and apps keep their
@@ -69,20 +87,22 @@ The exact plan, with fingerprints and site offsets, is RESEARCH.md §8.
 Steps:
 
 1. Create `tweak/` (Theos subproject, shared `mk/toolchain.mk`) with the guard, resolution and
-   fingerprint checks, and no hooks yet. Build and verify locally.
-2. Add the enable layer, then the geometry layer, exactly as in RESEARCH.md §8.4–§8.5.
-3. Extend `scripts/verify-package.sh` (or a tweak-specific check) for the tweak package. Council
+   fingerprint checks, and no hooks yet. Build and verify locally. **Done.**
+2. Add the enable layer, then the geometry layer, exactly as in RESEARCH.md §8.4–§8.5. **Done.**
+3. A tweak-specific package check, `scripts/verify-tweak-package.sh` (`verify-package.sh` stays the
+   probe's strict read-only check), and the host test `scripts/test-tweak-rules.sh`. **Done.** Council
    review. Review gate.
-4. Supervised device test (each device action approved by the owner), against the acceptance list.
+4. Supervised device test (each device action approved by the owner), against the acceptance list,
+   in the staged order of DEVICE_TESTING.md §11.6.
 
 The probe can stay in the repo as a development-only diagnostic.
 
 **Acceptance on device (owner supervised):**
 
 - [ ] Idle island is invisible and fits inside the notch.
-- [ ] Timer Live Activity shows in compact, minimal and expanded states. Expansion and collapse use the native
+- [x] Timer Live Activity shows in compact, minimal and expanded states. *(Tests 6 and 8.)* Expansion and collapse use the native
       animation and haptics.
-- [ ] Now Playing, an incoming or ongoing call, and Emergency SOS are fully usable.
+- [ ] Now Playing, an incoming or ongoing call, and Emergency SOS are fully usable. Now Playing passes on 0.1.6 (device test 8, RESEARCH §8.21); calls and SOS untested.
 - [ ] Face ID unlock works and the lock glyph animates correctly, with no duplicate glyph.
 - [ ] Privacy indicators (camera and mic dots, recording indicator) stay visible and correct,
       including while the island is expanded. **Blocking**: by the plan's geometry an expanded island
@@ -103,12 +123,30 @@ is such evidence (RESEARCH.md §8.7 risk 9).
 The first removal candidate is `c5834` (`_completeStartupAfterMainSceneConnect:`), which is
 allowlisted on an untraced island-parity hypothesis (RESEARCH.md §7.7).
 
-## M2: polish
+## M1b close-out (done, 2026-12-13)
 
-- Make the idle and compact shapes follow the notch outline (the "ears"), with shadows and blend.
-- Landscape and orientation behavior, Reachability, and the always-on wallpaper dim state.
-- Tune the expanded layout margins for the wider notch.
-- Optional preferences, kept minimal.
+Device test 8 on 0.1.6 passed every functional check (RESEARCH §8.21):
+- Music and the third-party app: Now Playing compact and expanded, with native artwork, waveform and
+  controls;
+- the Clock timer, and the timer and music together (detached minimal island);
+- the Lock Screen and Control Center media players.
+
+0.1.6 is the known-good baseline: tag `m1b-0.1.6-baseline`, with the `.deb` in
+`diagnostics/release/baseline-0.1.6/`. Under the simplified policy (AGENTS.md), the unchecked items
+above are no longer merge blockers. They carry into M2 or are fixed when a regression is observed.
+**Privacy indicators are still unverified**; nothing suppresses them on purpose.
+
+## M2: notch-adapted island (separate PR)
+
+Goal: an island that looks designed for the notch, not an iPhone 14 Pro island moved up. Keep
+Apple's rendering, animations and interaction; change geometry only, in the SpringBoard geometry
+layer, with no new capability hooks. Priorities:
+
+1. Island shape and curvature matching the physical notch.
+2. Status-bar overlap, especially with two activities (the detached minimal island).
+3. Expanded timer controls intersecting the notch (RESEARCH §8.17: the buttons need about 19 pt more).
+4. Compact and expanded positioning, spacing and animations.
+5. Auto Layout conflicts and the new SpringBoard error lines (§8.17), as they relate to 1–4.
 
 ## Out of scope
 

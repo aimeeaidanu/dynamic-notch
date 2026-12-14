@@ -15,20 +15,32 @@ gestures and haptics. Do not reimplement them.
 - Personal use. Do not add compatibility layers, other devices, other firmwares or rootful/roothide builds.
 
 All runtime code must check the exact target first (`DNPIsExactTarget` or its successor) and
-stay completely inert on mismatch.
+stay inert on mismatch.
+
+## Development policy (owner, 2026-12-13)
+
+Personal tweak, one device: prioritize functionality, simplicity and speed. Order of work: native
+Now Playing and other Dynamic Island features first, then geometry and visual polish.
+- Keep safeguards light: the manual kill switch, the SpringBoard crash-loop guard, and runtime checks
+  that address concrete compatibility risks (exact device, symbol ownership, function fingerprints,
+  DynamicPeninsula loaded). No extra guards for hypothetical failures.
+- No mandatory reviews, council rounds or per-step approval gates. Self-review, run the local tests,
+  build, and stop at the installation gate.
+- Don't block on hypothetical regressions or exhaustive checklists; investigate real regressions when
+  observed. Don't investigate other tweaks without concrete evidence of interference.
+- Keep docs short: record what was found and decided, not speculative risk analysis.
 
 ## Hard safety rules
 
-1. **Never connect to, install on, respring or modify the iPhone** without explicit owner approval
-   for that specific action in the current session. `gmake install`/`do` (and every `*install`
+1. **Never connect to, install on, respring or modify the iPhone** without the owner's approval. `gmake install`/`do` (and every `*install`
    goal) are blocked unless `DN_ALLOW_DEVICE_INSTALL=1` is set. Agents never set it.
 2. Do not disable DynamicPeninsula or alter the owner's other tweaks.
 3. **No persistent MobileGestalt modification**. Do not write to
    `com.apple.MobileGestalt.plist` or any other cache. Do not modify iOS system files. Do not
    weaken security controls.
-4. Preserve Face ID, privacy indicators (camera/mic dots, recording indicator), emergency calls
-   and normal system behavior. If something unexpected happens at runtime (missing class,
-   unexpected signature, unexpected geometry), **fail safe**: do nothing and log once.
+4. Preserve iOS security and privacy functionality: Face ID, privacy indicators (camera/mic dots,
+   recording indicator), emergency calls. If a hooked symbol or fingerprint does not match, do
+   nothing and log once.
 5. Ask before installing Mac dependencies or changing system-wide Mac configuration.
 6. Local builds only. **No GitHub Actions / CI.**
 7. Never commit proprietary binaries (SDKs, dyld caches, decrypted frameworks), device dumps,
@@ -37,15 +49,14 @@ stay completely inert on mismatch.
 
 ## Engineering rules
 
-- Verify private API signatures (probe report, type encodings, disassembly) **before** writing a
-  hook. Record the evidence in `docs/RESEARCH.md`.
-- Keep confirmed findings and hypotheses apart, and label them as such.
+- Check a private function's signature and bytes before hooking it; keep the fingerprint in code.
+  Note key findings briefly in `docs/RESEARCH.md`, with hypotheses labeled as such.
 - Check upstream licenses before reusing any code. As of M0, **no upstream code is reused**:
   VisibleIsland and DynamicNotLand have no license, and DynamicCowTS is GPL-3.0. The only vendored
   third-party files are the MIT-licensed Council skill (`.agents/skills/council/`), which is an agent
   process document, not product code.
 - Keep code minimal, modular and readable. Use one Theos subproject per package
-  (`probe/`, later `tweak/`). Shared build settings live in `mk/toolchain.mk`.
+  (`probe/`, `tweak/`). Shared build settings live in `mk/toolchain.mk`.
 - Code compiles with `-Wall -Wextra -Werror` and ARC.
 - Never use assertions or exceptions that can take down SpringBoard. Guard, log and return instead.
 - The probe stays strictly read-only. It installs no hooks and calls no setters. It sends only the
@@ -57,6 +68,9 @@ stay completely inert on mismatch.
 ```sh
 (cd probe && rm -rf packages && gmake package FINALPACKAGE=1)   # gmake clean keeps stale .debs
 scripts/verify-package.sh probe/packages/*.deb
+(cd tweak && rm -rf packages .theos && gmake package FINALPACKAGE=1)
+scripts/verify-tweak-package.sh tweak/packages/*.deb
+scripts/test-tweak-rules.sh && scripts/test-decode-rules.sh
 scripts/disasm-words.sh diagnostics/probe-report.txt [Function]
 ```
 
@@ -68,7 +82,9 @@ Use `gmake` (GNU make 4.x), not `/usr/bin/make` (3.81). Theos lives at `~/theos`
 ```
 mk/toolchain.mk        shared Theos target/toolchain settings and install safety rail
 probe/                 M0 read-only SpringBoard diagnostic (no hooks)
-scripts/               local package verification and offline disassembly helpers
+tweak/                 M1b tweak, stage 1 (zDynamicNotch.dylib in SpringBoard, zDynamicNotch-Client.dylib
+                       in ClockAngel and MediaRemoteUI only; disabled until armed)
+scripts/               package verification (probe and tweak), host rule tests, offline disassembly
 docs/                  architecture, research, toolchain, device testing, roadmap
 diagnostics/           (gitignored) device reports pulled with owner approval
 .agents/skills/council vendored upstream council skill (see its UPSTREAM.md)
@@ -77,11 +93,11 @@ diagnostics/           (gitignored) device reports pulled with owner approval
 
 ## Workflow
 
-Development happens on branches with PRs into `main`. Each milestone stops at a review gate.
-The coordinating reviewer issues the next assignment. Do not begin behavior-changing hooks or
-device installs before that gate is passed.
+Development happens on branches with PRs into `main`. Implement, self-review, run the local tests and
+build the package, then stop at the installation gate: the owner installs and tests. Reviews are
+optional (see below).
 
-## Council review
+## Council review (optional; only when the owner asks)
 
 The skill is vendored at `.agents/skills/council/` (upstream `t3dotgg/tstack` at
 `1a1d7b076a633d31a33b2f3b984b7f9a9351246d`; see `UPSTREAM.md`). The settings below override the

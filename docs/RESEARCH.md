@@ -1135,17 +1135,24 @@ for every caller in SpringBoard (§8.4).
 | Layout selectors, encodings, constants | §7.5 | **L3** |
 | Notch rect and corner radius | `{{114.333, 0}, {161.333, 33.667}}`, 47.33 pt | L4 |
 | Clean hook fingerprints | `SBFEffectiveArtworkSubtype` (17 words), `SBSEnableJindo` (5), the 10 stage-1 sites and 12 stage-2 rows, the pill `init` and two layout methods (§8.3) | **L3, clean** |
-| Minimal gate set | One call-site-scoped `SBFEffectiveArtworkSubtype` hook, 10 sites in stage 1 (§8) | Decided, pending the M1a gate |
+| Minimal gate set | One call-site-scoped `SBFEffectiveArtworkSubtype` hook, 10 sites in stage 1 (§8) | Decided at the M1a gate |
 
 No new diagnostic run is needed for M1b.
 
 ## 8. M1b implementation plan
 
-Supersedes the §6.8 draft. Nothing here is implemented. It starts only after the M1a review gate,
+**Status (M1b): implemented in `tweak/` as stage 1, pending the M1b review gate and the supervised
+device test (DEVICE_TESTING.md §11).** The coordinator approved this plan with the decisions recorded
+in §8.9, which also holds the implementation evidence. M1b changed four things, each marked "M1b"
+below: arming (step 2), the crash-guard record now
+comes before the native call (risk 10, §8.2 steps 6–7), the pill token is a global owner slot cleared
+in `@finally` (§8.4), and the hooks are plain C (`MSHookFunction` / `MSHookMessageEx`), not Logos.
+
+Supersedes the §6.8 draft. It started only after the M1a review gate,
 and its device test needs the owner's approval for each device action. Revised after round 1 of the
 M1a-final council: the stage-1 allowlist is tier A only, the crash counter is a launch-rate guard, and
 `-interSensorRegionInWindowSpace` is not hooked. Revised after round 2: the crash guard decides and
-writes only in step 7, the add-image callback is registered before the hooks, S's replacement waits
+writes only in step 7 (step 6 since M1b), the add-image callback is registered before the hooks, S's replacement waits
 for a `ready` flag, the pill token is consumed unconditionally, and the privacy-dot overlap is an
 expected, blocking item (§8.7 risk 8). Revised after round 3: the own-path check uses `realpath`,
 the latch is decided on the main thread and includes the notch check, a `DynamicPen*` image seen by
@@ -1160,6 +1167,12 @@ add-image callback and the main thread cannot overwrite each other.
   **`zDynamicNotch.dylib`** (§7.6), filter `com.apple.springboard` only, depends on ElleKit
   (`MSHookFunction`, `MSHookMessageEx`). Shared settings from `mk/toolchain.mk`; ARC and
   `-Wall -Wextra -Werror`; no assertions or exceptions.
+- M1b: the control file says `Depends: mobilesubstrate, firmware (>= 16.4), firmware (<< 16.5)`.
+  ElleKit provides `mobilesubstrate` on Dopamine; the probe packages, which declared the same
+  dependency, installed on the device twice. The dylib links `CydiaSubstrate` through `@rpath`, which
+  ElleKit's framework satisfies. The hooks are plain C functions installed with `MSHookFunction` and
+  `MSHookMessageEx`; no Logos, so the generated code is exactly what `tweak/src/` shows.
+  `scripts/verify-tweak-package.sh` checks the package (§8.9).
 - C signatures: `long SBFEffectiveArtworkSubtype(void)` (a 64-bit value in `x0`, §7.3; the replacement
   must return `long`, not `int`) and `BOOL SBSEnableJindo(void)`.
 - Logging: os_log subsystem `com.aimeeaidanu.dynamicnotch`, one line per decision, no in-image
@@ -1167,23 +1180,31 @@ add-image callback and the main thread cannot overwrite each other.
 
 ### 8.2 `%ctor` order (everything before any hook)
 
-Any failed step logs one reason and returns with nothing installed. Steps 1–6 write nothing; only
-step 7 writes (the launch record or the `tripped` marker).
+Any failed step logs one reason and returns with nothing installed. Steps 1–5 write nothing. M1b
+(risk 10): the crash-guard record is now step 6, the first write, and it comes **before** step 7, the
+first call into SpringBoard code. Before M1b the record followed the native call, so a crash or hang
+inside that call would never have been counted.
 
 1. Exact target: SpringBoard, `iPhone14,7`, build `20E252`, `/var/jb` (the probe's `DNPIsExactTarget`
    logic).
-2. Kill switch: `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` exists → stop.
+2. Arming (M1b): the kill switch
+   `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled` exists, or its `lstat` fails
+   with anything but `ENOENT` → stop (a symlink there, even a dangling one, counts as present). Otherwise
+   the arm file `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` must exist as a
+   regular file (`lstat`, so not a symlink), or stop. An installed, unarmed package therefore does nothing, and unarmed launches are never counted.
 3. Crash guard, read-only check. The file `/var/mobile/Library/Logs/DynamicNotch/tweak.launches` holds
    either `tripped` or the wall-clock times (`time(NULL)`, decimal, one per line) of the last one or
-   two launches in which the hooks were installed (one after the first such launch, two after that),
-   **in the order they were written** (step 7). Stop if the file exists but
-   is unreadable or malformed, or contains `tripped`. Nothing is written here, so a clean refusal in
-   steps 4–6 never counts toward the guard. A missing file means no history. Deleting the file clears
+   two **attempted** launches (step 6; one after the first such launch, two after that),
+   **in the order they were written**. Stop if the file exists but
+   is unreadable, not a small regular file (opened with `O_NOFOLLOW | O_NONBLOCK`), malformed, or contains
+   `tripped`. Nothing is written here, so a clean refusal in
+   steps 4–5 never counts toward the guard. A missing file means no history. Deleting the file clears
    every refusal state (tripped, malformed, unreadable).
 4. DynamicPeninsula and load-order guard (§6.9 option 3, validated in §7.6). File names are the last
    path component, compared with `strcmp` (byte order, as observed on the device):
    1. refuse if any loaded image's name starts with `DynamicPen` (`strncasecmp(name, "DynamicPen", 10)`,
-      as the probe does);
+      as the probe does); refuse if more than 4096 images are loaded (run 2: about 1124), so the scan
+      is bounded without skipping any;
    2. refuse unless our own image is the installed `zDynamicNotch.dylib`: with `dladdr` on a function
       in our dylib, the last path component of `dli_fname` must be exactly `zDynamicNotch.dylib`, and
       `realpath(dli_fname)` and `realpath("/var/jb/usr/lib/TweakInject/zDynamicNotch.dylib")` must
@@ -1203,7 +1224,10 @@ step 7 writes (the launch record or the `tripped` marker).
       case) also refuses;
    5. refuse if any `.dylib` in `/var/jb/usr/lib/TweakInject` sorts after `zDynamicNotch.dylib`, so
       that no injected tweak can install a hook on S after ours. Bounded `readdir` (at most 512
-      entries; refuse when the bound is hit or the directory cannot be read). This is deliberately
+      entries; refuse when the bound is hit, the directory cannot be opened, or a `readdir` call
+      fails). `readdir` returns NULL both at the end and on error, so `errno` is cleared before each
+      call and a NULL with nonzero `errno` refuses (`load: refusing, TweakInject directory read
+      failed`) instead of being taken as the end of a possibly truncated listing. This is deliberately
       conservative: it also refuses for a tweak whose filter excludes SpringBoard. In run 2 none of the
       30 loaded TweakInject images other than the probe sorts after `zDynamicNotch.dylib` (checked
       against the private report); the full on-disk list was not recorded;
@@ -1211,17 +1235,19 @@ step 7 writes (the launch record or the `tripped` marker).
       they exist. No other image is detected by name or refused (§7.6; the source names no third-party
       tweak).
 5. Resolve and verify (§8.3). Any failure → stop.
-6. Native value: call `SBFEffectiveArtworkSubtype()` once, before any hook (a once-cached,
-   side-effect-free MobileGestalt read, §7.3). Require **2532**; save it.
-7. Crash-guard decision and launch record, only after steps 4–6 passed. Create
+6. Crash-guard decision and launch record (M1b: moved ahead of the native call), only after steps 1–5
+   passed. Create
    `/var/mobile/Library/Logs/DynamicNotch/` (0755) if missing. A stored time `t` is recent when the
    signed difference `now − t` is at most 600 s, so a time in the future (clock set back) also counts
    as recent; a backwards clock step can therefore trip the guard early, which is the fail-safe
-   direction. If two times are stored and both are recent, this would be the third hooked launch within 10 minutes:
+   direction. If two times are stored and both are recent, this would be the third attempted launch within 10 minutes:
    atomically write `tripped` and stop. A tripped guard stays tripped until the owner deletes the file.
    Otherwise atomically write the **later-written** stored time, if any, followed by `now` (write order,
    never the numerically larger value), with data protection class D (`NSFileProtectionNone`) so that the
    file stays readable when SpringBoard starts before the first unlock. If any write fails, stop.
+7. Native value: call `SBFEffectiveArtworkSubtype()` once, before any hook (a once-cached,
+   side-effect-free MobileGestalt read, §7.3). Require **2532**; otherwise stop (the attempt stays
+   counted).
 8. Register a `_dyld_register_func_for_add_image` callback. On a `DynamicPen*` image it sets the atomic
    `peninsulaSeen` flag and then moves the latch from "undecided" or "deciding" to "no" by
    compare-and-swap (§8.4); if the latch is already "yes" it only logs. The callback can run on any
@@ -1230,7 +1256,12 @@ step 7 writes (the launch record or the `tripped` marker).
    leaves no window in which an image load goes unchecked.
 9. Install the hooks, unless `peninsulaSeen` is already set (a `DynamicPen*` image loaded between
    step 4 and step 8 by another thread); then stop with nothing installed. First the
-   Objective-C hooks (§8.4 pill token, §8.5 geometry), then `MSHookFunction(S, …)` last. Read S's
+   Objective-C hooks (§8.4 pill token, §8.5 geometry), then `MSHookFunction(S, …)` last. Each
+   Objective-C hook calls, and compares `MSHookMessageEx`'s reported original against, the exact
+   implementation pointer fingerprinted in step 5 (never a fresh `method_getImplementation`), so a
+   swizzle between steps 5 and 9 is detected. The first mismatch stops installation: no further hook
+   is installed and S is not hooked; hooks installed before the mismatch never change a value and
+   forward to the verified Apple implementation, so an interposer is bypassed for those methods. Read S's
    first 16 bytes back: they must not equal the §8.3 words (at least one word differs; a one-instruction
    patch changes only the first). Save them for the latch, then publish them with an atomic release
    store of a `ready` flag. While
@@ -1304,13 +1335,15 @@ addition needs no new device run:
 
 - `MSHookFunction(S, replacement, NULL)`. The replacement **never calls the original**: it returns the
   saved native 2532 or 2556. Passing `NULL` for the original pointer (the Substrate API allows it)
-  avoids building an unused trampoline, which would have to relocate the `adrp` at S+0xc; whether
-  ElleKit then skips the trampoline is confirmed during implementation. Never calling the original
+  avoids building an unused trampoline, which would have to relocate the `adrp` at S+0xc. Whether
+  ElleKit then skips the trampoline is still hypothesis H2 (§8.9): no ElleKit source or binary was
+  inspected for M1b. It does not matter for correctness, because the trampoline would never run;
+  the step-9 read-back confirms on the device that the patch was installed. Never calling the original
   rules out reentrancy through S itself; reentrancy through the latch decision, which runs Objective-C
   code, is handled by the latch's "deciding" state (below).
 - Decision per call:
   1. `ra = ptrauth_strip(__builtin_return_address(0), ptrauth_key_return_address)`.
-  2. Read and clear the calling thread's pill token (below) **unconditionally**, before the `ra`
+  2. Consume the calling thread's pill token (below) **unconditionally**, before the `ra`
      test: `had_token = consume_pill_token(); matched = is_stage1(ra);`. A short-circuit
      `is_stage1(ra) || consume_pill_token()` would leave the token set at the pill's own call (which
      matches `4fe9ec` + 4) and hand it to a later, unallowlisted S call on that thread.
@@ -1321,34 +1354,56 @@ addition needs no new device run:
   4. Every other caller gets 2532.
 - **Latch.** One atomic with four states: undecided, deciding, yes, no (sequentially consistent loads
   and compare-and-swaps; a plain store is never used).
-  - **Trigger.** It is decided only at site `749360` (`-[SBSystemApertureController
+  - **Trigger.** It is decided at site `749360` (`-[SBSystemApertureController
     initWithWindowScene:]` +0x1d8), on the main thread (`pthread_main_np()`), after `ready` is set
     (§8.2 step 9). In the traced flow this is the first aperture site: the controller is created at
     `_configureForConnectingWindowScene:…` +0x244…+0x260, before the creators, the pill and
     `_completeStartupAfterMainSceneConnect:` (§7.4), and the main window scene is connecting, so
-    `UIScreen` is expected to be set up (hypothesis, §8.5). Every allowlisted call before that (on any thread, including `6f18c` and
-    `da298`) gets 2532 without deciding and is logged once per site with its offset and thread; this is
-    the stock answer, since no aperture exists yet (residual risk §8.7 risk 5). If `749360` is reached
-    off the main thread, it gets 2532, nothing is decided, and that is logged.
+    `UIScreen` is expected to be set up (hypothesis, §8.5). Every other allowlisted call before that (on
+    any thread, including `6f18c`) gets 2532 without deciding and is logged once per site with its
+    offset and thread; this is the stock answer, since no aperture exists yet (residual risk §8.7
+    risk 5). If `749360` is reached off the main thread, it gets 2532, nothing is decided, and that is
+    logged.
+  - **Tentative trigger (0.1.1, §8.10).** Site `da298` (`-[SpringBoard _enableActivities:]` +0x9c),
+    if reached on the main thread while the latch is undecided, runs the same decision but stores only
+    "yes": if a check fails, the latch goes back from deciding to undecided (compare-and-swap) and
+    `749360` decides later exactly as above. Off the main thread `da298` gets 2532, as before.
   - **Decision.** Compare-and-swap undecided → deciding; if that fails, answer from the current state
-    (a reentrant call during the decision sees "deciding" and gets 2532, logged once). Then evaluate,
-    in order: the kill switch is still absent; S's entry words still equal the words read back in §8.2
+    (a reentrant call during the decision sees "deciding" and gets 2532, logged once as a native answer
+    with latch deciding). Then evaluate,
+    in order: the tweak is still armed (kill switch absent, arm file present; M1b); S's entry words still equal the words read back in §8.2
     step 9; the notch check passes (§8.5); `SBSEnableJindo()` returns true (a side-effect-free flag
     read, L3 chain §7.3, fingerprinted in §8.3); and, last, `peninsulaSeen` is clear. Finally
     compare-and-swap deciding → yes (all passed) or deciding → no. If that swap fails, the add-image
-    callback has already stored "no" (§8.2 step 8), and "no" stands. So a `DynamicPen*` load during the
-    decision always wins, and neither side can overwrite the other.
+    callback has already stored "no" (§8.2 step 8), and "no" stands. The callback's own swap retries
+    while the latch reads undecided or deciding (needed since 0.1.1, where a tentative decision can
+    move deciding back to undecided), so it always ends in "yes" or "no". So a `DynamicPen*` load
+    during the decision always wins, and neither side can overwrite the other.
   - "No" holds for this SpringBoard lifetime: every site gets 2532, which is stock behavior. After
     "yes" no site falls back, because a later 2532 at the pill site would itself assert (§7.4).
 - **Pill token (defense in depth, C5-2).** `MSHookMessageEx` on
-  `-[SBSystemApertureStatusBarPillElementProvider init]` sets a thread-local one-shot token, calls the
-  original, and clears the token when it returns. The first S call on that thread consumes it. Run 2
+  `-[SBSystemApertureStatusBarPillElementProvider init]` arms a one-shot token for the calling thread,
+  calls the original, and clears the token when it returns. The first S call on that thread consumes it. Run 2
   shows that the pill's own call at +0x28 is the first S call after entry (§7.4). So even if another
   hook chained in front of ours changed `x30`, the pill gets the same answer as its creator and cannot
-  assert. The `x30` match at `4fe9ec` + 4 is logged as a cross-check. (If the original raised, nothing
-  in SpringBoard catches it and the process ends, so no `@finally` is needed.) The hook is written as
-  a Logos `%hook` (which gives the replacement `init`'s ARC ownership rules); a plain C replacement
-  would need `ns_consumed` on `self` and `ns_returns_retained`, or ARC over-releases.
+  assert. The `x30` match at `4fe9ec` + 4 is logged as a cross-check.
+  M1b implementation, which replaces the earlier "thread-local token" and "Logos `%hook`" wording:
+  - The token is one global atomic owner slot: 0 when free, otherwise the arming thread's `pthread_t`.
+    Arming is a compare-and-swap from 0; only the owning thread can consume it (compare-and-swap from
+    its own identity back to 0). Another thread's S call never sees it. A nested or concurrent pill
+    `init` while the slot is held gets no token (logged once); its creator's answer still holds. The
+    token is armed only after `ready`.
+  - The clear runs in `@finally`. The earlier note ("nothing in SpringBoard catches it, so no
+    `@finally` is needed") rested on an unverified assumption about SpringBoard's exception handling.
+    If a caller further up did catch an exception from the original, the token would stay armed and
+    the next S call on that thread, from any caller, would get the latch's answer. `@finally` costs
+    nothing on the normal path.
+  - ARC: the replacement is a plain C function with `ns_consumed` on the receiver and
+    `ns_returns_retained`, and the saved original is typed the same way. The compiled code (§8.9)
+    retains the receiver, calls the original with `blraaz`, and releases once, which is balanced.
+    Without `-fobjc-arc-exceptions`, an exception unwinding through the replacement can leak the
+    receiver but never over-releases it. A leak on a path that was already exceptional is acceptable;
+    the flag was not added because it would change code generation for the whole dylib.
 - **Why `x30` is the real caller.** `zDynamicNotch.dylib` sorts after every installed TweakInject
   image and loads after them (§7.6); the guard refuses otherwise (§8.2 step 4). So our patch on S is
   the last one installed during injection, and the outermost. Every S site is a `bl` through a stub
@@ -1380,16 +1435,18 @@ replacement calls the original first and returns it unchanged unless the latch s
 notch check is a condition of "yes", the island never runs with island-phone geometry: if the notch
 cannot be confirmed, the whole tweak stays stock.
 
-- **Notch check**, evaluated once on the main thread while the latch is decided at site `749360`
-  (§8.4):
+- **Notch check**, evaluated on the main thread while the latch is decided at site `749360`, or
+  first at `da298` in 0.1.1 (§8.4; a failure there leaves the latch undecided and `749360` evaluates
+  it again):
   `UIScreen.mainScreen` must respond to `_exclusionArea`, the result must be a
   `UISDisplaySingleRectShape` (`isKindOfClass:`) that responds to `rect`, and the rect must equal
   `N = {{343/3, 0}, {484/3, 101/3}}` (114.333, 0, 161.333, 33.667) within 0.01 pt. These are the
-  getters the probe read (`probe/src/DNPLiveState.m`). Any failure, including nil or an unexpected
-  class, decides the latch "no" (logged once). That the exclusion area is already available when the
-  controller's `init` reaches site `749360` during scene connection is a hypothesis (the probe read it
-  at `didFinishLaunching`); if it is not, the result is a stock launch with a log line, not a
-  half-enabled island.
+  getters the probe read (`probe/src/DNPLiveState.m`). Any failure at `749360`, including nil or an
+  unexpected class, decides the latch "no" (logged once). That the exclusion area is already
+  available when the controller's `init` reaches site `749360` during scene connection was a
+  hypothesis (the probe read it at `didFinishLaunching`); device test 1 supports it by inference,
+  because the 0.1.0 island ran and only `749360` could store "yes" then (§8.10). If it is not
+  available, the result is a stock launch with a log line, not a half-enabled island.
 
 | Method | Replacement value | Evidence |
 | --- | --- | --- |
@@ -1411,7 +1468,7 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
 - Before the latch: any failed check means stock behavior (2532 everywhere, original geometry). This
   includes the notch check: an unexpected exclusion area decides the latch "no", never an island with
   island-phone geometry (§8.5).
-- After "yes": nothing falls back. The crash guard (§8.2 steps 3 and 7) and the kill switch are the
+- After "yes": nothing falls back. The crash guard (§8.2 steps 3 and 6) and the kill switch are the
   backstop.
 - No assertion, exception or `abort` anywhere; every unexpected value is logged once and answered
   with the stock value.
@@ -1429,6 +1486,7 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
 3. The other image noted in §7.6 is not refused.
 4. Out-of-process clients still see `SBSIsSystemApertureAvailable() == NO` (their own once-cache). The
    island's elements come from SpringBoard, so this is expected to be harmless, but it is unverified.
+   Device test 1 (no timer activity) keeps it open as hypothesis B (§8.10).
 5. `SBUIIsSystemApertureEnabled()` becomes true for every caller in SpringBoard (§8.4), including seven
    unattributed callers and callers in unscanned images. "Keeps 2532" holds only for direct callers
    of S. Before the latch is decided (from `ready` at the end of `%ctor` to site `749360`, up to about
@@ -1436,11 +1494,13 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
    answer 2556. Neither stock SpringBoard nor an island phone flips this answer within one process; a
    caller that caches the early NO would disagree with the running aperture. Each such pre-latch call
    is logged once per site (§8.4), so the device test shows whether it happens.
+   `-[SpringBoard _enableActivities:]` is such a caller (one-shot observer creation at `da298`); since
+   0.1.1 that site may decide the latch tentatively (§8.10).
 6. Unscanned images and later runtime paths. The scan covered SpringBoard and SBUI, and the trace
    covered the creation path. Code in other images still gets 2532 from S (and NO from
    `SBSIsSystemApertureAvailable`) while the aperture runs, and later events (a Live Activity starting,
    expansion, banner interception) were not traced. If one of them asserts, the crash can come long
-   after launch. The crash guard trips only on three hooked launches within 10 minutes; a slower loop
+   after launch. The crash guard trips only on three attempted launches within 10 minutes; a slower loop
    needs the kill switch, whose use is part of the M1b test procedure.
 7. Three deliberate resprings within 10 minutes also trip the crash guard. Recovery: delete
    `tweak.launches`, which clears every refusal state.
@@ -1458,6 +1518,14 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
    The same geometry predicts that a compact island (the notch's 161.333 pt plus its leading and
    trailing views, in the scene above the status bar, whose ears keep their split layout) covers part
    of the status-bar time and battery; ROADMAP's "no clipped content" item and §8.8 check it.
+   **Owner decision (M1b): option (a).** The overlap is an accepted, unresolved development defect
+   for controlled testing only, not acceptable product behavior. No speculative privacy-class hook
+   ships. Before normal use or M1b acceptance, the camera and microphone indicators must be visible
+   and correct in every presentation state, and the time and battery legible wherever a stock
+   iPhone 14 Pro shows them (an expanded island covers them natively). If the first supervised
+   test shows hidden indicators, the experiment stops immediately, the tweak is disabled, and a
+   correction is designed and reviewed separately. The indicator checks run before the soak
+   (DEVICE_TESTING.md §11.6 standing rule and stage 3, §11.7).
 9. **Untraced 2532 paths in stage 1 (owner decision).** Stage 1 leaves 14 scanned subtype sites on
    2532 whose behavior was not traced: the 12 tier-B sites and the excluded `26793c` and `3c0b14`
    (§7.7). They keep 2532 **while the aperture runs**, which stock SpringBoard never does. The inline
@@ -1470,17 +1538,29 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
    for the first M1b device test; a crash log then identifies the function by offset, and promoting
    that site (below) is the fix; or (b) approve one more bounded, read-only probe run that dumps these
    14 functions before M1b. Recommendation: (a), given the priority on a working implementation and
-   that no current evidence points at a specific site.
+   that no current evidence points at a specific site. **Owner decision (M1b): option (a).** No new
+   probe run and no IPSW download; the device test's soak item covers it.
 
    **Promotion rule** (stage 2, any site): trace the function's identity and callers and its **2556**
    branch (what enabling the site does) before adding it; for a helper, also its callers. A crash traced
    to a site's 2532 path is evidence for promoting it, after that trace.
-10. **Step 6 runs before the crash guard counts a launch.** `%ctor` calls S once (§8.2 step 6), which
-    may run its once-block (`MGCopyAnswer`, `-intValue`) inside the dyld initializer. Neither probe run
-    called a gate, so this is unobserved. A crash or hang there happens before step 7, so the crash
-    guard never counts it; recovery is a reboot, which leaves Dopamine's injection off until the
-    owner re-jailbreaks and removes the package. Low likelihood: the block is a plain MobileGestalt
-    read. Checked on the first hooked launch (§8.8).
+10. **The native call ran before the crash guard counted a launch (resolved in M1b).** `%ctor` calls
+    S once, which may run its once-block (`MGCopyAnswer`, `-intValue`) inside the dyld initializer.
+    Neither probe run called a gate, so this is unobserved. In the plan as reviewed at M1a the call
+    came before the guard's write, so a crash or hang there would never have been counted, and
+    recovery would have been a reboot. **Resolution:** the persistent attempt record moved ahead of
+    the call (§8.2 step 6, then step 7). Tradeoffs, accepted:
+    - Counting now starts at the first operation that can crash SpringBoard. Steps 1–5 only read
+      files, `sysctl`, the dyld image list, symbols and code words (`vm_read_overwrite`, which does
+      not fault), so a refusal there still never counts.
+    - A step-7 refusal (S ≠ 2532) counts as an attempt. It is a deterministic stock launch, so the
+      worst case is a trip after three such launches, which only keeps the tweak off.
+    - The guard's meaning changes from "hooked launch" to "attempted launch". Unarmed launches never
+      count (step 2 comes first).
+    - The record is written atomically (temporary file and rename) without `fsync`. It survives a
+      SpringBoard crash or hang, because the data is in the kernel's buffer cache. A kernel panic in
+      the same second could lose it; that case is out of scope (a panic reboots the phone stock).
+    No separate sentinel file was added: the existing record already is one.
 
 ### 8.8 Device test items (supervised, after the M1b gate)
 
@@ -1505,10 +1585,1112 @@ a9414ff4 6cc323e9 d65f0fff`; encoding `{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8`.
 - ElleKit's patch of a shared-cache function whose first four instructions include an `adrp`: the
   trampoline is never executed, but confirm the patch installs and S's entry words change (§8.2 step 9).
 - The crash guard and the kill switch, each exercised once, including recovery from a tripped guard
-  and a guard file that survives a respring before the first unlock.
-- First hooked launch: the step-6 log line appears (§8.7 risk 10), the latch is decided at `749360`
+  and a guard file that survives a respring before the first unlock (DEVICE_TESTING §11.6 stage 6,
+  optional step).
+- First hooked launch: the step-7 log line appears (§8.7 risk 10), the latch is decided at `749360`
   with the notch check passing (§8.5), and the pre-latch log lists every allowlisted call made before
   it (§8.7 risk 5).
+
+The owner procedure for these items is DEVICE_TESTING.md §11.
+
+### 8.9 M1b implementation record
+
+**Coordinator decisions at the M1a gate** (binding for stage 1): tier A only; tier B, `26793c` and
+`3c0b14` excluded until evidence supports promotion (§8.7 promotion rule); `SBSEnableJindo` stays
+native; atomic latch, fingerprints and pill token kept; measured notch geometry;
+`interSensorRegionInWindowSpace` not hooked; recording indicator, ProudLock, MobileGestalt and
+`UISDisplayContext` stock; `zDynamicNotch.dylib` and the load-order guard approved; DynamicPeninsula
+refused before activation, with the late-load risk accepted for supervised testing only and no live
+unhooking; the other non-Apple image not refused by name; the process-wide
+`SBUIIsSystemApertureEnabled` effect accepted with regression checks; `c5834` provisional, and the
+first removal candidate if startup misbehaves; risks 8 and 9 option (a); risk 10 resolved by moving
+the record (§8.7); disabled by default until armed.
+
+**Module map** (`tweak/src/`):
+
+| File | Role |
+| --- | --- |
+| `DNTTweak.m` | Constructor: the §8.2 order, one log line per refusal. |
+| `DNTRules.h` | Pure C decisions: arming, guard parse/decide/serialize, latch, token, site index, answer table, notch tolerance, load-order names, the TweakInject directory scan (read errors refuse). Compiled by the host test. |
+| `DNTFingerprints.h` | Pure C tables: S and `SBSEnableJindo` words, the 10 tier-A sites, the three method fingerprints. Compiled by the host test. |
+| `DNTEnvironment.m` | Exact target and arming. |
+| `DNTCrashGuard.m` | Guard file read (step 3) and record (step 6). |
+| `DNTLoadOrder.m` | Step 4. |
+| `DNTResolve.m` | Step 5 (§8.3). |
+| `DNTEnable.m` | S replacement, latch, pill token, add-image callback, hook installation. |
+| `DNTGeometry.m` | The two metric hooks and the notch check. |
+| `DNTLog.m` | os_log handle. |
+| `DNTTrace.m` | 0.1.2 diagnostic only (§8.11): one-time caller trace and activity-observer state dumps. Changes no answer. |
+| `DNTMemory.m` | Shared (0.1.3): `DNTRead`, `DNTStrip`, `DNTCodeMatches`, `DNTResolveStub`. |
+| `clockangel/DNCTweak.m`, `clockangel/DNCRules.h` | The ClockAngel dylib (§8.14): identity, resolution, the one `SBUIIsSystemApertureEnabled` hook, its own guard file. It also compiles `DNTLog`, `DNTEnvironment`, `DNTCrashGuard` and `DNTMemory`. |
+
+**Code-generation evidence** (disassembly of the linked `zDynamicNotch.dylib`, `otool -tvV`; Confirmed,
+for the M1b build):
+
+- `DNTSubtypeReplacement` has its own `pacibsp` prologue, which signs the incoming `x30`; it then saves
+  that signed value (`mov x19, x30`) and strips it with `xpaci`. The strip is required: `x30` arrives
+  as a plain return address (ElleKit's entry branch skips S's own `pacibsp`), and the replacement's
+  prologue signature is what `xpaci` removes before the site comparison. It returns with `mov w0, #2532` or `#2556`; writing `w0`
+  zero-extends into `x0`, so the `long` return is correct. The token compare-and-swap (`casal`) comes
+  before the acquire load of `ready` (`ldaprb`), as §8.4 requires.
+- `DNTPillInitReplacement`: `objc_retain_x20`, `blraaz` to the original, `objc_release_x20`; balanced.
+- S is 17 words and its only backward branch (word 16) targets word 7, so nothing branches into the
+  first 16 bytes; an entry patch of up to four instructions is safe.
+- The linked image calls the `MSHookFunction` stub once and the `MSHookMessageEx` stub twice (the pill
+  hook and the shared getter-hook helper used for both metrics).
+
+**Hypotheses still open:** H2 (ElleKit builds no trampoline when the original pointer is `NULL`;
+irrelevant to correctness, §8.4); the exclusion area is available at site `749360` (§8.5; supported
+by inference from device test 1, §8.10) and, if it runs first, at `da298`; that the
+pill's call is the first S call on its thread after `init` entry holds outside the traced flow
+(§7.4). The device test decides them.
+
+**Host tests** (Mac, no device):
+
+- `scripts/test-tweak-rules.sh` compiles `DNTRules.h` and `DNTFingerprints.h` with the host compiler
+  and checks the arming truth table, guard parsing, recency, decisions and serialization (including
+  a record/record/trip round trip), latch transitions (including the tentative `da298` decision:
+  only `749360` and `da298` can decide) and the token, the site index and the
+  answer rule (not ready is 2532 for every input, then named cases; tier B and the untraced sites get
+  2532), the notch tolerance, the load-order names, the TweakInject directory scan (end of directory,
+  read errors at the first entry, mid-listing and in place of the end, and the 512-entry bound),
+  the 0.1.2 caller trace (key encoding, the slot set including full and duplicate cases, the Apple
+  image-path rule, and that `kDNTEnabledWords` ends where the `6f18c` window starts),
+  and the fingerprint tables against run 2: all three S stubs decode to one target, both
+  `SBSEnableJindo` stubs agree and differ from S, every tier-A `bl` reaches its image's S stub from
+  the derived image bases, and each window's word 5 compares with 2556 or 2796.
+- `scripts/test-decode-rules.sh` (the probe's stub decoder, shared with the tweak).
+- `scripts/verify-tweak-package.sh` checks the `.deb`: package fields, exact payload, filter,
+  rootless paths, arm64e and minimum OS, install name and rpath, the substrate link, that the hooking
+  imports are exactly `MSHookFunction` and `MSHookMessageEx` with the expected call counts, banned
+  imports, and that the excluded scopes (`interSensorRegion`, MobileGestalt, recording indicator,
+  ProudLock, `UISDisplayContext`) do not appear. `scripts/verify-package.sh` stays the probe's strict
+  read-only check and rejects the tweak.
+
+### 8.10 Device test 1: missing timer activity (0.1.1 correction)
+
+**Owner-reported results (0.1.0, first supervised test).** Install and arming worked; two intentional
+armed resprings worked; no unexpected respring and no SpringBoard crash report. Sleep Focus animated
+the island, and tapping the notch gave a haptic and expanded it. Starting a timer produced **no**
+visible activity in the island. Privacy indicators and Now Playing were not reached. Console.app was
+not captured, so the §11.4 log lines from that launch are not available. Two `appleh13camerad`
+analytics reports exist; **hypothesis**: unrelated, because the tweak's filter injects only into
+SpringBoard and nothing in it talks to the camera daemon.
+
+**Confirmed from existing evidence (L3, run 2 dumps and §7.7):**
+
+1. `-[SpringBoard _enableActivities:]` is the only code that creates the activity observer (the only
+   `SBActivitySystemApertureElementObserver` classref, `da2b0`). Decoded words (the `da290`, `da298`
+   and `da2b0` windows): an ivar store and a message to it (+0x84…+0x90, selector not decoded),
+   `bl SBEnableJindo` (+0x94), `cbz w0` (+0x98, to +0x144), `bl S` (+0x9c), `cmp #2796; b.eq` (to
+   +0xb0), `cmp #2556; b.ne` (to +0x144), then the classref and `objc_alloc_init` (+0xb4, +0xb8;
+   stub `0x201f78190`). The observer is created once, only if S answers
+   2796 or 2556 **at that moment**; nothing else re-runs the test. Stock run 2 shows the ivar nil.
+2. `SBUIIsSystemApertureEnabled` has no cache (§7.3), so `SBActivityManager`'s per-activity tests
+   (`25b980`, `25c08c`) follow the latch after "yes"; they are not a cached decision.
+3. Up to 0.1.0 the latch was decided only at `749360`, and every allowlisted call before it,
+   `da298` included, got 2532 (§8.4).
+4. The SpringBoard-internal aperture works (latch "yes": the Focus element and tap-to-expand ran),
+   which rules out a stock launch.
+
+**Not established (the ordering):** whether `_enableActivities:` runs before or after
+`-[SBSystemApertureController initWithWindowScene:]`. Its caller is not in any run-2 dump, and the
+main scene was already connected when the probe ran at `didFinishLaunching` (`connectedScenes=1`), so
+both orders are consistent with the data. No new probe run or IPSW was used (risk 9 decision).
+
+**Hypotheses for the missing activity, in order of evidence:**
+
+- **A (leading).** `_enableActivities:` runs before `749360`, receives 2532 at `da298`, skips the
+  observer for this SpringBoard lifetime, and Live Activities never reach the island while
+  SpringBoard's own elements do. It matches every observation and §8.7 risk 5 predicted this kind
+  of cached early NO. It is not proven, because the order is unknown.
+- **B.** Out-of-process clients still see `SBSIsSystemApertureAvailable() == NO` (§8.7 risk 4) and
+  withhold island content. Fixing it would need injection outside SpringBoard, which is out of
+  scope. (Correction in §8.11: a dumped client-side gate of this kind does exist, SBUI `66b68`.)
+
+**Correction (0.1.1), smallest change that removes A without new reach:** `da298` may also decide the
+latch, **tentatively**. On the main thread with the latch undecided, it runs the same checks as
+`749360` (armed, S entry words, notch, `SBSEnableJindo`, no `DynamicPen*`). If all pass it stores
+"yes" and answers 2556, so the observer is created. If any check fails it returns the latch to
+"undecided" (compare-and-swap; an add-image "no" still wins, because the callback retries its swap,
+§8.4), answers 2532 and logs once, and
+`749360` decides exactly as before. Consequences:
+
+- If `_enableActivities:` runs after `749360`, nothing changes (the latch is already "yes").
+- If it runs before and the checks pass, "yes" is stored earlier. The allowlisted sites reached
+  between `da298` and `749360` (for example SBUI `6f18c`) then get 2556 earlier, as on an iPhone 14
+  Pro; no new site is allowlisted and tier B stays excluded.
+- If it runs before and a check fails (for example the exclusion area is not ready yet, §8.5), the
+  launch behaves as 0.1.0 did.
+- Off the main thread `da298` keeps the native answer (logged once), as before.
+
+A one-time `subtype: first island answer at …` line per allowlisted site was added, so the next
+supervised test shows from Console.app alone which branch ran (a `da298` decision line, a `da298`
+island line after `749360`, or neither). If the timer is still missing although `da298` decided
+"yes" or was answered after "yes", hypothesis A is refuted, and B or an untraced tier-B site is next; a further change needs new
+evidence and a separate review.
+
+### 8.11 Device test 2: timer still missing (0.1.2 diagnostic build)
+
+**Owner-reported results (0.1.1, 2026-12-13).** SpringBoard resprang normally; Personal Focus showed
+in the native island on the second respring; the Clock timer still did not appear. Console.app
+showed the conflict guard, fingerprints, hook installation, geometry and pill-token lines. The lines
+the owner quoted:
+
+```
+16:20:25.409338  subtype: native answer at SBUI+0x6f18c (latch undecided, main thread)
+16:20:25.454396  geometry: sensorRegionSize 125.000 x 36.667 -> notch
+16:20:25.456213  subtype: pill token consumed at SB+0x4fe9ec (expected)
+16:20:28.438461  subtype: first island answer at SB+0xda298
+```
+
+The capture may be incomplete (the latch line was not quoted), so only what these lines imply is used.
+
+**Confirmed:**
+
+1. **Hypothesis A is refuted for this launch.** `first island answer` is logged only when the latch
+   already reads "yes", so `-[SpringBoard _enableActivities:]` ran about 3 s after the latch was decided
+   (the geometry line needs "yes") and got 2556 at `da298`. A `da298` decision would log `latch:
+   decided … at SB+0xda298` instead; none was quoted.
+2. **The observer branch was taken (L3).** After `bl S` at +0x9c the code compares with 2796 (`b.eq`
+   to +0xb0) and 2556 (`b.ne` to +0x144); +0xb0/+0xb4 load the `SBActivitySystemApertureElementObserver`
+   classref and +0xb8 calls `objc_alloc_init`. So with 2556 the observer is allocated. What follows
+   (+0xbc: `adrp`, `ldrsw` of an ivar offset, `ldr` of the old value) is the start of the store; how
+   the observer is registered with `SBActivityManager` or the aperture is **not dumped**. Passing
+   `da298` therefore does not prove registration.
+3. **One `SBUIIsSystemApertureEnabled` call ran before the latch** on the main thread, about 45 ms
+   before the geometry line, and got NO. Its caller is not known (the 0.1.0/0.1.1 log names only the
+   S site, `6f18c`).
+4. **The 12 scanned callers of `SBUIIsSystemApertureEnabled` do not cache the result in their visible
+   windows (L3, 9 words each).** Each one branches on `w0` at once (`tbnz`/`tbz`/`cbz`, `csel` into a
+   register, `eor` into a register); none stores it. Whether a register value is stored later, and what
+   callers in unscanned images do, is unknown.
+5. **A client-side gate exists (L3).** `-[SBUISystemApertureElementPresentationSession
+   activateWithElementProvider:]` +0x28 calls `SBUIIsSystemApertureEnabled` and `tbz w0, #0` skips
+   0x90 bytes ahead when it is NO (what it skips is not dumped). `SBUIIsSystemApertureEnabled`
+   compares the main bundle identifier with `com.apple.springboard` (+0x1c…+0x3c) and, in any other
+   process, tail-calls `SBSIsSystemApertureAvailable` (+0xa0), which is cached from MobileGestalt
+   (2532 → NO, §7.3). So in every process except SpringBoard this API refuses to activate.
+   `-[SBSystemApertureSceneElement initWithScene:statusBarStyleOverridesSuppresser:readyForPresentationHandler:]`
+   (`697c9c`, SpringBoard) also tests it. **Inference from class names only** (run-2 class list):
+   ActivityUIServices in SpringBoard has `ActivitySystemApertureSceneHandle`, and
+   `SBSSystemApertureSceneCreationRequestServer` exists, so island content from other processes
+   probably arrives as hosted scenes.
+
+**Not determinable from existing data:** whether `SBActivityManager` receives the timer at all
+(`_activityStartedWithContentUpdate:`), whether the observer is registered, which process supplies
+the timer's island content, and which client-side checks it makes.
+
+**Hypotheses, in order of evidence:**
+
+- **B (now leading).** The timer's island content comes from another process (the Clock app or an
+  activity renderer) that tests `SBUIIsSystemApertureEnabled`/`SBSIsSystemApertureAvailable`, gets NO,
+  and never presents or never reports its scene ready. Consistent with: SpringBoard-internal
+  elements (Focus) work; the activity observer exists. Supported by the client-side gate (5). If
+  confirmed, the fix needs injection outside SpringBoard: an owner decision, not part of stage 1.
+- **C.** The observer is created but not registered, or registration needs something that is still
+  on 2532 (an unlisted or tier-B site in `SBActivityManager` or the observer). Tier-B `25815c`
+  (function `258104`) lies just before `SBActivityManager`'s methods (`25b980`, `25c08c`), so it is
+  the first tier-B site to watch; no evidence ties it to activities yet.
+- **D.** An early caller cached the pre-latch NO (3). Not supported by any scanned caller (4).
+
+**0.1.2: narrowly scoped logging, no behavior change.** No new hook, no new allowlisted site, no
+change to any answer, the latch, the guards or the geometry. `DNTTrace.m` adds, all logged once:
+
+- **`SBUIIsSystemApertureEnabled` callers.** At site `6f18c` (x30 already matched), the return
+  address one frame up is the caller of `SBUIIsSystemApertureEnabled`. This is read only if the
+  function's first 16 words (+0x00…+0x3c, `kDNTEnabledWords`) matched at startup: with the `6f18c`
+  window they cover everything up to the S call. The frame record is built at +0x0c/+0x10
+  (`stp x29, x30, [sp, #0x20]; add x29, sp, #0x20`), and the code from +0x14 to +0x50 contains only
+  `adrp`/`ldr x0`/`mov`/`add x2` and `bl` (disassembled: no write to `x29`; `cbz w21` at +0x4c skips the
+  S call). Both frame records (ours, then the caller's) must be 16-byte aligned and lie wholly inside
+  the thread's stack (`pthread_get_stackaddr_np`/`pthread_get_stacksize_np`, no wrap-around), the
+  caller's strictly above ours, and both are read with `vm_read_overwrite` (`DNTRead`), so a bad
+  pointer is refused or fails the read instead of faulting; the stripped return address must be
+  non-zero and 4-byte aligned. Any failure skips the line. A fingerprint
+  mismatch turns the trace off and changes nothing else. One line per caller and answer:
+  `trace: SBUIIsSystemApertureEnabled island (YES)|native (NO) for call at <image>+0x… (latch …, … thread)`.
+  A tail call (SB `60454`) shows up as the call to the function that tail-called it.
+- **Unlisted S callers.** `trace: S native for unlisted call at <image>+0x… (…)`, once per call
+  address: tier-B and excluded sites, and S callers in unscanned images, with timestamps.
+- **Observer state.** After the first island answer at `da298` (whether by a decision there or after
+  "yes"), and 1 s after the first island answer to `-[SBActivityManager _activityStartedWithContentUpdate:]`
+  (`25b980`; scheduled before, and independently of, the trace table), the main queue logs whether
+  `SpringBoard._activitySystemApertureElementObserver` is set. That ivar's name and type are the only
+  verified object state (run 2) and are checked before `object_getIvar` reads it. The first time it is
+  set, the observer class's own ivar names and type encodings are logged once, as class metadata only
+  (no instance reads), so that a later build could check registration against verified ivars. The only
+  messages are `+sharedApplication` and `isKindOfClass:`.
+  **Limitation:** this shows that the observer was created and stored, and that it still exists when
+  the first activity starts. It does **not** show registration with `SBActivityManager` or the
+  aperture. The only registration evidence is indirect: a `25b980` line (the manager handles an
+  activity) followed or not by a `697c9c` line (a scene element is created).
+
+Bounds and privacy: at most 64 trace entries (then one `all 64 entries used` line); `dladdr` once
+per new entry; offsets are image-relative; Apple images are named, any other image is logged as
+`a non-system image` (DNTLog.h rule). Compiled code (`otool -tvV` of the linked dylib): the stack
+bounds and alignment checks, then `DNTRead(x29, 8)`, the caller-record checks, `DNTRead(record, 16)`,
+`xpaci` on the saved x30; no direct load through either frame pointer.
+
+**How the next test decides (DEVICE_TESTING.md §11.10):**
+
+| Evidence at the timer start | Reading | Next step |
+| --- | --- | --- |
+| Observer nil after `_enableActivities:` | Creation or store failed despite 2556 | SpringBoard-side, new evidence from the log |
+| No `25b980` line when the timer starts | `SBActivityManager` never hears of the timer | B: the client side withholds it, or the timer is not an `SBActivity`; Console lines of other processes decide |
+| `25b980` YES, then `697c9c` YES, still no island | A scene element exists; the remote scene is not ready or not shown | B: client-side gate (5) |
+| `25b980` YES, observer set, no `697c9c` | The observer probably does not act on the activity (registration not directly observable) | C: SpringBoard-side; candidate unlisted S lines from the same moment; the logged observer ivar layout for a verified check |
+| An unlisted S line at the timer start (for example `SB+0x25815c`) | A tier-B candidate, with evidence | Promotion per §8.7, separately reviewed |
+| A pre-latch `native (NO)` caller with a later stored result | D | Targeted fix at that caller |
+
+### 8.12 Retest 3 (0.1.2): where the timer stops
+
+**Tweak log (owner's Console capture and the archive, respring 16:55:40, timer started about 16:56:00):**
+latch "yes" at `749360` (40.757). `_enableActivities:` ran at 43.327 and got 2556 at `da298`; the
+observer was set at 44.025 and again 1 s after the activity started. At 16:56:00.994
+`-[SBSystemApertureSceneElement initWithScene:…]` (`697c9c`) and at .996
+`-[SBActivityManager _activityStartedWithContentUpdate:]` (`25b980`) both got YES. Pre-latch NO
+callers were `7070e8`, `707150` and `498438`. The scanned windows show that none of them stores the
+result (§8.11 item 4).
+
+**Observer class layout (logged, metadata only):** `_sceneHandleByActivityIdentifier`,
+`_elementAssertionByActivityIdentifier`, `_elementByActivityIdentifier`,
+`_prominenceAssertionByActivityIdentifier`, `_activeItemByActivityIdentifier`,
+`_contentPayloadIDsByActivityIdentifier` (all `NSMutableDictionary`), `_pendingItems`
+(`NSMutableArray`), `_activeWidgetActivitiesWithSceneHandles` (`NSMutableSet`), `_pendingAlerts`
+(`NSMutableOrderedSet`), `_alertingAssertionsByActivityIdentifier` (`NSMapTable`),
+`_preparingElementForPendingAlert` (`B`). So the observer keeps one hosted scene handle and one
+element per activity.
+
+**Apple logs (archive incomplete):** the owner's `log collect` archive has no `Info.plist`, which
+means the collection was interrupted. Read with a stand-in plist, Apple message bodies do not decode
+(`compose failure [shared UUID]`), but processes, categories, levels and times do. Observed, in
+order:
+
+- `mobiletimerd` → ActivityKit → `liveactivitiesd` → SpringBoard `activitykit:outputClient` (00.990).
+- SpringBoard `activityuiservices:scene`, then FrontBoard scene creation, then `697c9c` and `25b980`.
+- 15 `activityuiservices:viewController` lines, **two of them errors at 01.009**.
+- chronod (`chrono:*` categories) is silent from 00.981 to 03.010. It is active from 03.010 (about
+  when the app left the foreground; a real island hides an activity while its app is frontmost) and
+  logs `UIKit:SceneConfiguration`, `chrono:timelineLiveView` and `placeholder.store` errors at
+  04.9–05.1.
+- From 00.99 to 05 there are no `SystemAperture:Element`/`ElementViewControlling` lines. They do
+  appear at 44.030 when an element is added. Only `SystemApertureController`, `Manager` and
+  `Mediation` lines appear (03.16, 07.05).
+
+**Reading (hypotheses, ranked):**
+
+- **B′ (leading).** The element is created and its scene requested, but the hosted content never
+  becomes ready or valid. The content comes from chronod (out of process; there
+  `SBUIIsSystemApertureEnabled` → `SBSIsSystemApertureAvailable` = NO, §8.11 item 5), or SpringBoard's
+  own ActivityUIServices refuses it (the two errors at 01.009).
+- **E (new, in SpringBoard).** `SBSIsSystemApertureAvailable()` is still cached **NO in SpringBoard**:
+  the tweak never changes it (§8.4 "Not hooked"), and on an island phone it is YES. Run 2 scanned its
+  callers only in SpringBoard and SBUI (one caller). Callers in other SpringBoard-loaded frameworks
+  (ActivityUIServices, SystemApertureUI, ChronoKit) are unknown. A direct call there would refuse
+  island content while `SBUIIsSystemApertureEnabled` says yes.
+- **C′.** Tier-B `25815c` (function `258104`) ran at 43.316, 11 ms before `_enableActivities:`'s own
+  `SpringBoard:Activity` lines and `da298` (43.327), and it lies next to `SBActivityManager`'s
+  methods. Its 2532 path returns at once. Its island path (verified words) calls `SBEnableJindo`
+  (natively true), loads a **classref** at `SB+0x123e8548` (inside SpringBoard's classref range,
+  beside the observer's at `+0x123e6908`) and sends that class one message through the stub at
+  `SB+0xaad3e0`. Neither the class nor the selector is known. This is timing and placement evidence
+  only.
+
+**Decision: no functional change in this round.** The only in-scope candidates do not meet the bar:
+
+- Promoting `25815c` would fail the §8.7 promotion rule, because its 2556 branch is only partly traced.
+- Hooking `SBSIsSystemApertureAvailable` would be a new hook on a cached function with process-wide
+  reach, and no caller in SpringBoard is known.
+- Injecting into chronod is out of scope.
+
+The decisive data is the text of the errors at 01.009 (SpringBoard) and 04.9–05.1 (chronod). A
+complete archive provides it without a new build (DEVICE_TESTING.md §11.10, "If the archive is
+incomplete"). Errors are persisted, so a re-collect of the same window can still recover them.
+
+**Superseded in part by §8.13:** the complete archive shows that the island host is ClockAngel, not
+chronod, and that the 01.009 errors belong to the Lock Screen list-item scene.
+
+### 8.13 Retest 3, complete archive: the island host is ClockAngel, not chronod
+
+The owner re-collected the archive (`diagnostics/test3b`, gitignored, personal data). It has an
+`Info.plist`, and every message decodes with `/usr/bin/log show --archive … --info --debug`. This
+section corrects §8.12: its chronod attribution and its reading of the 01.009 errors were wrong.
+
+**Confirmed (decoded log text, timer started 16:56:00.97 with the Clock app in the foreground):**
+
+1. **SpringBoard does its part up to the scene's client settings.**
+   - `SpringBoard:Activity` logs "started, creating system aperture element" (00.979).
+   - `activityuiservices:scene` logs "System Aperture scene created" (00.990).
+   - FrontBoard registers `com.apple.ActivityUIServices.SystemAperture:activity:<id>` in the
+     existing process `osservice<com.apple.ClockAngel>` (00.995), sends Logical Activate and
+     scene create (00.998).
+   - SpringBoard then logs "Scene did receive new client settings" four times (01.006–01.014).
+2. **The host is ClockAngel.**
+   - ClockAngel logs "Scene will connect called with role: ActivitySceneSessionRoleSystemAperture",
+     "got Jindo flag!" and "Jindo Aperture controller viewDidLoad" (01.005–01.006), and loads the
+     timer's CA package.
+   - Its `SBUISystemApertureElementSource` logs "received scene settings update"
+     (`sceneLayoutMode = inactive`, `obstructedArea = {{-81, 0}, {161.33, 33.67}}`, the notch
+     geometry, 01.014).
+   - The Logical Activate action completes at 01.027, and the island scene goes to activity mode
+     "suspended", assertion "None".
+3. **The element is never registered with the aperture.**
+   - The Focus element (16:55:44.030) logged "Asked to register element", "Created assertion" and
+     "Elements ordered by promotion: (element)".
+   - For the timer there is no registration line at all. "Elements ordered by promotion: (null)"
+     is logged at 03.183 and 07.096, after the Clock app left the foreground. That
+     foreground suppression (`associatedBundleIdentifiersToSuppressInSystemAperture: com.apple.mobiletimer`)
+     is the native behavior and only applies while the app is frontmost.
+   - The island scene in SpringBoard never logs "scene content state changed: ready".
+   - ClockAngel's only `windowBecameVisible` and foreground lines follow the list-item connect
+     (item 4). Those lines carry no scene identifier, so this attribution comes from their order.
+4. **The same activity's Lock Screen list-item scene works in the same process.**
+   ClockAngel connects it (`ActivitySceneSessionRoleListItem`), its window becomes visible and key,
+   and the scene goes foreground (01.017–01.030). So ClockAngel, ActivityKit and SpringBoard's
+   ActivityUIServices hosting work. Only the aperture role stalls.
+5. **The errors are unrelated.**
+   - SpringBoard's two 01.009 errors ("Snapshot failed so backgrounding scene without updated
+     snapshot") belong to the list-item scene (`…0x8563a0a00`), not the island scene
+     (`…0x282ecd900`).
+   - ClockAngel's only errors are UIKit "no configuration named Default Configuration" fallbacks
+     for both roles. They are benign because the list-item role works with the same fallback.
+   - chronod's errors from 04.9 on are a third-party Home Screen widget (`WidgetSceneConfiguration`,
+     `placeholder.store` reload failures). chronod takes no part in the timer.
+
+**Does `SBSIsSystemApertureAvailable` = NO inside SpringBoard block presentation? Not established, and
+the evidence points away from it:**
+
+- In SpringBoard and SBUI its only caller is `SBUIIsSystemApertureEnabled`'s out-of-SpringBoard
+  branch (§7, L3), which SpringBoard never takes.
+- SpringBoard's ActivityUIServices does create the System Aperture scene and does accept its
+  client settings. A SpringBoard-side refusal would be expected to stop at or before scene creation
+  and would usually log something. It does neither.
+- Callers in other SpringBoard-loaded frameworks are still unscanned (hypothesis E stays open but
+  unsupported).
+
+So the §8.12 condition for an in-SpringBoard correction is not met. No SpringBoard change is made.
+
+**Leading hypothesis B″ (inference, not proven).** ClockAngel's aperture client never publishes a
+ready element. Supporting evidence:
+
+- In ClockAngel, `SBUIIsSystemApertureEnabled()` returns `SBSIsSystemApertureAvailable()` (L3,
+  §8.11 item 5), cached NO from the unmodified MobileGestalt subtype 2532 (L2 state in SpringBoard,
+  same code in every process).
+- SBUI's client-side gate (`-[SBUISystemApertureElementPresentationSession
+  activateWithElementProvider:]` +0x28, `tbz` skipping 0x90 bytes) then refuses.
+- This matches every observation: the scene connects, settings flow in both directions, but no
+  element becomes ready, so SpringBoard's `readyForPresentationHandler` never fires and the scene
+  is suspended.
+
+What is **not** known:
+
+- whether ClockAngel's path goes through `activateWithElementProvider:` (or through SBUI function
+  `63858`, or calls `SBSIsSystemApertureAvailable` directly from ActivityUIServices or ClockAngel
+  code, none of which were scanned);
+- what the 0x90 skipped bytes do.
+
+**Tier B.** `25815c` (§8.12 C′) is not promoted: nothing in the decoded logs ties it to the
+missing registration, and its 2556 branch is still only partly traced.
+
+**Next step: owner decision on a cross-process proposal (not implemented).** It is in the PR
+description and below. The §8.12 instruction for chronod applies to ClockAngel, the actual host.
+
+#### Proposal (for approval): ClockAngel-only client gate
+
+- **Scope.** A second dylib in `tweak/` (for example `zDynamicNotchClient.dylib`), injected only into
+  `com.apple.ClockAngel` through its own filter plist. The SpringBoard dylib, its filter and its
+  behavior stay unchanged.
+  - No other process: not the Clock app, not chronod, not `liveactivitiesd`.
+  - No MobileGestalt change.
+  - Third-party Live Activities and other Apple renderers stay out of scope until this one is proven.
+- **Guards** (same fail-safe rules as the SpringBoard dylib):
+  - exact target (`DNPIsExactTarget` successor);
+  - main bundle identifier equals `com.apple.ClockAngel`;
+  - SBUI image found;
+  - `SBUIIsSystemApertureEnabled`'s first 16 words equal `kDNTEnabledWords`. SBUI is in the dyld
+    shared cache, so these are the bytes already verified in SpringBoard.
+  - On any mismatch: no hook, one log line.
+- **One hook, the narrowest one consistent with the evidence:** `SBUIIsSystemApertureEnabled` in
+  ClockAngel returns `SBSEnableJindo()`, which is natively true. That is what the function returns in
+  SpringBoard on an island phone, and what its out-of-process branch returns on one
+  (`SBSIsSystemApertureAvailable` = YES).
+  - `SBSIsSystemApertureAvailable` and its once-cache are not touched.
+  - Each distinct caller is logged once, with the same image attribution as `DNTTrace`. The first
+    run then also shows which ClockAngel path asks.
+- **Reach and risk.**
+  - Every caller of `SBUIIsSystemApertureEnabled` inside ClockAngel gets YES. ClockAngel is the
+    Clock activity renderer, and YES is its behavior on an island phone.
+  - ClockAngel does not touch Face ID, privacy indicators, the status bar or emergency calls.
+  - A ClockAngel fault is confined to an `osservice` that SpringBoard relaunches on demand, not to
+    SpringBoard.
+- **Success and failure criteria.**
+  - Success: the timer registers ("Asked to register element" for the activity) and shows compact
+    and expanded in the island after leaving the Clock app.
+  - Failure: no registration, and the caller log shows whether ClockAngel asked at all. If it never
+    asked, hypothesis B″ is refuted, the hook is removed, and the next candidate is a direct
+    `SBSIsSystemApertureAvailable` call in ClockAngel or ActivityUIServices. That candidate gets a
+    separate proposal; it is not folded into this one.
+- **Review.** One independent reviewer, since this is a new runtime hook. Install, respring and the
+  device test need the owner's explicit approval.
+
+### 8.14 0.1.3: the ClockAngel dylib (approved §8.13 proposal)
+
+The coordinator approved the §8.13 proposal for 0.1.3. The SpringBoard dylib's behavior is unchanged:
+the same sites, answers, latch, guards and geometry. Its code changed only by refactoring:
+
+- `DNTRead`, `DNTStrip`, `DNTCodeMatches` and `DNTResolveStub` moved verbatim into `DNTMemory.m`. The
+  one exception: the `DNTCodeMatches` buffer grew from 17 to 64 words, to hold the 46-word ClockAngel
+  fingerprint. Every SpringBoard count is at most 17.
+- The crash guard takes its file path as a parameter. SpringBoard passes the same `tweak.launches`.
+- `DNTIsExactTarget` is split into a SpringBoard process check plus `DNTIsExactDevice`.
+- `DNTReadArmingErrors` also returns the two `lstat` errnos.
+- The log category is `tweak` in SpringBoard and `clockangel` in ClockAngel.
+
+**Package.** It ships two dylibs, each with its own filter:
+
+- `zDynamicNotch.dylib`: `Bundles = (com.apple.springboard)`.
+- `zDynamicNotch-ClockAngel.dylib`: `Bundles = (com.apple.ClockAngel)`.
+
+`-` sorts before `.`, so the new file sorts just before `zDynamicNotch.dylib`. The SpringBoard load-order
+rules (§7.6, rules 3–5) therefore never count it as sorting after ours (host test).
+
+`verify-tweak-package.sh` enforces:
+
+- exactly these four payload files and the two exact filters;
+- per dylib, the hooking imports:
+  - SpringBoard: `MSHookFunction` ×1 and `MSHookMessageEx` ×2, as before;
+  - ClockAngel: `MSHookFunction` ×1 only, with no Objective-C hook;
+- the shared ban on mutating imports;
+- per-dylib scope strings, present and absent. The ClockAngel dylib contains no
+  `SBFEffectiveArtworkSubtype`, MobileGestalt, geometry, pill or privacy-indicator names.
+
+**ClockAngel `%ctor`** (`src/clockangel/DNCTweak.m`). Every refusal logs one reason and leaves
+ClockAngel stock.
+
+1. **Identity.**
+   - The main bundle identifier is `com.apple.ClockAngel`, and `CFBundleExecutable` is `ClockAngel`.
+   - The realpath of `_NSGetExecutablePath` equals the realpath of the bundle's `executablePath`.
+   - That path is `/Applications/ClockAngel.app/ClockAngel`, or `…/ClockAngel.app/ClockAngel` under
+     `/System/Library/`. It is never under `/var` and never contains a relative component.
+   - The exact location is **not yet confirmed**: no device listing has it. It is logged at start
+     (`start: process com.apple.ClockAngel, executable …`), and the first test records it here.
+2. `DNTIsExactDevice`: iPhone14,7, iOS 16.4.1, build 20E252, `/var/jb`.
+3. **Arming.** The same arm file and kill switch as SpringBoard. When the component is inert, both
+   errnos are logged: ENOENT is the normal absence; EPERM would mean ClockAngel's sandbox hides the
+   files, and then it stays inert.
+4. **Guard check**, read-only, on its own file: `clockangel.launches`.
+5. **Load rules.** No `DynamicPen*` image is loaded, and our image is the installed file.
+6. **Resolution.** `dladdr` must name exactly
+   `/System/Library/PrivateFrameworks/SpringBoardUIServices.framework/SpringBoardUIServices` for
+   `SBUIIsSystemApertureEnabled`, and `…/SpringBoardServices.framework/SpringBoardServices` for
+   `SBSIsSystemApertureAvailable` and `SBSEnableJindo`. Then:
+   - `SBUIIsSystemApertureEnabled`'s **whole function** (46 run-2 words) must match;
+   - `SBSIsSystemApertureAvailable` (17 words) and `SBSEnableJindo` (5 words) must match;
+   - the B at +0x80 must reach `SBSEnableJindo`, and the B at +0xa0 must reach
+     `SBSIsSystemApertureAvailable`, both through their stubs.
+
+   The host test ties the 46 words to the SpringBoard tables (`kDNTEnabledWords`, the `6f18c` window)
+   and to the run-2 stub addresses. It also checks the control flow: +0x4c `cbz w21` → +0x84 (not
+   SpringBoard) → epilogue → +0xa0 tail call.
+7. **Guard record.** The attempt is recorded before the first native call.
+8. **`SBSEnableJindo()` must be YES** (natively true), or the component refuses. `SBSEnableJindo` is
+   called, never hooked.
+9. **Add-image callback.** A `DynamicPen*` image loaded later makes every later call answer natively.
+10. **The hook.** `MSHookFunction(SBUIIsSystemApertureEnabled, replacement, NULL)`. The entry must
+    have changed, then `ready` is set.
+
+**Replacement.**
+
+- It never calls the original. Outside SpringBoard the verified function returns exactly
+  `SBSIsSystemApertureAvailable()`, so the replacement calls that for the **original result**.
+- It answers `original || SBSEnableJindo()` (`DNCEnabledAnswer`). Before `ready`, or once a
+  `DynamicPen*` image has loaded, it answers `original`.
+- `SBSIsSystemApertureAvailable` and its once-cache stay native.
+- Each distinct caller and answer is logged once (32 slots), with the original and the answer:
+  `enabled: SBUIIsSystemApertureEnabled original NO, answer YES, for call at <image>+0x…`.
+  - `x30` is the caller for a BL through a stub. For a caller's own tail call, it is that caller's
+    caller.
+  - The image name is `ClockAngel`, an Apple image, or "a non-system image".
+
+**Crash guard: independent, and tolerant of on-demand relaunches.**
+
+- ClockAngel is an `osservice`: it is launched on demand (it was already running before the
+  16:55:40 respring and was reused by the new SpringBoard, §8.13), suspended, and jetsammed.
+  SpringBoard's rule ("three launches within ten minutes") would trip on normal relaunches.
+- So the ClockAngel guard counts only **unconfirmed** launches (but see §8.16: an idle ClockAngel is
+  suspended before the confirmation fires):
+  - each armed launch records its time, through the same parse, decide and serialize rules as
+    SpringBoard's;
+  - 30 s after `ready` (`DNCStableSeconds`, on a utility queue), the file is removed
+    (`guard: launch confirmed stable; record cleared`);
+  - a launch that dies earlier, a crash on presentation, stays counted;
+  - three consecutive unconfirmed launches within ten minutes write `tripped`, and ClockAngel stays
+    stock until the file is deleted.
+- Limits:
+  - A crash that comes later than 30 s after launch (for example on expanding) is not counted. Each
+    one only restarts ClockAngel, not SpringBoard. The kill switch stops it at the next ClockAngel
+    launch.
+  - A ClockAngel that is suspended and jetsammed within its first 30 s also counts. Three in a row
+    within ten minutes is not expected.
+- SpringBoard's `tweak.launches` is not read or written by ClockAngel, and the reverse holds too.
+
+**Restarts.** A respring does **not** restart ClockAngel (§8.13: the same pid 8833 before and after
+the respring). The install, kill-switch, rollback and recovery steps in DEVICE_TESTING.md §11.11
+therefore end ClockAngel explicitly (`killall ClockAngel` with no timer running) and check that the
+pid changed, or that a fresh `clockangel` log line appeared.
+
+**Known risks:**
+
+- ClockAngel may be sandboxed. Then the arming files read as EPERM and the component stays inert,
+  or the guard file cannot be written and it refuses. Either way it is logged and stock.
+- If `DynamicPenUIKit.dylib` loads into ClockAngel, the component refuses. That is the same rule as
+  in SpringBoard; any Choicy change for ClockAngel is the owner's decision.
+- If ClockAngel never calls `SBUIIsSystemApertureEnabled`, no `enabled:` line appears and hypothesis
+  B″ is refuted (§8.13 failure criterion).
+
+### 8.15 Device test 4 (0.1.3) and 0.1.4: shared state under the jailbreak root
+
+**Device test 4 (owner, Console, 2026-12-13):**
+
+- Both dylibs and filters were installed. After an explicit ClockAngel restart:
+  - `17:59:07.322 start: process com.apple.ClockAngel, executable /Applications/ClockAngel.app/ClockAngel`
+  - `17:59:07.324 start: inert, not armed (no arm file) (kill switch errno 2, arm file errno 1)`
+- **Confirmed:**
+  - injection into ClockAngel works;
+  - the identity checks pass. The executable path is `/Applications/ClockAngel.app/ClockAngel`,
+    which closes the §8.14 open item.
+- **Confirmed:** ClockAngel's sandbox denies `lstat` on the existing arm file
+  `/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed` (EPERM). The absent kill switch
+  in the same folder gave ENOENT, so a denial does not hide absence there. The kill-switch rule
+  (anything but ENOENT counts as present) therefore stays fail-closed for that path.
+
+**Mechanism (Dopamine source, read 2026-12-13; verified on the 2.x branch and at the 2.0 ref):**
+
+- `systemwide_process_checkin` (`BaseBin/launchdhook/src/jbserver/jbdomain_systemwide.c`) issues
+  sandbox extensions to every process that checks in. Nothing in the issuance code checks the
+  process's identity, sandbox profile or entitlements.
+- systemhook (`BaseBin/systemhook/src/main.c`, `consume_tokenized_sandbox_extensions`) consumes them
+  in every injected process, and again after each `sandbox_apply`.
+- 2.x:
+  - `com.apple.app-sandbox.read` and `com.apple.sandbox.executable` on `JBROOT_PATH("")`;
+  - `com.apple.app-sandbox.read-write` on `JBROOT_PATH("/var/mobile")`
+    (comment: "Make /var/jb/var/mobile writable").
+- 2.0: only the read and executable extensions on the jailbreak root.
+- So every injected process, sandboxed ClockAngel included, can read `/var/jb`. On 2.x it can also
+  write `/var/jb/var/mobile`. This is the jailbreak's own supported mechanism. Tweak loading itself
+  depends on it, and ClockAngel loaded our dylib from `/var/jb/usr/lib/TweakInject`.
+
+**0.1.4 (smallest correction):** move the shared state into that storage. Nothing is added to
+ClockAngel's sandbox, no guard is removed, and nothing is forced on.
+
+- **Arm file (both components):**
+  `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed`. It only has to be
+  read. The pre-0.1.4 arm file no longer arms. The package check requires its exact path string to
+  be absent from both dylibs.
+- **Kill switch (both components):**
+  `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disabled`. The pre-0.1.4 path is
+  still honored with the same fail-closed rule (`DNTArmingDecideShared`, host-tested). A kill switch
+  at either path disables both components, each at its next process launch.
+- **ClockAngel guard:** `/var/jb/var/mobile/Library/DynamicNotch/clockangel.launches`, inside the
+  read-write extension. `DNTCrashGuardRecordAttempt` now creates the guard file's own directory (one
+  level, from the path) instead of a fixed constant. SpringBoard's path, and so its directory, are
+  unchanged.
+- **Logging:** when inert, ClockAngel logs all three `lstat` errnos.
+
+Unchanged:
+
+- the capability hook, identity, fingerprints, load rules and guard semantics;
+- every SpringBoard hook, the latch and the geometry. SpringBoard reads the arm file and kill switch
+  at the new paths (plus the legacy kill switch); its guard file is unchanged.
+
+**Residual risks:**
+
+- On a Dopamine release without the read-write extension (2.0), the ClockAngel guard cannot be
+  written. ClockAngel then refuses (logged) and stays stock. Fail-safe.
+- `/var/jb/var/mobile/Library/Preferences` must exist. It is the standard rootless preferences folder.
+- On Dopamine 2.x, `/var/jb/var/mobile` is writable by every injected process, including sandboxed
+  App Store apps. Such a process could create the arm file (it takes effect at the next respring),
+  delete the new kill switch, or reset `clockangel.launches`. The impact is low on a personal device,
+  and the pre-0.1.4 kill switch path is still protected by the normal sandbox.
+
+### 8.16 Device test 5 (0.1.4): both components never active together
+
+**Archive.** `diagnostics/test5/test5.logarchive` (gitignored, personal data) is complete: it has
+`Info.plist`, and every message decodes. It covers 18:22:00–18:28:40.
+
+**Crashes: none.**
+- No crash report was written (no ReportCrash or OSAnalytics crash type).
+- The only reports are five jetsam events (`per-process-limit`) of the Notes Spotlight extension, at
+  18:22:09, :10, :19, :21 and 18:27:32. They are memory-limit kills of an unrelated process. They also
+  happen before the 18:22:17 SpringBoard launch, so they do not follow from it.
+- ClockAngel 11730 ended at 18:26:30 by `SIGTERM | sent by killall`: the owner's restart.
+- SpringBoard launches with the tweak: 18:22:17 (pid 11747), 18:23:45 (11766) and 18:27:33 (11790).
+  The first two decided the latch "yes" normally. Each is preceded by the usual Spotlight exit at
+  respring.
+- The third launch logged `guard: tripped now (third attempted launch within 10 minutes); stock
+  launch`. This is the intended behavior for three deliberate resprings in 5 min 16 s (DEVICE_TESTING
+  §11.5).
+
+**Why the island test did not happen.** The two components were never active at the same time.
+- 18:22:40 and 18:24:39: SpringBoard was armed. It created the element (`697c9c`, `25b980` YES), and
+  ClockAngel connected the System Aperture role ("got Jindo flag!", the notch `obstructedArea`). But
+  the ClockAngel process was 11730, which predates the archive and logged no `clockangel` line. Its
+  scene connections caused no `enabled:` line, so its hook was not active (most likely it was
+  launched before 0.1.4 was installed or armed). As in retest 3, no element registered.
+- 18:27:38: ClockAngel 11799 was armed and hooked, but SpringBoard 11790 was stock (tripped).
+  SpringBoard requested no System Aperture scene, only the Lock Screen list-item role (18:27:38.616
+  and 18:27:45.744).
+
+**ClockAngel capability call (confirmed, log):**
+`18:27:38.627 enabled: SBUIIsSystemApertureEnabled original NO, answer YES, for call at
+SpringBoardUIServices+0x6386c (main thread)`.
+- It ran 72 ms after `ready`, in the same millisecond as the list-item scene's
+  `sceneWillEnterForeground`. So it is on the Lock Screen list-item path, not the aperture path. No
+  other caller was logged until the archive ends, and in particular not
+  `activateWithElementProvider:` (`66b68`).
+- `6386c` is the bl in SBUI function `63858`, a run-2 scanned caller (§8.11). Its words, decoded
+  (offline, run 2):
+  - `stp`/`stp`/`add x29` frame;
+  - `mov x19, x0`, then `bl SBUIIsSystemApertureEnabled`;
+  - `cbz w0, +0x14`, which skips when NO;
+  - `mov x0, x19`, then `bl SBUI+0xc9f00`;
+  - `bl` to a shared-cache stub.
+- `SBUI+0xc9f00` lies in SBUI's `objc_msgSend$…` selector-stub range, alongside `0xbf080`
+  `bundleIdentifier`, `0xc2b40` `isEqualToString:` and `0xc3500` `mainBundle`.
+- **Inference:** `63858(obj)` sends one message to its argument only when the aperture is enabled,
+  then retains or claims the result. The selector is not known offline.
+- The list-item scene behaved normally with the YES: foreground and active, its window visible at
+  18:27:56. Its only error is the known benign UIKit "Default Configuration" fallback.
+- The answer path itself is confirmed on device: the original is NO from
+  `SBSIsSystemApertureAvailable`, and the answer is YES from `SBSEnableJindo`.
+
+**Defect found: the ClockAngel guard confirmation comes too late (P2, not corrected in this round).**
+- runningboard suspended ClockAngel 11799 at 18:27:59.688, 21.1 s after `ready`. It briefly resumed
+  at 18:28:00.239, then was suspended again at 18:28:00.354. So the 30 s confirmation
+  (`DNCStableSeconds`) had not fired when the archive ends, and `clockangel.launches` still holds this
+  launch.
+- An idle ClockAngel that is suspended, then ended (by jetsam or `killall`), stays counted. So normal
+  relaunches **can** add up. Three such launches within ten minutes trip the ClockAngel guard. That
+  is fail-safe (ClockAngel stays stock), but it contradicts the §8.14 claim.
+- Correction candidates, for a later reviewed build:
+  - a confirmation delay well below the observed ~21 s;
+  - confirming after the first hooked call plus a short delay.
+- Until then, the retest procedure (DEVICE_TESTING §11.13) works around it: it deletes the file and
+  restarts ClockAngel only once.
+
+### 8.17 Device test 6 (0.1.4): the native timer appears in the notch
+
+**Result (confirmed, device and log).** With both components armed together, the native Clock timer
+Live Activity registered with System Aperture and was shown in the notch.
+- It switched between compact and expanded (`custom`) 16 times, by user gesture, using native
+  animations.
+- **0.1.4 is the functional baseline.** Its activation architecture is fixed: one SpringBoard
+  call-site hook, the geometry layer, and one ClockAngel capability hook. No further capability hook is
+  planned.
+
+**Archive.** `diagnostics/test6/test6.logarchive` (gitignored) is complete: it has `Info.plist`, every
+message decodes, and it covers 18:39:00–18:42:26.
+- It ends with the timer still running (end date 18:45:40).
+- So Lock Screen, cancel, privacy indicators, kill switch and rollback are **not** in this archive.
+
+**Sequence:**
+
+| Time | Process | Event |
+| --- | --- | --- |
+| 18:39:12 | SpringBoard 11790 | The previous launch, stock (tripped), ended by the respring. |
+| 18:39:14.288 | SpringBoard 11880 | `guard: attempt recorded (1 …)`, then hooks ready. |
+| 18:39:15.023 | SpringBoard 11880 | `latch: decided yes at SB+0x749360`; geometry 125 × 36.667 → notch, top inset 11.333 → 0. |
+| 18:39:20.287 | SpringBoard | A native element (the Focus indicator notice) registered and was removed at 18:39:26 (view 166 × 35). |
+| 18:40:19 | ClockAngel 11799 | Ended by `killall`: the single planned restart. |
+| 18:40:41.172 | ClockAngel 11904 | Launched on demand for the timer: identity, `load: ok`, `resolve: ok`, `guard: attempt recorded (1 …)`, ready at .176. |
+| 18:40:41.221 | SpringBoard | `Activity started, creating system aperture element`; the System Aperture scene is created for `osservice<com.apple.ClockAngel>:11904`. |
+| 18:40:41.227 / .228 | SpringBoard | `SBUIIsSystemApertureEnabled island (YES)` at `SB+0x697c9c`, `SB+0x25b980`. |
+| 18:40:41.235–.237 | ClockAngel | `Scene will connect … SystemAperture`, `got Jindo flag!`. |
+| 18:40:41.244 | ClockAngel | `enabled: … original NO, answer YES, for call at SpringBoardUIServices+0x6386c`: the only caller logged. |
+| 18:40:41.252 | SpringBoard | **`Asked to register element: … elementIdentifier: systemApertureElementIdentifierTimer; clientIdentifier: com.apple.ClockAngel`**, view controller added, `System aperture element is created and activate successfully`. |
+| 18:40:41.261 | SpringBoard | Preferred layout mode `compact` (client); `Elements ordered by promotion`. |
+| 18:40:45.662 | ClockAngel | `transitioned to compact view` (after the Clock app left the foreground; while it is frontmost, SpringBoard suppresses the element for `com.apple.mobiletimer`, as stock). |
+| 18:40:48.291 → 18:41:59.654 | SpringBoard / ClockAngel | 16 `custom` (reason `user`) and `compact` (reason `client`) assertions, each matched by ClockAngel `transitioned to custom/compact view`. |
+| 18:41:12.668 | ClockAngel | `guard: launch confirmed stable; record cleared`, 31.5 s after ready. |
+
+**Why test 6 worked where retest 3 did not.** The decisive difference is the ClockAngel answer at
+`6386c`.
+- In retest 3, an unhooked ClockAngel connected the System Aperture scene, but SpringBoard never got
+  a registration.
+- Here, the hooked ClockAngel answered YES at `6386c` 8 ms before the registration.
+- **Inference (not traced):** `63858` is on the element-source path that publishes the element to
+  SpringBoard. In test 5, the same call came from the list-item path only because SpringBoard was stock
+  and asked for no aperture scene.
+
+**Crashes and errors.**
+- There are no crash reports and no SpringBoard or ClockAngel exits other than the deliberate respring
+  (SIGTERM, 18:39:12) and `killall` (18:40:19).
+- New error lines around the timer start: SpringBoard `activityuiservices` `Snapshot failed` (×2) and
+  CoreGraphics `invalid context` at 18:40:41.2, and `CGAffineTransformInvert: singular matrix` at
+  18:40:55. **Not yet classified**: compare against a stock island log before calling them
+  ours.
+
+**Auto Layout conflicts (for geometry refinement, M2).** All 172 conflicts are classified:
+- **ClockAngel (4), ours to refine.** They come from the expanded timer layout inside
+  `SBUISystemApertureSecureWindow` (367.333 × 440.8). The layout is two `SBUISystemApertureButton`s:
+  16 pt leading, 10 pt gap, equal width, `width == height`, 17 pt top and bottom, and the second
+  button's trailing edge `<=` the leading edge of the `SBUISystemApertureObstructedAreaLayoutGuide`,
+  whose width is **161.333** (our notch geometry).
+  - 18:40:48.327 / .333 (first expansion): the content height is 82.133, so the buttons are 48.133
+    pt, and the row needs 16 + 48.133 + 10 + 48.133 = 122.27 pt. Only (367.333 − 161.333) / 2 =
+    **103.0 pt** is left of the obstructed area. UIKit breaks `width == height`, then the
+    trailing-`<=` constraint.
+  - 18:40:53.121 / .122 (collapse): the content height is 33.8, under the 17 + 17 margins. UIKit
+    breaks a `bottom == … − 17` constraint. This is an animation transient.
+  - No later expansion logged a conflict.
+  - **Inference:** on an island device, a 125 pt guide leaves about 121–123 pt, which fits the
+    row. So the expanded layout loses about 18 pt per side to the wider notch.
+- **SpringBoard (168), not ours.** They are all from Control Center module views, at 18:39:1x–4x,
+  before any activity:
+  - 160 width conflicts (`width == 55` against `_UITemporaryLayoutWidth == 0`) in a Control Center
+    module that is not part of DynamicNotch;
+  - 8 in Apple's hearing Control Center module (`HACC…`).
+  - The same 55-pt conflict appears 32 times in the **stock** launch 11790 before the respring, so it
+    predates our hooks.
+- **Refinement direction (M2, not approved).**
+  - Candidates: an expanded-mode obstructed-area width that keeps the buttons clear of the notch, or a
+    per-mode `sensorRegionSize`.
+  - Constraint: any change must keep privacy indicators and the notch cut-out covered.
+  - This needs its own evidence (screenshots of the expanded timer next to the notch) and a review.
+
+**ClockAngel guard.** It confirmed here because the active element kept ClockAngel running for more than
+30 s. The §8.16 defect stands for idle launches. That correction is part of the M1b close-out
+(ROADMAP).
+
+### 8.18 0.1.5: ClockAngel crash-guard correction (implemented)
+
+**Problem (§8.16).** The 30 s confirmation ran on a utility queue.
+- ClockAngel is suspended before 30 s in normal use (test 5: first at +13.5 s; test 6: first at
+  +1.17 s, below). If it is then ended while suspended, by jetsam or `killall`, before it resumes after
+  the deadline, its record is never cleared.
+- So normal relaunches added up toward a trip.
+
+**What the guard can actually protect** (evidence from tests 5 and 6, all confirmed in the logs):
+- The hooked work finishes within 0.12 s of `ready`: the first `enabled:` call at +0.07 s, then scene
+  connection and `Asked to register element` (test 6, +0.08 s).
+- Normal suspension comes early (runningboardd and FrontBoard `Setting process task state`, confirmed):
+  - **test 6:** first at **+1.17 s** (18:40:42.342, jetsam priority 0) while the Clock app was
+    frontmost. It resumed at +4.30 s, when the island had to render the compact view; it was suspended
+    again at +4.42 s and resumed 53 ms later.
+  - **test 5:** first at +13.5 s (18:27:52.088). The 21.1 s in §8.16 was a later suspension.
+  - (An earlier draft of this section cited 4.4 s as the earliest. That was wrong; the reviewer
+    caught it.)
+- A suspended process is not crashing. The guard's failure mode was only "suspended, then ended
+  before the deadline".
+- Later crashes cannot be tied to one launch by any timer: for example on an expansion, which in
+  test 6 came 7 s after `ready` and then repeatedly up to 78 s. With 30 s, such a crash counted only
+  by chance, while it cost false trips on idle relaunches.
+
+**Options evaluated:**
+
+| Option | Startup crash loop | Later repeated crash | Normal relaunches | Verdict |
+| --- | --- | --- | --- | --- |
+| Keep 30 s | yes | only within 30 s | false trips (test 5) | rejected |
+| Shorten to 3 s only | yes | **no** | no false trips | rejected: loses later-crash protection |
+| Detect suspension | | | | not possible without hooks or unverified notifications |
+| Signal handlers | | | | rejected: interferes with crash reporting |
+| **3 s on the main queue + launch-rate tier** | yes (3 in 10 min) | yes (3 launches in 2 min) | no false trips unless restarted 3× in 2 min | **chosen** |
+
+**Implementation (0.1.5):**
+- **Tier 1** keeps `clockangel.launches` and its rule (third unconfirmed launch within 10 minutes).
+  - The confirmation now runs on the **main queue**, `DNCStableSeconds` = 3 after `ready`.
+  - 3 s is 25 times the hooked-work time. It is **not** below every suspension: when ClockAngel is
+    suspended earlier (test 6, +1.17 s), the timer fires at the first resume after 3 s, because the
+    deadline keeps running while suspended. That is acceptable, because a suspended process cannot
+    crash. In test 6 that resume came at +4.30 s, as soon as the island needed the compact view, and
+    any presentation (island, Lock Screen) needs a resume.
+  - Shortening further (for example 0.5–1 s) was rejected. The margin to the +1.17 s suspension would
+    rest on one sample, and the startup coverage would shrink.
+  - On the main queue, a hung main thread never confirms.
+- **Tier 2** is the new `/var/jb/var/mobile/Library/DynamicNotch/clockangel.rate`. It uses the same
+  file format and two-time rule, with `DNCRateWindowSeconds` = 120, and records every armed launch.
+  - Nothing clears it; old times age out of the window.
+  - **Hypothesis (not observed):** a crash after confirmation makes SpringBoard relaunch ClockAngel on
+    demand for the still-active activity, so a repeating crash reaches three launches within 2
+    minutes. If RunningBoard spaces crash relaunches further apart than 2 minutes, tier 2 does not
+    trip (residual risk below).
+  - Normal use relaunches ClockAngel only after it was ended, minutes apart (tests 5 and 6: one
+    launch per test).
+- Both tiers are checked read-only at step 4 and recorded at step 7, before the first native call.
+- A tier-2 refusal adds one line naming `clockangel.rate`. A trip keeps ClockAngel stock until the
+  file is deleted, as before.
+- **Shared code:**
+  - `DNTGuardDecideWithin`, `DNTGuardIsRecentWithin`, `DNTCrashGuardCheckWithin` and
+    `DNTCrashGuardRecordAttemptWithin` take the window.
+  - The old names are wrappers with `DNTGuardWindowSeconds`, so SpringBoard calls the same rule with
+    the same 10 minutes.
+  - The host test checks that `DNTGuardDecide` and `DNTGuardDecideWithin(600)` agree on every
+    case.
+  - SpringBoard's rendered log text is unchanged: the window is printed as "10 minutes".
+- **Unchanged:** SpringBoard behavior, both hooks, the geometry, the arming, the package scope, and
+  the verifier's hook counts. The verifier now also requires the `clockangel.rate` path in the
+  ClockAngel dylib only, so the 0.1.4 package fails it.
+
+**Residual risks (hypotheses):**
+- **Killed before the first resume after 3 s** (jetsam at priority 0, or `killall`): that launch's
+  tier-1 record stays. Three such launches within 10 minutes trip tier 1 falsely, which is fail-safe
+  (stock timer). This is the §8.16 defect narrowed from "suspended within 30 s" to "never resumed
+  after 3 s".
+- Crash relaunches spaced more than 2 minutes apart, or repeating less than three times in 2
+  minutes, are not caught by tier 2.
+- A tier-2 trip happens after tier 1 has recorded that launch. After recovery, delete both files
+  (DEVICE_TESTING §11.15).
+- A crash between 3 s and the next suspension that repeats less often than three times in 2 minutes
+  is not caught. It would also not disturb SpringBoard: ClockAngel is a separate process, and the
+  kill switch remains.
+- Repeated jetsam kills of a suspended ClockAngel under heavy memory pressure, relaunched three
+  times within 2 minutes, would trip tier 2. That is fail-safe: the timer returns to stock.
+- Owner testing: at most two ClockAngel restarts within 2 minutes (DEVICE_TESTING §11.15).
+
+**Baseline preserved:**
+- tag `m1b-0.1.4-baseline` at `a7d3f58`;
+- the release `.deb` (SHA-256 `634b3173…6652e25`), copied read-only to the gitignored
+  `diagnostics/release/baseline-0.1.4/` with `SHA256SUMS`.
+
+### 8.19 Now Playing: investigation (no code change)
+
+**Observation (owner, 0.1.4 and 0.1.5).** The native timer works. Playback in a third-party music app shows no Now
+Playing element in the island. No archive so far covers media playback: tests 3b, 5 and 6 all log
+SpringBoard's MediaControls as `Not Playing`. So the cause has not been observed on
+device yet.
+
+**1. The element and its parts.**
+
+| Item | Evidence | Level |
+| --- | --- | --- |
+| SBUI exports `SBUISystemApertureElementIdentifierNowPlaying` (and `…ScreenMirroring`, `…Call`, `…TurnByTurn`, `…VoiceMemos`, `…AirDrop`, `…Hotspot`, `…LiveListen`, `…Stewie`, `…Timer`, `…LiveActivity`, `…Lock`, `…Focus`) | SDK TBD (iOS 16.4 contents) | confirmed |
+| The island's Now Playing views are in **MediaControls**: `MRUActivityNowPlayingViewController`, `MRUActivityNowPlayingView`, `…HeaderView`, `MRUActivityArtworkView`, `MRUActivityAccessoryView`, and the mirroring pair `MRUActivityMirroringView(Controller)`. `MRUActivityMirroringViewController` has the SBUI element property `associatedScenePersistenceIdentifier` | MediaControls TBD | confirmed |
+| MediaControls exports no `SystemAperture` symbol, and **SpringBoard exports no Now Playing or media element or provider class**. Its aperture element classes are the scene element, the provided-content element, the pill, charging and the recording indicator | SpringBoard and MediaControls TBDs | confirmed |
+| `com.apple.MediaRemoteUI` (MediaRemoteUI, SDK 16.4) is an installed system app | SpringBoard app library, test 6 log | confirmed (device) |
+| MediaRemoteUI never ran in tests 3b, 5 and 6 (no lines from the process) | archives | confirmed |
+
+**2. Owner process and capability check (inference, not proven).** SpringBoard has no class that wraps
+the MediaControls views as an element. So the Now Playing element is most likely published from
+outside SpringBoard, through SBUI's client side (`SBUISystemApertureElementSource`,
+`SBUISystemApertureElementPresentationSession`). The likely host is `MediaRemoteUI`; on-device evidence
+for that is pending (§11.16). Every client-side path known so far asks `SBUIIsSystemApertureEnabled`:
+- `activateWithElementProvider:` (`66b68`);
+- SBUI `63858` (`6386c`), which ClockAngel uses.
+
+Outside SpringBoard that function returns the cached `SBSIsSystemApertureAvailable()`, and that is NO
+on subtype 2532. This is confirmed in ClockAngel (`original NO`, §8.16, §8.17), and the code is the
+same shared-cache code in every process. That is exactly the timer's original failure (§8.13 B″). If
+this holds, **all** media apps are affected, not only that app. The island's Now Playing element is
+system-wide and fed by MediaRemote now-playing info, which that app publishes (the Lock Screen and
+Control Center players show it). This last point is a hypothesis until §11.16 compares Music with
+that app.
+
+**3. Existing disassembly reused (no new research).**
+- None of the 35 scanned subtype sites, 12 `SBUIIsSystemApertureEnabled` sites or 32 `SBEnableJindo`
+  sites is attributed to media code. MediaControls, MediaRemote and MediaRemoteUI were never scanned.
+- The excluded `26793c` and `3c0b14` and the 12 tier-B sites stay unattributed. Test 6 hit 8 tier-B
+  sites at startup, with no visible effect (`65dac`, `14dff0`, `1afcc8`, `25815c`, `3b4e80`, `457c0c`,
+  `4ab1d8`, `6c10d4`). None is tied to media.
+- Test 6 trace: SpringBoard callers `498438`, `7070e8` and `707150` got `SBUIIsSystemApertureEnabled`
+  NO with the latch undecided, before the aperture controller existed (the stock answer by design,
+  §8.4). From the run-2 windows:
+  - `7070e8` turns the answer into a negated flag (`eor w24, w0, #1`);
+  - `707150` picks a floating-point constant (`fcsel`), so it is layout code;
+  - `498438` branches on the answer and its purpose is unknown.
+  Whether any of them caches that early NO is **unknown**. None is shown to be media code.
+- The 0.1.5 SpringBoard dylib still has the 0.1.2 read-only trace (`DNTTrace`). It logs each new
+  unlisted S caller and each `SBUIIsSystemApertureEnabled` caller once, with image and offset. So a
+  playback test on the installed 0.1.5 shows whether SpringBoard, CoverSheet or MediaControls asks a
+  gate when playback starts. Test 6 used 27 of the 32 trace entries, so 5 remain for new callers.
+
+**4. Other integrations that would share the check (prediction from item 2, untested).**
+- Elements published from SpringBoard pass. Confirmed: the Focus notice (`SBNoticePresentableElement`,
+  test 6). Expected: lock/Face ID, charging and ringer.
+- Elements published from another process would fail as the timer did, unless that host is hooked:
+  - third-party Live Activities: each one's renderer, as ClockAngel is for Clock (§8.13);
+  - screen mirroring (MediaControls, the same presumed host as Now Playing);
+  - calls (ConversationKit exports `CNKSystemApertureElementLayoutUpdater` and references SBUI's
+    element API);
+  - Voice Memos, Maps turn-by-turn, AirDrop and Hotspot (host unknown).
+- PassKit exports its own `PKSystemApertureIsAvailable`, a separate gate that has not been examined.
+
+**5. Proposal for 0.1.6: none yet** (superseded by §8.20: test 7 found case (a)). The evidence does not identify the process or the call. Under the
+rules ("Do not assume another process needs injection"), no hook is proposed until §11.16 shows one of
+the following cases, which runs on the installed 0.1.5 with no new build:
+
+| Case | Next step |
+| --- | --- |
+| **(a)** MediaRemoteUI (or another process) starts on playback, connects an aperture scene or element source, and SpringBoard logs no `Asked to register element` for Now Playing | Same failure as the timer. Candidate: the ClockAngel pattern scoped to that one process, with an identical hook, guards and kill switch. It needs a separate written proposal and one reviewer. A shared host with screen mirroring is an advantage |
+| **(b)** No other process takes part, and the SpringBoard trace shows a new caller at playback | An in-SpringBoard allowlist candidate. It needs its own disassembly evidence before promotion (§8.8) |
+| **(c)** Music works and the third-party app does not | App-specific; no tweak change |
+| **(d)** Registration happens but nothing shows | A presentation or geometry problem. M2 scope |
+
+### 8.20 Test 7 (0.1.5): Now Playing is a Live Activity hosted by MediaRemoteUI
+
+**Archive.** `diagnostics/test7/test7.logarchive` (gitignored; it contains personal data such as track
+titles and nearby device names). It covers 20:25–20:55 and has an `Info.plist`. Two SpringBoard
+launches are in it:
+- **session 1**, before the respring: the third-party app at 20:26, a Focus change at 20:27;
+- **session 2**, after the respring at 20:51:19:
+  - Music at 20:52:33;
+  - the third-party music app at 20:52:54, then a lock at 20:52:56;
+  - the charger plugged in at 20:53:03, while locked;
+  - the timer at 20:53:30;
+  - Do Not Disturb at 20:53:43.
+
+**Health.**
+- No crash and no guard trip. The only process exits are the music apps being closed.
+- ClockAngel confirmed at 20:25:40.
+- Session 2 used 28 of the 32 trace entries and never logged `entries used`.
+- No Auto Layout conflict in MediaRemoteUI.
+- The owner did not test the camera and microphone indicators; stage 3 is still open. The status bar
+  passed.
+
+**Confirmed (decoded log text).**
+
+1. **Now Playing is an ActivityKit activity whose renderer is `osservice<com.apple.MediaRemoteUI>`.**
+   This holds for both apps: three activities, all with IDs ending in `.546`. For each one, in this
+   order:
+   - SpringBoard logs `Activity started`, then `started, creating system aperture element`.
+   - FrontBoard registers `com.apple.ActivityUIServices:activity:<id>` (the Lock Screen list item) and
+     `com.apple.ActivityUIServices.SystemAperture:activity:<id>` in MediaRemoteUI.
+   - MediaRemoteUI logs `Configuring scene for identifier: <id>, context: MRUIContextNowPlaying` twice,
+     once for each scene.
+   - MediaRemoteUI's key window moves to the `…SystemAperture:activity…` scene, so the client connected
+     the island scene.
+2. **The element never registers.** There is no `Asked to register element` for any `.546` activity,
+   and no `System aperture element is created and activate successfully`. The activity ends on pause:
+   SpringBoard logs `ended`, then `Invalidating system aperture element`.
+   - In the same session the timer registers in 41 ms (20:53:30.589 → .630, `clientIdentifier:
+     com.apple.ClockAngel`).
+   - This is exactly the timer's unhooked state in retest 3 (§8.13).
+3. **SpringBoard's side passes.** With no new caller of its own, the Music activity was the first in
+   session 2 to reach `25b980` and `697c9c`, and both got island (YES) (20:52:33.78). Playback logged
+   no other new SpringBoard, CoverSheet or MediaControls caller.
+   - So case (b) of §8.19 is ruled out.
+   - Case (c) is ruled out too: Music and the third-party app behave the same.
+   - This is **case (a)**.
+4. **Lock Screen list item.** The list-item scenes reached `presentationMode: live` and foreground
+   content state 2 (Music 20:52:39; the third-party app 20:52:55.9, at the lock), followed by
+   `Snapshot success`.
+   - SpringBoard's own MediaControls data source logged no new metadata during playback.
+   - The owner reported the Lock Screen and Control Center player as failing. The logs show the
+     Lock Screen scene live, so this is **unresolved**: either the report refers to the island on those
+     screens, or the platter rendered and was not seen. It needs one owner clarification, with a
+     screenshot, before it counts as a regression.
+
+**The other items.**
+
+| Item | Evidence | Reading |
+| --- | --- | --- |
+| Timer compact and expanded | registered, `compact` then `custom` | pass; no regression |
+| Timer with music | Now Playing never registers (item 2) | follows from the Now Playing cause; minimal view still untested |
+| Do Not Disturb | FocusUI's banner manager only **revoked** presentables (20:27:13, 20:27:15, 20:53:43); it never posted one, so no element was requested. In test 6 the same manager posted one at respring, which SpringBoard intercepted and registered (`SBNoticePresentableElement`) | inconclusive. Hypothesis: a change made in Control Center posts no notice. The path itself works (test 6) |
+| Charging | plugged in while locked; CoverSheet logs `Presenting charging UI` (Lift Wake) | inconclusive; retest unlocked |
+| Face ID | `SBUIProudLockIconViewState` transitions in SpringBoard: the stock notch lock glyph | **expected by design.** The Face ID UI sites SBUI `1f0dc` and `63010` are deliberately excluded (§7.7, rule 4). An island lock animation is an M2 decision, not an M1b defect |
+
+**Shared cause (item 1 with §8.13 and §8.17).** The timer and Now Playing fail in the same place:
+a Live Activity renderer outside SpringBoard connects the island scene but never publishes the
+element.
+- In ClockAngel, the call that decides this was observed directly: `SBUIIsSystemApertureEnabled`,
+  original NO, at SBUI `6386c`, inside the ActivityUIServices scene path. Answering YES made the
+  timer register within 8 ms.
+- MediaRemoteUI uses the same ActivityUIServices `ActivityScene` and the same shared-cache SBUI. The
+  out-of-SpringBoard branch of that function returns the cached `SBSIsSystemApertureAvailable()`,
+  NO on subtype 2532, in every process.
+- **Inference (strong, not yet observed in MediaRemoteUI):** MediaRemoteUI stops at the same gate.
+- It is one mechanism, a per-process capability answer in Live Activity renderers, not a
+  per-feature check. Any other renderer would hit it too, for example the third-party Live Activity
+  hosts, which are still unidentified.
+
+**What a common fix cannot be:**
+- The answer is cached per process from MobileGestalt, so SpringBoard cannot change it for other
+  processes.
+- A global MobileGestalt answer is forbidden (rule 3).
+- Injecting into every UIKit process is out of scope.
+- SpringBoard cannot register an element on the client's behalf, because the content comes from the
+  client.
+
+So the mechanism-level fix is the existing ClockAngel component, applied to an explicit allowlist of
+confirmed Live Activity renderers.
+
+#### Proposal for 0.1.6 (for approval; not implemented)
+
+**One activity-host component instead of per-feature hooks.**
+
+| Area | Proposal |
+| --- | --- |
+| **Scope** | The existing `zDynamicNotch-ClockAngel.dylib` becomes the activity-host dylib. Its filter lists exactly `com.apple.ClockAngel` and `com.apple.MediaRemoteUI` |
+| **Allowlist** | In code, the bundle allowlist and the executable path must match together |
+| **SpringBoard** | Dylib, sites, latch and geometry unchanged |
+| **Hook** | Unchanged: `SBUIIsSystemApertureEnabled` answers `original \|\| SBSEnableJindo()` |
+| **Guards** | Same 16-word fingerprint, same arm file and kill switch. Each process gets its own two-tier guard files, for example `mediaremoteui.launches` and `.rate` (§8.18), so one host's trip never disables the other |
+| **Logging** | Each distinct caller is logged once, so the first run shows MediaRemoteUI's gate callers |
+
+**Reach.** MediaRemoteUI also hosts the Lock Screen Now Playing platter and the AirPlay picker. It
+probably also hosts screen mirroring: `MRUActivityMirroringViewController` is in the same framework.
+- YES is what all of these see on an island phone.
+- Risks:
+  - the Lock Screen platter may change to its island-phone variant;
+  - MediaRemoteUI may have other `SBUIIsSystemApertureEnabled` callers, which the caller log will
+    list.
+- MediaRemoteUI does not touch Face ID, the privacy indicators or emergency calls. A fault there stays
+  inside an `osservice` that is relaunched on demand.
+
+**Success:**
+- `Asked to register element … clientIdentifier: com.apple.MediaRemoteUI` within about 50 ms of
+  `Activity started`;
+- compact and expanded Now Playing in the island;
+- the Lock Screen player unchanged;
+- the timer unchanged.
+
+**Failure:** no registration.
+- If the caller log shows MediaRemoteUI never asked, the inference in this section is refuted, and the
+  component change is reverted.
+- If it asked and got YES, but still nothing registers, a second check exists; it gets its own
+  evidence and proposal.
+
+**Not included:**
+- third-party Live Activity hosts, until one is observed: a later run starts one and reads its
+  `Registered new scene … osservice<…>` line;
+- Face ID, Focus and charging changes;
+- any MobileGestalt change.
+
+**Review:** one independent reviewer, since this is a new process for an existing hook. Install,
+respring and the device test need the owner's approval.
+
+### 8.21 0.1.6: Live Activity client dylib (implemented)
+
+Development policy changed (AGENTS.md): simpler safeguards, no mandatory review gates. 0.1.6
+implements the §8.20 proposal in that form.
+- `zDynamicNotch-ClockAngel.dylib` becomes `zDynamicNotch-Client.dylib`. Its filter is exactly
+  `com.apple.ClockAngel` and `com.apple.MediaRemoteUI`.
+- In code, `kDNCClients` requires the bundle identifier **and** the resolved executable to match:
+  - `/Applications/ClockAngel.app/ClockAngel` (logged on device);
+  - `/Applications/MediaRemoteUI.app/MediaRemoteUI` (confirmed by the owner).
+- The package verifier enforces the filter and both paths.
+- Hook and checks unchanged: `SBUIIsSystemApertureEnabled` answers `original || SBSEnableJindo()`,
+  after the exact-device check, arming, the DynamicPen* load check, symbol ownership, and the
+  46-word and tail-call fingerprints.
+- Removed: the client crash guard (both tiers of §8.18), the own-image path check, and the late
+  DynamicPen* load callback. The SpringBoard dylib is unchanged, including its crash guard.
+- A respring does not restart MediaRemoteUI (test 7: the same pid before and after), so the install
+  steps restart both clients (DEVICE_TESTING §11.18).
+- Hypothesis to confirm on device: MediaRemoteUI's island scene is blocked at the same gate as
+  ClockAngel's (§8.20).
+- Checks: rule tests 491 ok; decoder 73 ok; package verifier passes. The 0.1.5 package fails it, as
+  it should.
+
+**Device test 8 (owner, 0.1.6): pass.**
+- Now Playing in the island for Music and the third-party app, with native artwork, waveform and
+  expanded controls.
+- The Clock timer works.
+- With music and the timer together, the detached secondary island appears.
+- The Lock Screen and Control Center media players are normal.
+
+This confirms the §8.20 hypothesis: MediaRemoteUI was blocked at the same client gate as ClockAngel.
+0.1.6 is the known-good baseline (tag `m1b-0.1.6-baseline`, `.deb` SHA-256 `b17b8329…f6ed0`).
 
 ## 9. Sources
 

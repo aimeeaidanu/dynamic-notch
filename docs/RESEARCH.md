@@ -2682,6 +2682,16 @@ implements the §8.20 proposal in that form.
 - Checks: rule tests 491 ok; decoder 73 ok; package verifier passes. The 0.1.5 package fails it, as
   it should.
 
+**Device test 8 (owner, 0.1.6): pass.**
+- Now Playing in the island for Music and the third-party app, with native artwork, waveform and
+  expanded controls.
+- The Clock timer works.
+- With music and the timer together, the detached secondary island appears.
+- The Lock Screen and Control Center media players are normal.
+
+This confirms the §8.20 hypothesis: MediaRemoteUI was blocked at the same client gate as ClockAngel.
+0.1.6 is the known-good baseline (tag `m1b-0.1.6-baseline`, `.deb` SHA-256 `b17b8329…f6ed0`).
+
 ## 9. Sources
 
 - Header and symbol sources:

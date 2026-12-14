@@ -100,10 +100,9 @@ The probe can stay in the repo as a development-only diagnostic.
 **Acceptance on device (owner supervised):**
 
 - [ ] Idle island is invisible and fits inside the notch.
-- [ ] Timer Live Activity shows in compact, minimal and expanded states. *(Compact and expanded:
-      passed in test 6, §8.17. Minimal, Lock Screen and cancel: still open.)* Expansion and collapse use the native
+- [x] Timer Live Activity shows in compact, minimal and expanded states. *(Tests 6 and 8.)* Expansion and collapse use the native
       animation and haptics.
-- [ ] Now Playing, an incoming or ongoing call, and Emergency SOS are fully usable. Now Playing is not shown with a third-party music app on 0.1.4 or 0.1.5. Test 7 (RESEARCH §8.20) shows Now Playing is a Live Activity rendered by MediaRemoteUI, blocked like the timer was; the 0.1.6 activity-host proposal awaits approval.
+- [ ] Now Playing, an incoming or ongoing call, and Emergency SOS are fully usable. Now Playing passes on 0.1.6 (device test 8, RESEARCH §8.21); calls and SOS untested.
 - [ ] Face ID unlock works and the lock glyph animates correctly, with no duplicate glyph.
 - [ ] Privacy indicators (camera and mic dots, recording indicator) stay visible and correct,
       including while the island is expanded. **Blocking**: by the plan's geometry an expanded island
@@ -124,49 +123,30 @@ is such evidence (RESEARCH.md §8.7 risk 9).
 The first removal candidate is `c5834` (`_completeStartupAfterMainSceneConnect:`), which is
 allowlisted on an untraced island-parity hypothesis (RESEARCH.md §7.7).
 
-## M1b close-out
+## M1b close-out (done, 2026-12-13)
 
-M1b stays open, and PR #3 stays open, until every acceptance item above passes on device
-(DEVICE_TESTING.md §11.6, the remaining run in §11.14).
-- The only code change planned before acceptance is the ClockAngel guard correction.
-- Geometry stays as is for M1b unless a blocking item (privacy) fails.
+Device test 8 on 0.1.6 passed every functional check (RESEARCH §8.21):
+- Music and the third-party app: Now Playing compact and expanded, with native artwork, waveform and
+  controls;
+- the Clock timer, and the timer and music together (detached minimal island);
+- the Lock Screen and Control Center media players.
 
-1. **ClockAngel guard confirmation (P2, RESEARCH.md §8.16). Implemented in 0.1.5 (§8.18); awaiting
-   its device test.** Confirmation 3 s after `ready` on the main queue, plus a 2-minute launch-rate
-   tier.
-   - Keep the three-launch trip rule.
-   - Add a host test and one focused review.
-   - Ship it as 0.1.5. Its only difference from 0.1.4 is this timing; the verifier and the hook scope
-     are unchanged.
-2. **Remaining device acceptance** (§11.14): Lock Screen, minimal, cancel, privacy indicators
-   (blocking), status bar, Now Playing, calls, Face ID, system integration, the safety controls on
-   both components, and rollback.
-3. **Close-out record:** results and checksums in PR #3, then merge after the owner accepts.
+0.1.6 is the known-good baseline: tag `m1b-0.1.6-baseline`, with the `.deb` in
+`diagnostics/release/baseline-0.1.6/`. Under the simplified policy (AGENTS.md), the unchecked items
+above are no longer merge blockers. They carry into M2 or are fixed when a regression is observed.
+**Privacy indicators are still unverified**; nothing suppresses them on purpose.
 
-## M2: polish (separate PR after M1b merges; each item needs evidence and approval before code)
+## M2: notch-adapted island (separate PR)
 
-Goal: an interface adapted to the notch, not an iPhone 14 Pro island moved up. In priority order:
+Goal: an island that looks designed for the notch, not an iPhone 14 Pro island moved up. Keep
+Apple's rendering, animations and interaction; change geometry only, in the SpringBoard geometry
+layer, with no new capability hooks. Priorities:
 
-1. **Privacy indicators stay visible** in every island state.
-2. **Status-bar clearance:** time and battery around the notch.
-3. **Expanded controls positioned** for the wider notch.
-4. **Notch curvature:** the idle and compact shapes follow the notch outline.
-5. **Resolve the observed Auto Layout conflicts** (RESEARCH.md §8.17).
-
-Work items:
-
-1. **Expanded layout on the wider notch.** The expanded timer's buttons overflow the space left of
-   the 161.333-pt obstructed area by about 19 pt (RESEARCH.md §8.17).
-   - Measure on device with screenshots.
-   - Evaluate an expanded-mode obstructed width, or per-mode metrics, against the privacy-indicator
-     constraint.
-   - It must stay in the geometry layer: no new capability hook.
-2. **Compact and idle shape.** Make them follow the notch outline (the "ears"), with shadow and blend.
-   The compact view is 166 × 35 against a 161.333 × 33.667 notch (test 6).
-3. **Classify the new error lines** (`Snapshot failed`, CoreGraphics invalid context, singular
-   matrix) against a stock island log.
-4. **Orientation, Reachability, and the always-on wallpaper dim state.**
-5. **Optional preferences**, kept minimal.
+1. Island shape and curvature matching the physical notch.
+2. Status-bar overlap, especially with two activities (the detached minimal island).
+3. Expanded timer controls intersecting the notch (RESEARCH §8.17: the buttons need about 19 pt more).
+4. Compact and expanded positioning, spacing and animations.
+5. Auto Layout conflicts and the new SpringBoard error lines (§8.17), as they relate to 1–4.
 
 ## Out of scope
 

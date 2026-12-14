@@ -1442,3 +1442,17 @@ and BluetoothUIService (AirPods). Install, respring, then note the time of each 
 **Rollback:** reinstall 0.2.13 (`diagnostics/release/baseline-0.2.13/`) or 0.3.0, or create the
 `.disabled` kill switch and respring.
 
+Result (2026-12-14): see RESEARCH §8.37.
+
+### 12.3 Install and test 0.3.2 (owner, M3 test 25)
+
+Install, respring, then note the time of each step:
+
+1. Connect and disconnect AirPods: does the island show the connection?
+2. Reproduce the status-bar disappearance: start a timer, interact with the island (tap, long-press,
+   swipe) until items vanish. Note the time it happens and the screen (home, lock screen, an app).
+   Then wait 5 s, and if they are still gone, lock and unlock once and note whether they come back.
+3. Collect the log archive (`statusbar state` lines show what each status bar holds).
+
+**Rollback:** reinstall 0.3.1 or 0.2.13, or create the `.disabled` kill switch and respring.
+

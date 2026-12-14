@@ -3239,6 +3239,24 @@ icon-only island. Maps' own navigation element needs Maps to see YES.
   real gap closed: a status bar off screen when the island went idle kept our fade and shift; now it
   gets Apple's values back at that moment.
 
+### 8.37 Test 24 (0.3.1) results and 0.3.2
+
+Owner: Face ID padlock, Face ID and passcode unlock, silent mode, charging (unlocked and Lock Screen),
+Maps turn-by-turn compact and expanded views, timer and the music app all pass. AirPods still show the
+plain banner. Status-bar items still disappear after interacting with the island.
+
+- **AirPods:** BluetoothUIService runs from `/System/Library/CoreServices/BluetoothUIService.app/`
+  (logged by 0.3.1's observer line), not `/Applications`, so it stayed an observer. 0.3.2 fixes the path.
+- **Status bar:** the extended logs show the home-screen status bar (`UIStatusBarWindow`) losing items
+  from our item count within ~0.4 s of an activity appearing (time and the faded cellular icon), and
+  `0 items` on a side for long stretches, while `SBCoverSheetWindow`, `SBMainSwitcherWindow` and
+  `SBStatusBarReusePoolWindow` bars are placed normally. No Apple log line explains it, and the
+  settings assertions (alpha 0 for switcher/alert animations) are all removed on time. The placement
+  lines cannot show who hid the items. 0.3.2 logs `statusbar state` (read-only): per status bar, on
+  every change and 1 s after each island state change, each item's class, alpha, hidden flag, x, our
+  transform/fade records, and the lowest ancestor alpha. Not yet a fix (hypothesis: Apple hides item
+  views, or the whole bar, on island interaction; or our fade record outlives a view's reuse).
+
 ## 9. Sources
 
 - Header and symbol sources:

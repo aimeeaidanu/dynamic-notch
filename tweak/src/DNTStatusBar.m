@@ -35,6 +35,7 @@ static NSHashTable *sProviders, *sPending;  // weak
 // Weak item view → Apple's transform under ours, and our transform; Apple's alpha under our fade.
 static NSMapTable<UIView *, NSValue *> *sAppleT, *sOurT;
 static NSMapTable<UIView *, NSNumber *> *sAppleA;
+static NSMapTable<id, NSString *> *sReported;  // weak provider → its last state line (0.3.2 diagnostics)
 static DNTIslandSpan sSpan;
 static BOOL sHasSpan, sDumped;
 static int sLogs;
@@ -59,6 +60,41 @@ static void DNTDumpOnce(UIView *foreground) {
                    CGRectGetMaxY(frame), sub.alpha, sub.hidden ? " hidden" : "");
         }
     });
+}
+
+// 0.3.2 (RESEARCH.md §8.37): items vanish after island interactions (tests 23, 24) and the placement
+// lines do not say who hid them. One line per status bar whenever its visible state changes: each item
+// view's class, alpha, hidden flag, untransformed x, our shift and our records, and the lowest alpha /
+// any hidden flag on its ancestors up to the window. Read-only.
+static int sReports;
+static void DNTReport(id provider, UIView *foreground, const char *why) {
+    if (sReports >= 300 || !foreground || !sReported) return;
+    UIWindow *window = foreground.window;
+    NSMutableString *line = [NSMutableString stringWithFormat:@"%s:", object_getClassName(window)];
+    for (UIView *view in foreground.subviews) {
+        NSString *name = NSStringFromClass(view.class);
+        if (![name hasPrefix:@"_UI"]) continue;
+        name = [[name stringByReplacingOccurrencesOfString:@"_UIStatusBar" withString:@""]
+            stringByReplacingOccurrencesOfString:@"_UI" withString:@""];
+        CGFloat x = view.center.x - view.bounds.size.width / 2;
+        [line appendFormat:@" %@ a%.2f x%.0f%s%s", name, view.alpha, x, view.hidden ? " hidden" : "",
+                           [sAppleA objectForKey:view] ? " (our fade)" : ""];
+        if (fabs(view.transform.tx) >= 0.01 || [sOurT objectForKey:view]) {
+            [line appendFormat:@" tx%+.2f%s", view.transform.tx, [sOurT objectForKey:view] ? " (ours)" : ""];
+        }
+        if (view.transform.a != 1 || view.transform.d != 1) [line appendFormat:@" scale%.2f", view.transform.a];
+    }
+    CGFloat alpha = 1;
+    BOOL hidden = NO;
+    for (UIView *up = foreground; up && up != window; up = up.superview) {
+        alpha = fmin(alpha, up.alpha);
+        hidden |= up.hidden;
+    }
+    [line appendFormat:@"; bar alpha %.2f%s, %s", alpha, hidden ? " hidden" : "", window.screen ? "on screen" : "off screen"];
+    if ([[sReported objectForKey:provider] isEqualToString:line]) return;
+    [sReported setObject:line forKey:provider];
+    sReports++;
+    DNTLog("statusbar state (%{public}s): %{public}s", why, line.UTF8String);
 }
 
 #pragma mark - Items
@@ -194,7 +230,10 @@ static void DNTApply(id provider, BOOL animated) {
         [transforms addObject:[NSValue valueWithCGAffineTransform:transform]];
         [alphas addObject:@(alpha)];
     }
-    if (!changed.count) return;
+    if (!changed.count) {
+        DNTReport(provider, foreground, "unchanged");
+        return;
+    }
     void (^apply)(void) = ^{
         for (NSUInteger i = 0; i < changed.count; i++) {
             changed[i].transform = transforms[i].CGAffineTransformValue;
@@ -226,6 +265,7 @@ static void DNTApply(id provider, BOOL animated) {
                fadedNames.length ? "; faded:" : "", fadedNames.UTF8String);
     }
     if (shift[0] != 0 || shift[1] != 0) DNTDumpOnce(foreground);
+    DNTReport(provider, foreground, "placed");
 }
 
 void DNTStatusBarSetSpan(const DNTIslandSpan *span) {
@@ -233,6 +273,13 @@ void DNTStatusBarSetSpan(const DNTIslandSpan *span) {
     sHasSpan = span != NULL;
     if (span) sSpan = *span;
     for (id provider in sProviders.allObjects) DNTApply(provider, YES);
+    // Once the island and our 0.4 s spring have settled: what each status bar shows (diagnostics).
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        for (id provider in sProviders.allObjects) {
+            id cutout = [(id<DNTSplitProvider>)provider cutoutLayoutGuide];
+            if ([cutout isKindOfClass:[UILayoutGuide class]]) DNTReport(provider, ((UILayoutGuide *)cutout).owningView, "1 s later");
+        }
+    });
 }
 
 #pragma mark - Hooks
@@ -298,6 +345,7 @@ void DNTInstallStatusBarHook(void) {
     sAppleT = [NSMapTable weakToStrongObjectsMapTable];
     sOurT = [NSMapTable weakToStrongObjectsMapTable];
     sAppleA = [NSMapTable weakToStrongObjectsMapTable];
+    sReported = [NSMapTable weakToStrongObjectsMapTable];
     struct {
         Method method;
         IMP replacement;

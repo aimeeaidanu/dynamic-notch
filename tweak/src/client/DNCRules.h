@@ -44,12 +44,13 @@ typedef struct {
     const char *name;        // for log lines
 } DNCClient;
 // M3 (0.3.1, RESEARCH.md §8.36): Maps (navigation) and BluetoothUIService (AirPods) asked in test 23 and
-// got NO. Maps is a removable app, so its container directory is a per-install UUID.
+// got NO. Maps is a removable app, so its container directory is a per-install UUID. BluetoothUIService's
+// path is the one test 24 logged (0.3.2; 0.3.1 guessed /Applications and stayed an observer).
 static const DNCClient kDNCClients[] = {
     { "com.apple.ClockAngel", "/Applications/ClockAngel.app/ClockAngel", "ClockAngel" },
     { "com.apple.MediaRemoteUI", "/Applications/MediaRemoteUI.app/MediaRemoteUI", "MediaRemoteUI" },
     { "com.apple.Maps", "/private/var/containers/Bundle/Application/*/Maps.app/Maps", "Maps" },
-    { "com.apple.BluetoothUIService", "/Applications/BluetoothUIService.app/BluetoothUIService", "BluetoothUIService" },
+    { "com.apple.BluetoothUIService", "/System/Library/CoreServices/BluetoothUIService.app/BluetoothUIService", "BluetoothUIService" },
 };
 enum { DNCClientCount = sizeof(kDNCClients) / sizeof(kDNCClients[0]), DNCTraceSlotCount = 32 };
 

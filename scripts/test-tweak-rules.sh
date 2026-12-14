@@ -504,7 +504,8 @@ static void test_client(void) {
     CHECK(c && strcmp(c->name, "MediaRemoteUI") == 0, "MediaRemoteUI allowed");
     c = DNCClientFor("com.apple.Maps", "/private/var/containers/Bundle/Application/6E705DF5-C697-4995-8BCE-FF415CDC2D42/Maps.app/Maps");
     CHECK(c && strcmp(c->name, "Maps") == 0, "Maps allowed from any container UUID");
-    c = DNCClientFor("com.apple.BluetoothUIService", "/Applications/BluetoothUIService.app/BluetoothUIService");
+    c = DNCClientFor("com.apple.BluetoothUIService", "/System/Library/CoreServices/BluetoothUIService.app/BluetoothUIService");
+    CHECK(!DNCClientFor("com.apple.BluetoothUIService", "/Applications/BluetoothUIService.app/BluetoothUIService"), "BluetoothUIService only at its logged path");
     CHECK(c && strcmp(c->name, "BluetoothUIService") == 0, "BluetoothUIService allowed");
     CHECK(!DNCClientFor("com.apple.Maps", "/private/var/containers/Bundle/Application//Maps.app/Maps") &&
           !DNCClientFor("com.apple.Maps", "/private/var/containers/Bundle/Application/A/B/Maps.app/Maps") &&

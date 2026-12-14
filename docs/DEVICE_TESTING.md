@@ -1456,3 +1456,18 @@ Install, respring, then note the time of each step:
 
 **Rollback:** reinstall 0.3.1 or 0.2.13, or create the `.disabled` kill switch and respring.
 
+Result (2026-12-14): see RESEARCH §8.38.
+
+### 12.4 Install and test 0.3.3 (owner, M3 test 26)
+
+Two runs, same steps. Note the time when items disappear.
+
+- **Run A (normal):** install, respring. Start a timer, interact with the island until status-bar items
+  disappear, then lock and unlock once.
+- **Run B (placement off):** create `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.nostatusbar`
+  (empty file), respring, repeat run A. The status bar will overlap the island (expected); note whether
+  items still disappear. Then delete the file and respring.
+- Collect one log archive after both runs.
+
+**Rollback:** reinstall 0.3.2 or 0.2.13, or create the `.disabled` kill switch and respring.
+

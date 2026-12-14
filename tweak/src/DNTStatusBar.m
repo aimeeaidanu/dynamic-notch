@@ -4,6 +4,7 @@
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
+#import <sys/stat.h>
 #import <substrate.h>
 
 // 0.2.12 (RESEARCH.md §8.33). The status bar's item views (time, cellular, network type, battery, …)
@@ -24,6 +25,18 @@ enum { DNTMaxItems = 16, DNTLogLimit = 300 };  // 0.3.1: 40 ran out within minut
 @protocol DNTSplitProvider
 - (id)cutoutLayoutGuide;
 @end
+
+// _UIStatusBar's own getters (read-only diagnostics, 0.3.3): which of its parts it shows.
+@protocol DNTStatusBarParts
+- (NSArray *)enabledPartIdentifiers;
+- (NSArray *)disabledPartIdentifiers;
+- (CGRect)avoidanceFrame;
+@end
+
+// 0.3.3 A/B switch (RESEARCH.md §8.38): with this file present, nothing is placed; the hooks still
+// report each status bar's state, so the owner can tell Apple's behavior from ours.
+static const char kDNTPlacementOffPath[] = "/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.nostatusbar";
+static BOOL sPlacementOff;
 
 typedef void (*DNTSetGuideIMP)(__unsafe_unretained id, SEL, __unsafe_unretained id);
 typedef void (*DNTVoidIMP)(__unsafe_unretained id, SEL);
@@ -84,13 +97,38 @@ static void DNTReport(id provider, UIView *foreground, const char *why) {
         }
         if (view.transform.a != 1 || view.transform.d != 1) [line appendFormat:@" scale%.2f", view.transform.a];
     }
+    // Item views below the direct subviews (reparented items would be invisible to placement).
+    int nested = 0;
+    NSMutableArray<UIView *> *queue = [NSMutableArray array];
+    for (UIView *view in foreground.subviews) [queue addObjectsFromArray:view.subviews];
+    for (NSUInteger i = 0; i < queue.count && i < 200; i++) {
+        NSString *name = NSStringFromClass(queue[i].class);
+        if (([name hasPrefix:@"_UIStatusBar"] && [name hasSuffix:@"View"]) || [name hasPrefix:@"_UIBattery"]) nested++;
+        [queue addObjectsFromArray:queue[i].subviews];
+    }
     CGFloat alpha = 1;
     BOOL hidden = NO;
+    UIView *bar = nil;
     for (UIView *up = foreground; up && up != window; up = up.superview) {
         alpha = fmin(alpha, up.alpha);
         hidden |= up.hidden;
+        if (!bar && [up respondsToSelector:@selector(enabledPartIdentifiers)] &&
+            [up respondsToSelector:@selector(disabledPartIdentifiers)] && [up respondsToSelector:@selector(avoidanceFrame)]) {
+            bar = up;
+        }
     }
-    [line appendFormat:@"; bar alpha %.2f%s, %s", alpha, hidden ? " hidden" : "", window.screen ? "on screen" : "off screen"];
+    [line appendFormat:@"; bar alpha %.2f%s, %s, %d nested", alpha, hidden ? " hidden" : "",
+                       window.screen ? "on screen" : "off screen", nested];
+    if (bar) {
+        id<DNTStatusBarParts> parts = (id<DNTStatusBarParts>)bar;
+        id enabled = parts.enabledPartIdentifiers, disabled = parts.disabledPartIdentifiers;
+        CGRect avoid = parts.avoidanceFrame;
+        NSString *on = [enabled isKindOfClass:NSArray.class] ? [enabled componentsJoinedByString:@","] : @"all";
+        NSString *off = [disabled isKindOfClass:NSArray.class] && [disabled count] ? [disabled componentsJoinedByString:@","] : @"none";
+        [line appendFormat:@", %s %p, enabled parts %@, disabled parts %@, avoidance {%.1f,%.1f,%.1f,%.1f}",
+                           object_getClassName(bar), (__bridge void *)bar, on, off, avoid.origin.x, avoid.origin.y,
+                           avoid.size.width, avoid.size.height];
+    }
     if ([[sReported objectForKey:provider] isEqualToString:line]) return;
     [sReported setObject:line forKey:provider];
     sReports++;
@@ -181,6 +219,10 @@ static void DNTApply(id provider, BOOL animated) {
     UIView *foreground = ((UILayoutGuide *)cutout).owningView;
     if (!foreground) return;
     UIScreen *screen = foreground.window.screen;
+    if (sPlacementOff) {
+        DNTReport(provider, foreground, "placement off");
+        return;
+    }
     const DNTIslandSpan *span = sHasSpan ? &sSpan : NULL;
     // Off screen with an activity: placed on its next regions update or island change. Off screen when
     // the island goes idle: every item we touched gets Apple's values back now (0.3.1), so a status bar
@@ -361,7 +403,9 @@ void DNTInstallStatusBarHook(void) {
             return;  // sProviders stays nil: nothing is ever placed
         }
     }
+    struct stat info;
+    sPlacementOff = lstat(kDNTPlacementOffPath, &info) == 0;
     sPending = [NSHashTable weakObjectsHashTable];
     sProviders = [NSHashTable weakObjectsHashTable];
-    DNTLog("statusbar: hooks installed");
+    DNTLog("statusbar: hooks installed%{public}s", sPlacementOff ? "; placement off (nostatusbar file), reporting only" : "");
 }

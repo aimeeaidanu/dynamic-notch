@@ -3257,6 +3257,34 @@ plain banner. Status-bar items still disappear after interacting with the island
   transform/fade records, and the lowest ancestor alpha. Not yet a fix (hypothesis: Apple hides item
   views, or the whole bar, on island interaction; or our fade record outlives a view's reuse).
 
+### 8.38 Test 25 (0.3.2) results and 0.3.3
+
+Owner: AirPods connection in the island passes. No disconnection animation, home-screen status bar items
+still disappear and do not return after lock/unlock, and the silent switch flipped quickly sometimes
+leaves the island stuck.
+
+- **AirPods disconnect:** BluetoothUIService logs nothing and posts nothing when the AirPods go back in the
+  case, so there is no event to show (it posts only the connection). Not a gate.
+- **Stuck island (silent switch):** Apple's ringer alert (`SBRingerAlertElement`, auto-invalidating
+  assertion, 3 s) invalidated at 12:12:19.131 *while a touch on the island was in progress*
+  (`setScalingContent: YES … interaction` 18.996 → 19.662). Its view (282 pt wide, 54–336) was never
+  removed afterwards, and the next ringer element (12:12:34) never got its timer scheduled. It cleared
+  only at the 12:13:10 lock. Apple's aperture manager lost the removal during an interaction; nothing of
+  ours is on that path (the shape hook only changes corners). Not fixed; avoid touching the island while
+  a ringer alert ends.
+- **Status bar:** the 0.3.2 state lines show the real cause. When items "disappear" the status bars
+  (`UIStatusBarWindow`, `SBCoverSheetWindow`, the reuse pool) have **no item views at all**
+  (`UIStatusBarWindow:; bar alpha 1.00, on screen`), and others hold only part of the set (time only;
+  time and Focus; a 1.4× battery and an image). Item views were never faded or shifted away by us; we only
+  set transform and alpha and cannot remove views. So Apple empties the status bars. Hypothesis: on an
+  island phone SpringBoard limits each status bar to some *parts* (`enabledPartIdentifiers` /
+  `disabledPartIdentifiers`, avoidance frame) around the island, a layout meant for
+  `_UIStatusBarVisualProvider_DynamicSplit`; the notch's `Split` provider shows nothing, or keeps it, when
+  those part names do not match. 0.3.3 logs each bar's enabled and disabled parts, its avoidance frame and
+  any nested item views. It also adds an A/B switch: with
+  `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.nostatusbar` present, nothing is
+  placed (report only), to confirm the emptying happens without our placement.
+
 ## 9. Sources
 
 - Header and symbol sources:

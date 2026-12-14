@@ -204,7 +204,9 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
 - [x] 0.3.1: lock element, silent mode and charging sites promoted; Maps and BluetoothUIService enabled;
   no earlier latch (the pre-latch callers are proximity set-up). Test 24: all pass except AirPods
   (wrong path) and status-bar items disappearing (RESEARCH §8.37).
-- [ ] 0.3.2: BluetoothUIService path fixed; status-bar state diagnostics. Test 25 pending.
+- [x] 0.3.2: BluetoothUIService path fixed (AirPods pass); status-bar state diagnostics. Test 25: Apple
+  empties the status bars (RESEARCH §8.38).
+- [ ] 0.3.3: status-bar part diagnostics and a placement-off A/B switch. Test 26 pending.
 - [ ] Calls and Emergency SOS verified usable before their path is opened.
 
 ## Out of scope

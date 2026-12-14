@@ -2,6 +2,7 @@
 // processes only (kDNCClients): SBUIIsSystemApertureEnabled returns the native Jindo flag, as it does on
 // an island phone, so the process's aperture scene publishes its element (the timer in ClockAngel,
 // Now Playing in MediaRemoteUI). Every failed step logs one reason and returns with nothing installed.
+#import "DNCControls.h"
 #import "DNCRules.h"
 #import "../DNTEnvironment.h"
 #import "../DNTFingerprints.h"
@@ -210,6 +211,7 @@ static void DNCStart(void) {
     }
     atomic_store_explicit(&sReady, true, memory_order_release);
     DNTLog("hooks: installed; ready (SBUIIsSystemApertureEnabled answers SBSEnableJindo() in %{public}s)", sClient->name);
+    if (sClient == &kDNCClients[0]) DNCInstallControlsHook();  // ClockAngel: expanded timer buttons
 }
 
 __attribute__((constructor)) static void DNCConstructor(void) {

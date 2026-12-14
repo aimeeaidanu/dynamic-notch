@@ -275,7 +275,5 @@ void DNTInstallHooks(const DNTTargets *targets) {
     memcpy(sPatchedEntry, entry, sizeof(sPatchedEntry));
     atomic_store_explicit(&sReady, true, memory_order_release);
     DNTLog("hooks: installed; ready (latch undecided until SB+0xda298 or SB+0x749360)");
-    // Cosmetic, inert until the latch says yes; each logs and skips itself on mismatch.
-    DNTInstallShapeHook(targets->springBoardBase);
-    DNTInstallCompactCapHook(targets);
+    DNTInstallShapeHook(targets->springBoardBase);  // cosmetic, inert until the latch says yes
 }

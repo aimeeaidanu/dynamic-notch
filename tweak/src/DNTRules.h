@@ -325,9 +325,6 @@ static inline DNTStub DNTDecodeStub(const uint32_t words[4], uintptr_t pc) {
 
 static const double DNTNotchX = 343.0 / 3.0, DNTNotchY = 0.0;
 static const double DNTNotchWidth = 484.0 / 3.0, DNTNotchHeight = 101.0 / 3.0;
-// Widest compact island (0.2.2, RESEARCH.md §8.23): the widest normal compact seen in tests 9–10
-// (Now Playing, 274 pt). Native maximum is 316.667, which leaves 36.7 pt per side over the status bar.
-static const double DNTCompactMaxWidth = 274.0;
 static const double DNTNotchTolerance = 0.01;
 
 static inline int DNTNear(double a, double b) {

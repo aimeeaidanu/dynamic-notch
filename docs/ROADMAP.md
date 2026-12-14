@@ -154,8 +154,13 @@ Progress:
 - [x] 0.2.1: shape applied to the re-parented background layers. Device test 10: shape changed;
   remaining issues in RESEARCH §8.23.
 - [x] 0.2.2: notch silhouette (top extension, concave ears, banded outline and shadow), compact
-  width cap 274 pt, stable-launch guard clearing. Awaiting device test 11 (DEVICE_TESTING §11.21).
-- [ ] 2–4: status bar (beyond the cap), expanded timer controls, spacing.
+  width cap 274 pt, stable-launch guard clearing. Device test 11: top attaches; sides read as an
+  S-curve.
+- [x] 0.2.3: three-section sides (ear, straight edge, smaller bottom radius), expanded timer buttons fit
+  left of the notch, compact cap removed. Awaiting device test 12 (DEVICE_TESTING §11.22).
+- [ ] Status-bar overlap: owner decision between an in-app status-bar hook and SpringBoard status-bar
+  data (RESEARCH §8.24).
+- [ ] Spacing and positioning polish.
 
 ## Out of scope
 

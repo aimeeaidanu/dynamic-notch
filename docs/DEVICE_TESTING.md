@@ -1229,3 +1229,21 @@ respring.
 5. Respring three times in a row: the tweak stays active.
 
 **Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch and respring.
+
+### 11.22 Install and test 0.2.3 (owner, M2)
+
+0.2.3 changes both dylibs: three-section sides in SpringBoard, and the timer-button fit in ClockAngel
+(RESEARCH §8.24). It also removes the 0.2.2 compact width cap.
+
+1. Install, **respring**, then `killall ClockAngel MediaRemoteUI`.
+2. Console: category `client`, `controls: timer button fit installed` (ClockAngel only). After the first
+   expanded timer, `controls: 2 timer buttons may shrink to fit beside the notch`.
+3. Sides, compact and expanded, including during animations: concave ear, then a straight edge, then
+   the rounded bottom, with no S-curve. The detached island stays round.
+4. Expanded timer: both buttons round and fully left of the notch. Pause and cancel work.
+5. Long timer (over 1 hour): full countdown readable.
+6. A screenshot of a compact timer and of music + timer on the Home Screen and in an app, for the
+   status-bar decision (RESEARCH §8.24).
+
+**Rollback:** reinstall the 0.1.6 baseline (respring, `killall ClockAngel MediaRemoteUI`), or create the
+`.disabled` kill switch.

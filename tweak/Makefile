@@ -13,9 +13,9 @@ zDynamicNotch_FRAMEWORKS = UIKit Foundation CydiaSubstrate
 
 # Live Activity client dylib: injected only into the allowlisted renderers (filter plist and
 # kDNCClients: ClockAngel, MediaRemoteUI). Shares the arming, log and memory helpers.
-zDynamicNotch-Client_FILES = src/client/DNCTweak.m src/DNTEnvironment.m src/DNTLog.m src/DNTMemory.m
+zDynamicNotch-Client_FILES = src/client/DNCTweak.m src/client/DNCControls.m src/DNTEnvironment.m src/DNTLog.m src/DNTMemory.m
 zDynamicNotch-Client_CFLAGS = -fobjc-arc -Wall -Wextra -Werror -I../probe/src -DDNT_CLIENT=1
-zDynamicNotch-Client_FRAMEWORKS = Foundation CydiaSubstrate
+zDynamicNotch-Client_FRAMEWORKS = UIKit Foundation CydiaSubstrate
 
 # Deliberately no INSTALL_TARGET_PROCESSES: this repo never resprings anything by itself.
 

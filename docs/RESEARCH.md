@@ -2767,6 +2767,50 @@ Remaining defects:
 - **Crash guard.** 30 s after a recorded launch (main queue), the record is cleared. Only quick repeated
   failures trip it now.
 
+### 8.24 M2 0.2.3: three-section sides, timer controls, status bar finding
+
+**Device test 11 (owner, 0.2.2).** The top edge attaches. The sides read as one S-curve: the 6 pt ear,
+about 11 pt of straight edge, and Apple's 16.833 pt bottom radius (half the height) run together.
+
+**Sides (0.2.3).** The ear radius is min(6, 0.18 h); the bottom radius is min(Apple's, 0.36 h).
+
+| | h | ear | straight | bottom |
+| --- | --- | --- | --- | --- |
+| Compact | 33.667 | 6 | 15.5 | 12.1 |
+| Expanded | 82 | 6 | 46.5 | 29.5 |
+
+- Every rounded background layer gets the new radius plus its own concentric offset (key lines +1.667,
+  fill −0.667, shadow −1).
+- The container's own layer keeps Apple's radius as the reference.
+- A detached island gets Apple's radii back.
+- The ear is a circular arc, tangent to the screen edge and to the side. Apple's `id0` bottom curve is
+  tangent to the side. The island height is unchanged.
+
+**Expanded timer controls (0.2.3, ClockAngel).** The two buttons need 122.27 pt left of the 161.333 pt
+obstructed-area guide, but only 103 pt is there (§8.17). UIKit broke `width == height` and the guide
+constraint, so the buttons crossed into the notch.
+- The client hooks `-[SBUISystemApertureButton didMoveToWindow]`.
+- On the next main-queue turn it replaces each button's 17 pt top and bottom pins with: centred,
+  preferred height `container − 34` (priority 750), at most that (999).
+- With Apple's 16 pt leading, 10 pt gap, `width == height` and the guide constraint, Auto Layout
+  shrinks the buttons to about 38.5 pt. They end at the notch's left edge, still square, with no broken
+  constraints.
+- If the exact pins aren't found, nothing changes (logged once).
+
+**Status bar (finding, not fixed).**
+- The notch leaves 114.333 pt per ear, and the status bar's time (left) and icons (right) sit in those
+  ears.
+- Apple's compact side views are about 56 pt (concentric area 33.667 + 2 × 10 insets; Now Playing is
+  274 pt wide in total), so any compact island reaches into both ears.
+- The detached minimal island sits in the right ear.
+- The 0.2.2 cap (274 pt) can't change that, and it limits a long timer's trailing text to 56 pt. 0.2.3
+  removes it, so long timers keep their native width.
+- Apps draw their own status bars, so SpringBoard can't move their items. A fix needs one of two
+  options (owner decision):
+  - (a) a small status-bar hook in apps that hides items under the island's current frame;
+  - (b) SpringBoard's status-bar data (`SBStatusBarStateAggregator`), disabling covered items for
+    every app. That needs a read-only look at the class on 16.4.1 first.
+
 ## 9. Sources
 
 - Header and symbol sources:

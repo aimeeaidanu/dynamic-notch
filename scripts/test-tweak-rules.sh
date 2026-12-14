@@ -3,7 +3,7 @@
 # table (tweak/src/DNTFingerprints.h): arming, crash guard, latch, pill token, call-site answers,
 # notch tolerance, load-order names, the TweakInject directory scan, the run-2 stub evidence the
 # call-site table depends on, the diagnostic caller trace (set, image names, frame words), and the
-# ClockAngel dylib's fingerprint, identity, answer and file-name rules.
+# Live Activity client dylib's fingerprint, allowlist, answer and file-name rules.
 # The exact headers the tweak compiles are built with the CLT clang and run on the Mac. Nothing is
 # installed and no device is touched. Usage: scripts/test-tweak-rules.sh
 set -eu
@@ -15,7 +15,7 @@ cat > "$work/harness.c" <<'HARNESS'
 #include <stdio.h>
 #include "DNTFingerprints.h"
 #include "DNTRules.h"
-#include "clockangel/DNCRules.h"
+#include "client/DNCRules.h"
 
 static int ok, bad;
 #define CHECK(cond, ...) do { if (cond) ok++; else { bad++; printf("bad: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -124,8 +124,8 @@ static void test_guard_decide(void) {
 // 0.1.5 (RESEARCH.md §8.18): the windowed rule, and SpringBoard's 10-minute rule unchanged by it.
 static void test_guard_window(void) {
     DNTGuardState two = parse("1000\n1100\n"), next, a, b;
-    CHECK(DNTGuardDecideWithin(&two, 1120, DNCRateWindowSeconds, &next) == DNTGuardTrip, "rate: third launch within 120 s trips");
-    CHECK(DNTGuardDecideWithin(&two, 1121, DNCRateWindowSeconds, &next) == DNTGuardRecord && next.times[0] == 1100 &&
+    CHECK(DNTGuardDecideWithin(&two, 1120, 120, &next) == DNTGuardTrip, "rate: third launch within 120 s trips");
+    CHECK(DNTGuardDecideWithin(&two, 1121, 120, &next) == DNTGuardRecord && next.times[0] == 1100 &&
           next.times[1] == 1121, "rate: oldest at 121 s -> record");
     CHECK(DNTGuardIsRecentWithin(1000, 1120, 120) && !DNTGuardIsRecentWithin(1000, 1121, 120), "rate: 120 s boundary");
     CHECK(DNTGuardIsRecentWithin(INT64_MIN, INT64_MAX, 120), "rate: overflow counts as recent");
@@ -465,7 +465,7 @@ static void test_trace(void) {
 // ClockAngel dylib (RESEARCH.md §8.14): its whole-function fingerprint agrees with the SpringBoard
 // tables and the run-2 report, the control flow outside SpringBoard ends in the +0xa0 tail call, and
 // the identity, answer and file-name rules.
-static void test_clockangel(void) {
+static void test_client(void) {
     CHECK(memcmp(kDNCEnabledWords, kDNTEnabledWords, sizeof(kDNTEnabledWords)) == 0, "first 16 words are kDNTEnabledWords");
     CHECK(memcmp(kDNCEnabledWords + 16, kDNTSites[DNTEnabledSite].words, 9 * sizeof(uint32_t)) == 0,
           "+0x40...+0x60 are the 6f18c site window");
@@ -490,26 +490,25 @@ static void test_clockangel(void) {
     CHECK(kDNCAvailableWords[0] == 0xd503237f && kDNCAvailableWords[16] == 0x17fffff7 &&
           DNPIsDirectCall(kDNCAvailableWords[15]), "SBSIsSystemApertureAvailable: pacibsp ... bl dispatch_once; b back");
 
-    CHECK(DNCIsClockAngelExecutablePath("/Applications/ClockAngel.app/ClockAngel"), "/Applications path");
-    CHECK(DNCIsClockAngelExecutablePath("/System/Library/CoreServices/ClockAngel.app/ClockAngel"), "/System/Library path");
-    CHECK(!DNCIsClockAngelExecutablePath("/var/jb/Applications/ClockAngel.app/ClockAngel"), "jailbreak root refused");
-    CHECK(!DNCIsClockAngelExecutablePath("/private/var/containers/Bundle/Application/X/ClockAngel.app/ClockAngel"), "container refused");
-    CHECK(!DNCIsClockAngelExecutablePath("/Applications/MobileTimer.app/MobileTimer"), "Clock app refused");
-    CHECK(!DNCIsClockAngelExecutablePath("/System/Library/../../var/ClockAngel.app/ClockAngel"), "relative component refused");
-    CHECK(!DNCIsClockAngelExecutablePath("/System/Library/X/NotClockAngel.app/ClockAngel"), "suffix must start at a slash");
-    CHECK(!DNCIsClockAngelExecutablePath("/Applications/ClockAngel.app/ClockAngelX") && !DNCIsClockAngelExecutablePath("") &&
-          !DNCIsClockAngelExecutablePath(NULL) && !DNCIsClockAngelExecutablePath("Applications/ClockAngel.app/ClockAngel"),
-          "near misses, empty, NULL and relative refused");
+    CHECK(DNCClientCount == 2, "allowlist has exactly two clients");
+    const DNCClient *c = DNCClientFor("com.apple.ClockAngel", "/Applications/ClockAngel.app/ClockAngel");
+    CHECK(c && strcmp(c->name, "ClockAngel") == 0, "ClockAngel allowed");
+    c = DNCClientFor("com.apple.MediaRemoteUI", "/Applications/MediaRemoteUI.app/MediaRemoteUI");
+    CHECK(c && strcmp(c->name, "MediaRemoteUI") == 0, "MediaRemoteUI allowed");
+    CHECK(!DNCClientFor("com.apple.ClockAngel", "/Applications/MediaRemoteUI.app/MediaRemoteUI") &&
+          !DNCClientFor("com.apple.MediaRemoteUI", "/var/jb/Applications/MediaRemoteUI.app/MediaRemoteUI") &&
+          !DNCClientFor("com.apple.springboard", "/System/Library/CoreServices/SpringBoard.app/SpringBoard") &&
+          !DNCClientFor(NULL, "/Applications/ClockAngel.app/ClockAngel") && !DNCClientFor("com.apple.ClockAngel", NULL),
+          "bundle and path must match the same entry; others refused");
 
-    CHECK(DNCEnabledAnswer(1, 0, 0, 1) == 1, "ready, original NO, Jindo YES -> YES");
-    CHECK(DNCEnabledAnswer(1, 0, 0, 0) == 0, "Jindo NO -> NO (nothing to enable)");
-    CHECK(DNCEnabledAnswer(1, 0, 1, 0) == 1, "original YES stays YES");
-    CHECK(DNCEnabledAnswer(0, 0, 0, 1) == 0 && DNCEnabledAnswer(0, 0, 1, 0) == 1, "before ready: original");
-    CHECK(DNCEnabledAnswer(1, 1, 0, 1) == 0 && DNCEnabledAnswer(1, 1, 1, 0) == 1, "DynamicPen* seen: original");
+    CHECK(DNCEnabledAnswer(1, 0, 1) == 1, "ready, original NO, Jindo YES -> YES");
+    CHECK(DNCEnabledAnswer(1, 0, 0) == 0, "Jindo NO -> NO (nothing to enable)");
+    CHECK(DNCEnabledAnswer(1, 1, 0) == 1, "original YES stays YES");
+    CHECK(DNCEnabledAnswer(0, 0, 1) == 0 && DNCEnabledAnswer(0, 1, 0) == 1, "before ready: original");
 
     CHECK(strcmp(DNCOwnImageName, DNTOwnImageName) < 0 && !DNTDirectoryEntrySortsAfter(DNCOwnImageName),
-          "ClockAngel dylib never counts as sorting after the SpringBoard dylib");
-    CHECK(!DNTIsPeninsulaName(DNCOwnImageName) && DNTHasDylibSuffix(DNCOwnImageName), "ClockAngel dylib name");
+          "client dylib never counts as sorting after the SpringBoard dylib");
+    CHECK(!DNTIsPeninsulaName(DNCOwnImageName) && DNTHasDylibSuffix(DNCOwnImageName), "client dylib name");
 }
 
 int main(void) {
@@ -526,7 +525,7 @@ int main(void) {
     test_directory_scan();
     test_stubs();
     test_trace();
-    test_clockangel();
+    test_client();
     printf("%d ok, %d bad\n", ok, bad);
     return bad != 0;
 }

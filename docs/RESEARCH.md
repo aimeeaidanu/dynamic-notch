@@ -2660,6 +2660,28 @@ probably also hosts screen mirroring: `MRUActivityMirroringViewController` is in
 **Review:** one independent reviewer, since this is a new process for an existing hook. Install,
 respring and the device test need the owner's approval.
 
+### 8.21 0.1.6: Live Activity client dylib (implemented)
+
+Development policy changed (AGENTS.md): simpler safeguards, no mandatory review gates. 0.1.6
+implements the §8.20 proposal in that form.
+- `zDynamicNotch-ClockAngel.dylib` becomes `zDynamicNotch-Client.dylib`. Its filter is exactly
+  `com.apple.ClockAngel` and `com.apple.MediaRemoteUI`.
+- In code, `kDNCClients` requires the bundle identifier **and** the resolved executable to match:
+  - `/Applications/ClockAngel.app/ClockAngel` (logged on device);
+  - `/Applications/MediaRemoteUI.app/MediaRemoteUI` (confirmed by the owner).
+- The package verifier enforces the filter and both paths.
+- Hook and checks unchanged: `SBUIIsSystemApertureEnabled` answers `original || SBSEnableJindo()`,
+  after the exact-device check, arming, the DynamicPen* load check, symbol ownership, and the
+  46-word and tail-call fingerprints.
+- Removed: the client crash guard (both tiers of §8.18), the own-image path check, and the late
+  DynamicPen* load callback. The SpringBoard dylib is unchanged, including its crash guard.
+- A respring does not restart MediaRemoteUI (test 7: the same pid before and after), so the install
+  steps restart both clients (DEVICE_TESTING §11.18).
+- Hypothesis to confirm on device: MediaRemoteUI's island scene is blocked at the same gate as
+  ClockAngel's (§8.20).
+- Checks: rule tests 491 ok; decoder 73 ok; package verifier passes. The 0.1.5 package fails it, as
+  it should.
+
 ## 9. Sources
 
 - Header and symbol sources:

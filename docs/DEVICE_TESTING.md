@@ -1154,3 +1154,28 @@ Report the full executable path and the pid.
 
 No log archive is needed unless something fails. In that case, collect one as in §11.10 into
 `diagnostics/test8/`.
+
+### 11.18 Install and test 0.1.6 (owner)
+
+0.1.6 replaces `zDynamicNotch-ClockAngel.dylib` with `zDynamicNotch-Client.dylib`. It is the same hook,
+now injected into ClockAngel and MediaRemoteUI. The client has no crash guard any more: use the kill
+switch if a client misbehaves. The log category changes from `clockangel` to `client`.
+
+1. Check the `.deb` SHA-256 against the PR, install it, and tap **Done**.
+2. Optional cleanup: delete the old `clockangel.launches` and `clockangel.rate` files in
+   `/var/jb/var/mobile/Library/DynamicNotch/`; nothing reads them now.
+3. **Respring**, then **restart both clients**, which a respring does not restart (test 7):
+   `killall ClockAngel MediaRemoteUI`. Both are relaunched on demand.
+4. Play a song in Music, then in the third-party app, and go to the Home Screen. Expected in Console
+   (`subsystem:com.aimeeaidanu.dynamicnotch`, category `client`):
+   - `start: process com.apple.MediaRemoteUI, executable /Applications/MediaRemoteUI.app/MediaRemoteUI`
+   - `hooks: installed; ready`, then `enabled: … original NO, answer YES …`
+   - SpringBoard's `Asked to register element … clientIdentifier: com.apple.MediaRemoteUI`
+   - Now Playing compact in the island; touch and hold for expanded.
+5. Check that the timer still works, alone and together with music (the minimal view).
+6. Check the Lock Screen player, the Control Center player and AirPlay as before.
+7. If MediaRemoteUI logs `start: inert … errno 1` (EPERM), its sandbox hides the arm file. Report it;
+   that needs a different shared-state location.
+
+**Rollback:** create the `.disabled` kill switch, respring, and run `killall ClockAngel MediaRemoteUI`.
+Or reinstall the 0.1.4 baseline `.deb`.

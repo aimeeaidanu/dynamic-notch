@@ -49,6 +49,9 @@ Status: **functional baseline reached in 0.1.4.**
   0.1.4's jailbreak-root shared state (§8.15, test 5 §8.16).
 - 0.1.5 corrects only the ClockAngel crash guard (§8.18). The 0.1.4 baseline is tagged
   `m1b-0.1.4-baseline`.
+- 0.1.6 (§8.21): the Live Activity client dylib (ClockAngel + MediaRemoteUI) for native Now Playing,
+  with simplified safeguards (development policy in AGENTS.md). Next: other island features, then
+  geometry and visual polish (M2).
 - Remaining work: the M1b close-out below.
 The package is disabled by default until armed.
 

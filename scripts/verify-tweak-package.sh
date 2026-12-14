@@ -5,11 +5,11 @@
 #
 # The tweak counterpart of scripts/verify-package.sh (which stays the probe's read-only gate and
 # rejects this package). Checks: rootless layout and arch, firmware pin, no maintainer scripts, and
-# exactly the two approved dylibs, each with its own one-process filter (RESEARCH.md §8.14):
+# exactly the two approved dylibs, each with its exact process filter (RESEARCH.md §8.14, §8.20):
 #   zDynamicNotch.dylib            Bundles=[com.apple.springboard]; MSHookFunction (1 call site:
 #                                  SBFEffectiveArtworkSubtype) and MSHookMessageEx (2 call sites, 3 hooks)
-#   zDynamicNotch-ClockAngel.dylib Bundles=[com.apple.ClockAngel]; MSHookFunction only (1 call site:
-#                                  SBUIIsSystemApertureEnabled), no Objective-C hook
+#   zDynamicNotch-Client.dylib     Bundles=[com.apple.ClockAngel, com.apple.MediaRemoteUI]; MSHookFunction
+#                                  only (1 call site: SBUIIsSystemApertureEnabled), no Objective-C hook
 # For each: arm64e new-ABI Mach-O, minos 16.4, rootless rpaths, CydiaSubstrate (ElleKit) via @rpath,
 # code signature, no other hooking or mutating import, its scope strings present and the excluded
 # scopes absent.
@@ -45,13 +45,13 @@ check "payload listing non-empty and every path under /var/jb" paths_rootless
 check "no maintainer scripts (preinst/postinst/prerm/postrm/extrainst_/triggers)" \
     "! grep -qE ' (preinst|postinst|prerm|postrm|extrainst_|triggers|config)( |\$)' '$work/info'"
 (cd "$work/root" && find . ! -type d | sort) > "$work/files"
-printf './%s/zDynamicNotch-ClockAngel.dylib\n./%s/zDynamicNotch-ClockAngel.plist\n./%s/zDynamicNotch.dylib\n./%s/zDynamicNotch.plist\n' \
+printf './%s/zDynamicNotch-Client.dylib\n./%s/zDynamicNotch-Client.plist\n./%s/zDynamicNotch.dylib\n./%s/zDynamicNotch.plist\n' \
     "$dir" "$dir" "$dir" "$dir" | LC_ALL=C sort > "$work/expected-files"
 LC_ALL=C sort -o "$work/files" "$work/files"
 check "payload entries (files, symlinks, anything but directories) are exactly the two dylibs and their two filters in $dir" \
     "cmp -s '$work/files' '$work/expected-files'"
 
-# check_dylib NAME BUNDLE HOOK_IMPORTS N_MSHOOKFUNCTION N_MSHOOKMESSAGEEX "PRESENT…" "ABSENT…" ["ABSENT LINES…"] ["PRESENT LINES…"]
+# check_dylib NAME BUNDLES HOOK_IMPORTS (BUNDLES: the exact JSON array body, e.g. "a","b") N_MSHOOKFUNCTION N_MSHOOKMESSAGEEX "PRESENT…" "ABSENT…" ["ABSENT LINES…"] ["PRESENT LINES…"]
 # PRESENT/ABSENT match substrings; the LINES variants match whole strings, for a path that is a suffix of
 # another one (ld64 does not tail-merge these C strings, so each path is its own strings(1) line).
 check_dylib() {
@@ -65,8 +65,8 @@ check_dylib() {
     echo "== /$dir/$name.dylib"
     plutil -convert json -o "$out/filter.json" "$plist"
     sed 's/^/  | /' "$out/filter.json"; echo
-    check "filter is exactly Bundles=[$bundle]" \
-        "grep -qx '{\"Filter\":{\"Bundles\":\\[\"$bundle\"\\]}}' '$out/filter.json'"
+    printf '{"Filter":{"Bundles":[%s]}}' "$bundle" > "$out/filter.expected"
+    check "filter is exactly Bundles=[$bundle]" "[ \"\$(cat '$out/filter.json')\" = \"\$(cat '$out/filter.expected')\" ]"
     # Stable across clean rebuilds of the same commit (see "Reproducible payload" in mk/toolchain.mk).
     echo "  payload digests (reproducible):"
     (cd "$work/root" && shasum -a 256 "./$dir/$name.dylib" "./$dir/$name.plist") | sed 's/^/  | /'
@@ -132,27 +132,26 @@ legacy_arm=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
 
 # SpringBoard: unchanged scope (MSHookFunction on S; MSHookMessageEx on pill init + the shared
 # getter helper, called twice).
-check_dylib zDynamicNotch com.apple.springboard '_MSHookFunction\n_MSHookMessageEx\n' 1 2 \
+check_dylib zDynamicNotch '"com.apple.springboard"' '_MSHookFunction\n_MSHookMessageEx\n' 1 2 \
     "SBFEffectiveArtworkSubtype SBSEnableJindo SBEnableJindo SBUIIsSystemApertureEnabled
      SBSystemApertureStatusBarPillElementProvider SBUISystemApertureLayoutMetrics sensorRegionSize
      minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape $arm $kill
      /var/mobile/Library/Logs/DynamicNotch/tweak.launches /var/jb/usr/lib/TweakInject/zDynamicNotch.dylib" \
     "interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
-     clockangel.launches clockangel.rate com.apple.ClockAngel" \
+     clockangel.launches com.apple.ClockAngel com.apple.MediaRemoteUI" \
     "$legacy_arm" "$legacy_kill"
 
-# ClockAngel: one function hook, nothing from the SpringBoard side's scope.
-check_dylib zDynamicNotch-ClockAngel com.apple.ClockAngel '_MSHookFunction\n' 1 0 \
+# Client: one function hook in the exact allowlist, nothing from the SpringBoard side's scope.
+check_dylib zDynamicNotch-Client '"com.apple.ClockAngel","com.apple.MediaRemoteUI"' '_MSHookFunction\n' 1 0 \
     "SBUIIsSystemApertureEnabled SBSIsSystemApertureAvailable SBSEnableJindo com.apple.ClockAngel
+     com.apple.MediaRemoteUI /Applications/ClockAngel.app/ClockAngel
+     /Applications/MediaRemoteUI.app/MediaRemoteUI
      /System/Library/PrivateFrameworks/SpringBoardUIServices.framework/SpringBoardUIServices
-     /System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices $arm $kill
-     /var/jb/var/mobile/Library/DynamicNotch/clockangel.launches
-     /var/jb/var/mobile/Library/DynamicNotch/clockangel.rate
-     /var/jb/usr/lib/TweakInject/zDynamicNotch-ClockAngel.dylib" \
+     /System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices $arm $kill" \
     "SBFEffectiveArtworkSubtype SBEnableJindo SBSystemApertureStatusBarPillElementProvider
      SBUISystemApertureLayoutMetrics sensorRegionSize minimumScreenEdgeInsets _exclusionArea
      interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
-     tweak.launches /var/mobile/Library/Logs/DynamicNotch/clockangel.launches" \
+     tweak.launches clockangel.launches clockangel.rate" \
     "$legacy_arm" "$legacy_kill"
 
 [ "$fail" -eq 0 ] && echo "== ALL CHECKS PASSED" || { echo "== CHECKS FAILED"; exit 1; }

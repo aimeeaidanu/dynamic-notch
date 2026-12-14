@@ -19,7 +19,7 @@
 
 static const char kDNTUIKitCorePath[] = "/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore";
 static const NSTimeInterval kDNTDuration = 0.4;  // outside the island's own animation block
-enum { DNTMaxItems = 16, DNTLogLimit = 40 };
+enum { DNTMaxItems = 16, DNTLogLimit = 300 };  // 0.3.1: 40 ran out within minutes in test 23
 
 @protocol DNTSplitProvider
 - (id)cutoutLayoutGuide;
@@ -143,15 +143,19 @@ static void DNTApply(id provider, BOOL animated) {
     id cutout = [(id<DNTSplitProvider>)provider cutoutLayoutGuide];
     if (![cutout isKindOfClass:[UILayoutGuide class]]) return;
     UIView *foreground = ((UILayoutGuide *)cutout).owningView;
+    if (!foreground) return;
     UIScreen *screen = foreground.window.screen;
-    if (!foreground || !screen) return;  // off screen: placed on its next regions update or island change
     const DNTIslandSpan *span = sHasSpan ? &sSpan : NULL;
+    // Off screen with an activity: placed on its next regions update or island change. Off screen when
+    // the island goes idle: every item we touched gets Apple's values back now (0.3.1), so a status bar
+    // that was out of its window at that moment does not keep a fade or shift.
+    if (!screen && span) return;
 
     __unsafe_unretained UIView *views[2][DNTMaxItems];
     DNTItem items[2][DNTMaxItems];
     int counts[2] = { 0, 0 };
     NSArray<UIView *> *subviews = foreground.subviews;
-    for (UIView *view in subviews) {
+    for (UIView *view in screen ? subviews : @[]) {
         CGRect frame;
         int side = DNTItemSide(view, screen, &frame);
         int s = side < 0 ? 0 : 1;
@@ -163,13 +167,14 @@ static void DNTApply(id provider, BOOL animated) {
     double shift[2];
     int faded[2] = { 0, 0 };
     for (int s = 0; s < 2; s++) {
-        shift[s] = DNTPlaceItems(s == 0 ? -1 : 1, items[s], counts[s], CGRectGetWidth(screen.bounds), span);
+        shift[s] = screen ? DNTPlaceItems(s == 0 ? -1 : 1, items[s], counts[s], CGRectGetWidth(screen.bounds), span) : 0;
     }
 
     // Every subview: placed items get their side's shift and fade; anything else we touched goes back.
     NSMutableArray<UIView *> *changed = [NSMutableArray array];
     NSMutableArray<NSValue *> *transforms = [NSMutableArray array];
     NSMutableArray<NSNumber *> *alphas = [NSMutableArray array];
+    NSMutableString *fadedNames = [NSMutableString string];
     for (UIView *view in subviews) {
         double dx = 0;
         BOOL fade = NO;
@@ -179,6 +184,7 @@ static void DNTApply(id provider, BOOL animated) {
                 dx = shift[s];
                 fade = items[s][i].faded != 0;
                 faded[s] += fade;
+                if (fade) [fadedNames appendFormat:@" %s", object_getClassName(view)];
             }
         }
         CGAffineTransform transform;
@@ -196,7 +202,7 @@ static void DNTApply(id provider, BOOL animated) {
         }
     };
     const char *how = "no animation";
-    if (!animated) {
+    if (!animated || !screen) {
         [UIView performWithoutAnimation:apply];
     } else if (UIView.inheritedAnimationDuration > 0) {
         apply();  // joins the island's animation block
@@ -214,8 +220,10 @@ static void DNTApply(id provider, BOOL animated) {
     if (sLogs < DNTLogLimit) {
         sLogs++;
         DNTLog("statusbar: left %{public}+.2f (%{public}d items), right %{public}+.2f (%{public}d items, %{public}d faded), "
-               "%{public}lu views by %{public}s",
-               shift[0], counts[0], shift[1], counts[1], faded[1], (unsigned long)changed.count, how);
+               "%{public}lu views by %{public}s, %{public}s %{public}s%{public}s%{public}s",
+               shift[0], counts[0], shift[1], counts[1], faded[1], (unsigned long)changed.count, how,
+               screen ? "in" : "off screen,", object_getClassName(foreground.window),
+               fadedNames.length ? "; faded:" : "", fadedNames.UTF8String);
     }
     if (shift[0] != 0 || shift[1] != 0) DNTDumpOnce(foreground);
 }

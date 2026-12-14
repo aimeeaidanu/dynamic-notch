@@ -10,7 +10,8 @@
 #                                  SBFEffectiveArtworkSubtype) and MSHookMessageEx (4 call sites, 5 hooks;
 #                                  0.2.12: one call site for the two Split hooks)
 #   zDynamicNotch-Client.dylib     Bundles=[com.apple.ClockAngel, com.apple.MediaRemoteUI,
-#                                  com.apple.SpringBoardUIServices (0.3.0: observe only)]; MSHookFunction
+#                                  com.apple.SpringBoardUIServices (0.3.0; enables Maps and
+#                                  BluetoothUIService since 0.3.1, observes the rest)]; MSHookFunction
 #                                  (1 call site: SBUIIsSystemApertureEnabled) and, since 0.2.3,
 #                                  MSHookMessageEx (1 call site: SBUISystemApertureButton, ClockAngel only)
 # For each: arm64e new-ABI Mach-O, minos 16.4, rootless rpaths, CydiaSubstrate (ElleKit) via @rpath,

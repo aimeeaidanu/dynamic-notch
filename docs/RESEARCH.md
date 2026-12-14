@@ -3199,6 +3199,46 @@ activity UI is a hosted scene (Clock, Now Playing) need path B.
   feature processes to the client allowlist. Calls and Emergency SOS only after their UI is verified to
   remain usable.
 
+### 8.36 Test 23 (0.3.0) results and 0.3.1
+
+Owner: charging, AirPods, Face ID, flashlight absent; Maps shows only an icon in the notch (not
+expandable, no ETA); silent switch, calls and third-party activities not tried; timer and the third-party
+music app fine; status-bar items "sometimes disappear after a bit". SpringBoard restarted once
+(11:43:01) with no crash report (a clean disconnect; presumably a manual respring).
+
+**Gate map** (every gate function starts exactly at a method's IMP, so the attribution is exact):
+- `70701c` = `-[SBProximitySettings setDefaultValues]`, `498390` = `+[SBProximityBacklightPolicyFactory
+  createNewProximityBacklightPolicy…]`. The pre-latch NO is the **proximity sensor** set-up, not an island
+  feature. This phone's sensor is in the notch, so the stock answer is right: **no earlier latch**.
+- Feature gates (Jindo flag + subtype): `14dfcc` = `+[SBLockElementViewProvider deviceSupportsElement]`
+  (Face ID lock element, site `14dff0`), SBUI `15d94` = `-[SBUIPasscodeLockViewBase
+  _accountingForExternallyShownProudLock]` (`15db8`), `3249fc` = `-[SBRingerControl
+  activateRingerHUD:withInitialVolume:fromSource:]` (`324bc0`), `6c1090` = `-[SBStatusBarStateAggregator
+  setBatteryChargingState:]` (`6c10d4`).
+- Not features (left native): cover-sheet presentation and grabber gestures (`65dac`, `3b4e80`, `4ab1d8`,
+  `5d0954`), passcode overlay `viewDidLoad` (`47bfbc`), screen mirroring (`25815c`), switcher zoom from
+  the island (`1afcc8`, `457c0c`; native animation, later candidate), hardware-button `Jindo flag`
+  functions, `-[SBInCallPresentationSession _createJindoElementIfNeeded]` (asks
+  `SBUIIsSystemApertureEnabled`, already YES after the latch).
+- No gate was seen for the flashlight.
+
+**Out-of-process callers** (all got NO): `com.apple.Maps` (10 sites; executable under
+`/private/var/containers/Bundle/Application/<UUID>/Maps.app/Maps`) and `com.apple.BluetoothUIService` (11
+sites, at AirPods connection; it then posted a plain banner). During navigation SpringBoard showed Maps'
+`navigationBlue` background activity as its own status-bar pill element (`SystemAperturePills`): the
+icon-only island. Maps' own navigation element needs Maps to see YES.
+
+**0.3.1:**
+- Sites `14dff0`, SBUI `15db8`, `324bc0`, `6c10d4` join the allowlist (indices 10–13; words from the
+  §8.3 table, host-checked to reach S). Post-latch they answer 2556 like tier A.
+- `kDNCClients` adds Maps (one `*` path component for the container UUID) and BluetoothUIService
+  (`/Applications/BluetoothUIService.app/BluetoothUIService`, hypothesis; observers of Apple bundles now
+  log their executable, so a mismatch shows the real path).
+- Status bar: unchanged placement. The log caps (40) ran out within four minutes, so the disappearance
+  is not in the logs; caps are now 300 and each line names the window and the faded item classes. One
+  real gap closed: a status bar off screen when the island went idle kept our fade and shift; now it
+  gets Apple's values back at that moment.
+
 ## 9. Sources
 
 - Header and symbol sources:

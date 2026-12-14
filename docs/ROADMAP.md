@@ -199,9 +199,10 @@ Goal: the native features an island phone has: AirPods connections, charging, si
 Maps navigation, Face ID, third-party Live Activities. Open the shared activation paths (RESEARCH
 §8.35), not each feature. Geometry and the status bar stay as in the M2 baselines.
 
-- [ ] 0.3.0: gate map (SpringBoard, read-only) and client discovery (observe-only in every process
-  that loads SpringBoardUIServices). Device test 23 pending.
-- [ ] 0.3.1: open the mapped paths (earlier latch, tier-B promotions, client allowlist).
+- [x] 0.3.0: gate map (SpringBoard, read-only) and client discovery (observe-only in every process
+  that loads SpringBoardUIServices). Test 23: gates attributed (RESEARCH §8.36).
+- [ ] 0.3.1: lock element, silent mode and charging sites promoted; Maps and BluetoothUIService enabled;
+  no earlier latch (the pre-latch callers are proximity set-up). Status-bar logs extended. Test 24 pending.
 - [ ] Calls and Emergency SOS verified usable before their path is opened.
 
 ## Out of scope

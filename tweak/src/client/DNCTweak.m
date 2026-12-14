@@ -1,7 +1,7 @@
 // DNCTweak.m: the Live Activity client dylib (RESEARCH.md §8.14, §8.20, §8.35). One hook. In the
 // allowlisted processes (kDNCClients): SBUIIsSystemApertureEnabled returns the native Jindo flag, as it does on
 // an island phone, so the process's aperture scene publishes its element (the timer in ClockAngel,
-// Now Playing in MediaRemoteUI). In every other process that loads SpringBoardUIServices, except
+// Now Playing in MediaRemoteUI, navigation in Maps, AirPods in BluetoothUIService; 0.3.1). In every other process that loads SpringBoardUIServices, except
 // SpringBoard, it only observes: the answer stays native and each caller is logged once (M3 discovery).
 // Every failed step logs one reason and returns with nothing installed.
 #import "DNCControls.h"
@@ -68,6 +68,8 @@ static const DNCClient *DNCIdentify(const char **reason) {
         return NULL;
     }
     strlcpy(sObserverName, name, sizeof(sObserverName));
+    // Apple processes only (no third-party identity): the path a later allowlist entry needs.
+    if (name == bundle) DNTLog("start: observing %{public}s, executable %{public}s", name, resolved);
     sObserver = (DNCClient){ sObserverName, NULL, sObserverName };
     return &sObserver;
 }

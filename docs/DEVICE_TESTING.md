@@ -1422,3 +1422,23 @@ step:
 **Rollback:** reinstall the 0.2.13 baseline (`diagnostics/release/baseline-0.2.13/`), or create the
 `.disabled` kill switch and respring.
 
+Result (2026-12-14): see RESEARCH §8.36.
+
+### 12.2 Install and test 0.3.1 (owner, M3 test 24)
+
+0.3.1 turns on the Face ID lock element, silent mode and charging in SpringBoard, and the island in Maps
+and BluetoothUIService (AirPods). Install, respring, then note the time of each step:
+
+1. Lock, then unlock with Face ID: is there a padlock in the island, and does the lock screen still
+   unlock normally? Also unlock once with the passcode.
+2. Flip the silent switch both ways.
+3. Plug in and unplug the charger (unlocked, then once on the lock screen).
+4. Connect and disconnect AirPods.
+5. Start Maps navigation: is the compact island showing turn or ETA? Tap and long-press it.
+6. Regression: timer, the music app, status bar. If items disappear, note the time, the screen
+   (home, lock screen, an app) and which items.
+7. Collect the log archive.
+
+**Rollback:** reinstall 0.2.13 (`diagnostics/release/baseline-0.2.13/`) or 0.3.0, or create the
+`.disabled` kill switch and respring.
+

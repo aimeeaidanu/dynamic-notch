@@ -232,7 +232,8 @@ static inline int DNTTokenConsume(_Atomic uintptr_t *token, uintptr_t self) {
 
 // DNTActivitySite is da298 in -[SpringBoard _enableActivities:], the one-shot creation of the activity
 // observer (RESEARCH.md §8.10). DNTEnabledSite is SBUI 6f18c, the S call in SBUIIsSystemApertureEnabled.
-enum { DNTStage1SiteCount = 10, DNTDecisionSite = 0, DNTActivitySite = 7, DNTEnabledSite = 9 };
+// Sites 10–13 are the M3 promotions (0.3.1, §8.36): the gate map attributed them to feature elements.
+enum { DNTStage1SiteCount = 14, DNTDecisionSite = 0, DNTActivitySite = 7, DNTEnabledSite = 9 };
 
 // Index of the stage-1 site whose return address (site + 4) equals ra, or -1.
 static inline int DNTSiteIndex(const uintptr_t returns[DNTStage1SiteCount], uintptr_t ra) {

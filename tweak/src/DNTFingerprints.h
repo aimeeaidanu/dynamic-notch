@@ -23,7 +23,7 @@ typedef struct {
     uint32_t words[9];   // offset - 0x10 ... offset + 0x10; words[4] is the bl
 } DNTSite;
 
-// Stage 1 = tier A only (§7.7). Index 0 is the decision site; DNTPillSiteIndex is 4fe9ec.
+// Stage 1 = tier A (§7.7) plus the M3 promotions. Index 0 is the decision site; DNTPillSiteIndex is 4fe9ec.
 enum { DNTPillSiteIndex = 5 };
 
 static const DNTSite kDNTSites[DNTStage1SiteCount] = {
@@ -37,6 +37,15 @@ static const DNTSite kDNTSites[DNTStage1SiteCount] = {
     { DNTImageSpringBoard, 0x0da298, { 0xf8746a60, 0x942a050d, 0x9419bba9, 0x34000560, 0x95b2601a, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x540004c1 } },
     { DNTImageSpringBoard, 0x428fc0, { 0x910003e0, 0x95a52ccb, 0x940c805f, 0x34000ba0, 0x95a524d0, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000b01 } },
     { DNTImageUIServices,  0x06f18c, { 0xaa0003f5, 0x947902ec, 0x947902e3, 0x340001d5, 0x947900d1, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000221 } },
+    // M3 (0.3.1, RESEARCH.md §8.36): former tier-B sites the gate map attributed to feature elements.
+    // +[SBLockElementViewProvider deviceSupportsElement] (the Face ID lock element)
+    { DNTImageSpringBoard, 0x14dff0, { 0x90003781, 0x9104b021, 0x95b096c2, 0x340000c0, 0x95b090c4, 0xf127f01f, 0x52815d88, 0xfa481004, 0x1a9f17e0 } },
+    // -[SBUIPasscodeLockViewBase _accountingForExternallyShownProudLock] (the same lock, passcode side)
+    { DNTImageUIServices,  0x015db8, { 0x900003a1, 0x913bd021, 0x947a66f4, 0x340000c0, 0x947a65c6, 0xf127f01f, 0x52815d88, 0xfa481004, 0x1a9f17e0 } },
+    // -[SBRingerControl activateRingerHUD:withInitialVolume:fromSource:] (silent mode)
+    { DNTImageSpringBoard, 0x324bc0, { 0x95a93e0c, 0x95a93e07, 0x9410915f, 0x34000220, 0x95a935d0, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000181 } },
+    // -[SBStatusBarStateAggregator setBatteryChargingState:] (charging)
+    { DNTImageSpringBoard, 0x6c10d4, { 0xf100091f, 0x540009a2, 0x9402201a, 0x34000a00, 0x959ac48b, 0xf12bb01f, 0x54000060, 0xf127f01f, 0x54000961 } },
 };
 
 // SBUIIsSystemApertureEnabled +0x00...+0x3c (run 2). With the 6f18c site window (+0x40...+0x60) this

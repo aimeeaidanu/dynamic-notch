@@ -1212,3 +1212,20 @@ way as §11.19: check the SHA-256 against the PR, install, and respring.
 4. If the shape is still unchanged, export the `shape:` lines to `diagnostics/`.
 
 **Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch and respring.
+
+### 11.21 Install and test 0.2.2 (owner, M2)
+
+0.2.2 adds the notch silhouette (top extension and concave ears), the compact width cap and the
+stable-launch guard (RESEARCH §8.23). If `tweak.launches` says `tripped`, delete it first. Install, then
+respring.
+
+1. Console: `shape: notch corners installed (8 of 8 …)`. About 30 s later, `guard: launch confirmed
+   stable; record cleared`. After a long timer, `geometry: maximumCompactSize width 316.667 -> 274.000`.
+2. Idle, compact and expanded, including during expand and collapse and touch and hold: the island
+   meets the screen edge with smooth concave corners. No notch shows above it, and there are no seams.
+3. Music and timer together: the detached island stays fully round. Collapsing back shows no stray
+   black pieces.
+4. Long timer (over 1 hour): how much of the time and battery is still covered.
+5. Respring three times in a row: the tweak stays active.
+
+**Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch and respring.

@@ -7,7 +7,7 @@
 # rejects this package). Checks: rootless layout and arch, firmware pin, no maintainer scripts, and
 # exactly the two approved dylibs, each with its exact process filter (RESEARCH.md §8.14, §8.20):
 #   zDynamicNotch.dylib            Bundles=[com.apple.springboard]; MSHookFunction (1 call site:
-#                                  SBFEffectiveArtworkSubtype) and MSHookMessageEx (3 call sites, 4 hooks)
+#                                  SBFEffectiveArtworkSubtype) and MSHookMessageEx (4 call sites, 5 hooks)
 #   zDynamicNotch-Client.dylib     Bundles=[com.apple.ClockAngel, com.apple.MediaRemoteUI]; MSHookFunction
 #                                  only (1 call site: SBUIIsSystemApertureEnabled), no Objective-C hook
 # For each: arm64e new-ABI Mach-O, minos 16.4, rootless rpaths, CydiaSubstrate (ElleKit) via @rpath,
@@ -131,11 +131,12 @@ legacy_kill=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disable
 legacy_arm=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
 
 # SpringBoard: MSHookFunction on S; MSHookMessageEx on pill init, the shared getter helper (called
-# twice) and, since 0.2.0, the island container's layoutSubviews (notch shape, RESEARCH.md §8.22).
-check_dylib zDynamicNotch '"com.apple.springboard"' '_MSHookFunction\n_MSHookMessageEx\n' 1 3 \
+# twice), the island container's layoutSubviews (0.2.0, notch shape, RESEARCH.md §8.22) and
+# maximumCompactSize (0.2.2, compact width cap, §8.23).
+check_dylib zDynamicNotch '"com.apple.springboard"' '_MSHookFunction\n_MSHookMessageEx\n' 1 4 \
     "SBFEffectiveArtworkSubtype SBSEnableJindo SBEnableJindo SBUIIsSystemApertureEnabled
      SBSystemApertureStatusBarPillElementProvider SBUISystemApertureLayoutMetrics sensorRegionSize
-     minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape SBSystemApertureContainerView $arm $kill
+     minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape SBSystemApertureContainerView maximumCompactSize $arm $kill
      /var/mobile/Library/Logs/DynamicNotch/tweak.launches /var/jb/usr/lib/TweakInject/zDynamicNotch.dylib" \
     "interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
      clockangel.launches com.apple.ClockAngel com.apple.MediaRemoteUI" \

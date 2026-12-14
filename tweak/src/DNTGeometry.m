@@ -2,6 +2,7 @@
 #import "DNTEnable.h"
 #import "DNTLog.h"
 #import <UIKit/UIKit.h>
+#import <dlfcn.h>
 #import <objc/message.h>
 #import <stdatomic.h>
 #import <substrate.h>
@@ -12,7 +13,8 @@ typedef NSDirectionalEdgeInsets (*DNTInsetsIMP)(__unsafe_unretained id, SEL);
 // The verified implementations (signed, read once in step 5), stored before hooking.
 static DNTSizeIMP sSensorRegionSize;
 static DNTInsetsIMP sMinimumScreenEdgeInsets;
-static atomic_bool sLoggedSize, sLoggedInsets;
+static DNTSizeIMP sMaximumCompactSize;
+static atomic_bool sLoggedSize, sLoggedInsets, sLoggedCompact;
 
 static CGSize DNTSensorRegionSize(__unsafe_unretained id object, SEL _cmd) {
     CGSize size = sSensorRegionSize(object, _cmd);
@@ -33,6 +35,16 @@ static NSDirectionalEdgeInsets DNTMinimumScreenEdgeInsets(__unsafe_unretained id
     return insets;
 }
 
+static CGSize DNTMaximumCompactSize(__unsafe_unretained id object, SEL _cmd) {
+    CGSize size = sMaximumCompactSize(object, _cmd);
+    if (!DNTLatchIsYes() || size.width <= DNTCompactMaxWidth) return size;
+    if (!atomic_exchange(&sLoggedCompact, true)) {
+        DNTLog("geometry: maximumCompactSize width %{public}.3f -> %{public}.3f", size.width, DNTCompactMaxWidth);
+    }
+    size.width = DNTCompactMaxWidth;
+    return size;
+}
+
 static BOOL DNTHookGetter(Class cls, Method method, IMP verified, IMP replacement, const char *name) {
     IMP reported = NULL;
     MSHookMessageEx(cls, method_getName(method), replacement, &reported);
@@ -51,6 +63,27 @@ BOOL DNTInstallGeometryHooks(const DNTTargets *targets) {
                          (IMP)DNTSensorRegionSize, "sensorRegionSize") &&
            DNTHookGetter(targets->metricsClass, targets->minimumScreenEdgeInsets, targets->minimumScreenEdgeInsetsIMP,
                          (IMP)DNTMinimumScreenEdgeInsets, "minimumScreenEdgeInsets");
+}
+
+void DNTInstallCompactCapHook(const DNTTargets *targets) {
+    Class cls = targets->metricsClass;
+    SEL sel = sel_registerName("maximumCompactSize");
+    Method method = NULL;
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(cls, &count);  // own method only
+    for (unsigned int i = 0; i < count; i++) {
+        if (method_getName(methods[i]) == sel) method = methods[i];
+    }
+    free(methods);
+    IMP imp = method ? method_getImplementation(method) : NULL;
+    Dl_info info;
+    if (!imp || strcmp(method_getTypeEncoding(method), "{CGSize=dd}16@0:8") != 0 ||
+        !dladdr((const void *)imp, &info) || (uintptr_t)info.dli_fbase != targets->uiServicesBase) {
+        DNTLogError("geometry: maximumCompactSize not as expected; native compact width");
+        return;
+    }
+    MSHookMessageEx(cls, sel, (IMP)DNTMaximumCompactSize, (IMP *)&sMaximumCompactSize);
+    if (!sMaximumCompactSize) DNTLogError("geometry: maximumCompactSize hook not installed");
 }
 
 BOOL DNTNotchMatches(const char **reason) {

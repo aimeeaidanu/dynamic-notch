@@ -2728,6 +2728,45 @@ corners, clipping, mask, shadow path and filters) records how the silhouette is 
 unchanged, that dump shows the remaining mechanism (for example a mask path or a blob filter on the
 shared parent).
 
+### 8.23 M2 0.2.2: notch silhouette, compact width cap, stable-launch guard
+
+**Device test 10 (owner, 0.2.1): shape changed.** The layer dump (`diagnostics/test10`) shows:
+- `_backgroundGroupingView` (in the shared background parent, root filter `colorInvertDisplayAware`)
+  holds the black fill (inset 0.67 pt, clips).
+- The sub-background view holds a backdrop, the dark key line (`plusL`, 1.67 pt outside the island),
+  the light key line (`CABackdropLayer`, `colorMatrix`), the shadow, and the gain map
+  (`CAGainMapLayer`).
+- Every rounded layer uses Apple's private corner curve `id0`. 0.2.1 set masked corners 12 (bottom
+  only) on all of them. There are no mask layers or shadow paths.
+
+Remaining defects:
+- The top could be uncovered: the touch-down squish (y 4) and transforms.
+- Square top corners looked abrupt.
+- The physical notch showed above the island.
+- Long timers covered the status bar.
+- The crash guard tripped after three deliberate resprings: records were never cleared.
+
+**0.2.2:**
+- **Silhouette.** Three black pieces (`DNTNotchPieceView`, non-interactive) inside
+  `_backgroundGroupingView`, below Apple's fill:
+  - a bar from 24 pt above the screen edge to 2 pt into the island;
+  - two 6 pt concave ears (quarter circles tangent to the screen edge and the island's sides) at the
+    screen edge. The 6 pt radius is a HYPOTHESIS for the physical notch's.
+
+  The pieces are subviews with autoresizing (bar flexible width, right ear flexible left margin), so
+  they follow Apple's animated resizes. Their frames are set in the same layout pass. A detached
+  island's pieces fade to alpha 0.
+- **Outlines and shadow.** The key lines and shadow get a band mask that hides everything above the
+  ears' lower end, so the outline starts where the ears meet the sides. An Apple mask would never be
+  replaced (none was seen).
+- **Status bar.** `maximumCompactSize` width is capped at 274 pt, the widest normal compact seen
+  (Now Playing). Native is 316.667: 161.333 notch + 2 × 77.667. iOS 18.2 derives
+  `maximumLeadingTrailingViewSize` from it (HYPOTHESIS for 16.4.1), so each side gets ≤ 56.333 pt and
+  the island stays ≥ 58 pt from the screen edges. A first step only: the notch ears are 114.333 pt
+  wide, so any compact content still covers part of the time and the battery.
+- **Crash guard.** 30 s after a recorded launch (main queue), the record is cleared. Only quick repeated
+  failures trip it now.
+
 ## 9. Sources
 
 - Header and symbol sources:

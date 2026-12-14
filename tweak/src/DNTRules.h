@@ -48,7 +48,7 @@ enum {
 
 // Guard file: "tripped\n", or one or two lines of decimal time(NULL) values, each ending in "\n",
 // in the order they were written. Anything else (including an empty file) is malformed.
-enum { DNTGuardMaxBytes = 64, DNTGuardWindowSeconds = 600 };
+enum { DNTGuardMaxBytes = 64, DNTGuardWindowSeconds = 600, DNTGuardStableSeconds = 30 };
 
 typedef enum {
     DNTGuardNone = 0,  // no file: no history
@@ -112,8 +112,7 @@ typedef enum {
 } DNTGuardAction;
 
 // Only DNTGuardNone and DNTGuardTimes can proceed (step 3 already refused the rest). The third
-// launch within `window` seconds trips. SpringBoard uses DNTGuardDecide (10 minutes); ClockAngel's
-// launch-rate tier passes its own window (RESEARCH.md §8.18).
+// launch within `window` seconds trips. SpringBoard uses DNTGuardDecide (10 minutes).
 static inline DNTGuardAction DNTGuardDecideWithin(const DNTGuardState *state, int64_t now, int64_t window,
                                                   DNTGuardState *next) {
     *next = (DNTGuardState){ DNTGuardTimes, 0, { 0, 0 } };
@@ -326,6 +325,9 @@ static inline DNTStub DNTDecodeStub(const uint32_t words[4], uintptr_t pc) {
 
 static const double DNTNotchX = 343.0 / 3.0, DNTNotchY = 0.0;
 static const double DNTNotchWidth = 484.0 / 3.0, DNTNotchHeight = 101.0 / 3.0;
+// Widest compact island (0.2.2, RESEARCH.md §8.23): the widest normal compact seen in tests 9–10
+// (Now Playing, 274 pt). Native maximum is 316.667, which leaves 36.7 pt per side over the status bar.
+static const double DNTCompactMaxWidth = 274.0;
 static const double DNTNotchTolerance = 0.01;
 
 static inline int DNTNear(double a, double b) {

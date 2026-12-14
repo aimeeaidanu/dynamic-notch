@@ -151,9 +151,11 @@ layer, with no new capability hooks. Priorities:
 Progress:
 - [x] 0.2.0: notch shape and layout logging. Device test 9: shape unchanged (background views are
   re-parented outside the container), metrics and frames logged (RESEARCH §8.22).
-- [x] 0.2.1: shape applied to the re-parented background layers. Awaiting device test 10
-  (DEVICE_TESTING §11.20).
-- [ ] 2–4: tune from the test 9 metrics and screenshots.
+- [x] 0.2.1: shape applied to the re-parented background layers. Device test 10: shape changed;
+  remaining issues in RESEARCH §8.23.
+- [x] 0.2.2: notch silhouette (top extension, concave ears, banded outline and shadow), compact
+  width cap 274 pt, stable-launch guard clearing. Awaiting device test 11 (DEVICE_TESTING §11.21).
+- [ ] 2–4: status bar (beyond the cap), expanded timer controls, spacing.
 
 ## Out of scope
 

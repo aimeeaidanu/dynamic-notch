@@ -2692,7 +2692,7 @@ implements the §8.20 proposal in that form.
 This confirms the §8.20 hypothesis: MediaRemoteUI was blocked at the same client gate as ClockAngel.
 0.1.6 is the known-good baseline (tag `m1b-0.1.6-baseline`, `.deb` SHA-256 `b17b8329…f6ed0`).
 
-### 8.22 M2 0.2.0: notch shape and layout diagnostics (implemented, untested)
+### 8.22 M2 0.2.0–0.2.1: notch shape and layout diagnostics
 
 **Shape.** The island is drawn by `SBSystemApertureContainerView` (probe run 2): background views
 (clipping view, key lines, shadow, black fill, gain map) with a continuous corner radius on every corner,
@@ -2707,6 +2707,26 @@ are kept. The hook is cosmetic: on an encoding, ivar or image mismatch it logs o
 **Diagnostics** (for priorities 2–4): once per SpringBoard launch, the values of the
 `SBUISystemApertureLayoutMetrics` getters (`metrics: …`), and the screen frame and radius of the first
 24 distinct island sizes (`shape: island …`).
+
+**Device test 9 (owner, 0.2.0): shape unchanged.** The hook ran (`shape: notch corners installed`,
+frames logged), but the island looked exactly as before. Cause: the probe's
+`SBSystemApertureViewController` ivars `_containerBackgroundParent` and `_containerSubBackgroundParent`
+show that each container's background views are re-parented into shared parents, outside the
+container's subview tree. The visible black silhouette therefore lives outside the tree 0.2.0 walked.
+Logged frames: idle {{114.333, 0}, {161.333, 33.667}} (exactly the notch); compact 214–274 × 33.667 at
+y 0; expanded {{11.333, 0}, {367.333, 82}} r 41; bounce overshoot at y −1; and touch-down squish states
+inset by 4 pt (y 4, e.g. {{4, 4}, {382, 86.333}}). Metrics: compact 161.333–316.667 × 33.667, expanded
+min 367.333 × 84, corner radius 16.833–36.
+
+**0.2.1 correction.** After the original layout, the masked corners are applied to the layer trees
+(depth ≤ 5, mask layers included) of the container and of its background ivars wherever they are
+parented: `_backgroundGroupingView`, `_subBackgroundGroupingView`, `_blobEnablingBlackFillView`,
+`_gainMapView`, `_contentClippingView`, both key-line views and `_shadowView`. The element content
+layer is skipped. "Attached" now means top ≤ 5 pt, so the 4 pt squish doesn't flip the corners. A
+one-time dump (`shape: <ivar> … in <parent>`, `shape: layer …`: class, size, radius, curve, masked
+corners, clipping, mask, shadow path and filters) records how the silhouette is drawn. If 0.2.1 is still
+unchanged, that dump shows the remaining mechanism (for example a mask path or a blob filter on the
+shared parent).
 
 ## 9. Sources
 

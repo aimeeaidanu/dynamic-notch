@@ -1198,3 +1198,17 @@ Or reinstall the 0.1.4 baseline `.deb`.
 
 **Rollback:** reinstall the 0.1.6 baseline (`diagnostics/release/baseline-0.1.6/`), or create the
 `.disabled` kill switch and respring.
+
+### 11.20 Install and test 0.2.1 (owner, M2)
+
+0.2.1 applies the notch shape to the island's real background views (RESEARCH §8.22). Install the same
+way as §11.19: check the SHA-256 against the PR, install, and respring.
+
+1. Console (category `tweak`): `shape: notch corners installed (8 of 8 background views)`. When the first
+   wide island appears, a few `shape: _backgroundGroupingView … in …` and `shape: layer …` lines follow.
+2. Idle, compact music, compact timer, expanded timer and expanded music: square top corners flush with
+   the screen edge, rounded bottom corners. Touch and hold: no corner flicker during the squish.
+3. Music and timer together: the detached minimal island in the ear stays fully round.
+4. If the shape is still unchanged, export the `shape:` lines to `diagnostics/`.
+
+**Rollback:** reinstall the 0.1.6 baseline, or create the `.disabled` kill switch and respring.

@@ -149,8 +149,10 @@ layer, with no new capability hooks. Priorities:
 5. Auto Layout conflicts and the new SpringBoard error lines (§8.17), as they relate to 1–4.
 
 Progress:
-- [x] 0.2.0: notch shape (square top corners while flush, native bottom radius) and layout logging
-  (RESEARCH §8.22). Awaiting device test 9 (DEVICE_TESTING §11.19).
+- [x] 0.2.0: notch shape and layout logging. Device test 9: shape unchanged (background views are
+  re-parented outside the container), metrics and frames logged (RESEARCH §8.22).
+- [x] 0.2.1: shape applied to the re-parented background layers. Awaiting device test 10
+  (DEVICE_TESTING §11.20).
 - [ ] 2–4: tune from the test 9 metrics and screenshots.
 
 ## Out of scope

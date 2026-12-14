@@ -1004,42 +1004,104 @@ The only change from 0.1.4 is ClockAngel's crash guard (RESEARCH.md §8.18).
 Lock Screen, if `tripped` appears
 outside step 7, or under the §11.11 conditions.
 
-### 11.16 Now Playing evidence run on 0.1.5 (owner)
+### 11.16 Test 7: Now Playing and island integrations on 0.1.5 (owner)
 
-This run collects the evidence that RESEARCH §8.19 needs. It uses the installed 0.1.5 with no new
-build, and both components armed as in §11.15. It is read-only and changes nothing on the phone. Keep
-the §11.15 restart budget.
+**One session, on the installed 0.1.5:**
+- no install;
+- **one respring**;
+- **at most one ClockAngel restart**, only if the timer check needs it;
+- no MobileGestalt or system change.
 
-**Console.app filter.** Choose **Any** in the token bar, and include Info and Debug messages:
+It collects the evidence that RESEARCH §8.19 needs and folds in the timer and Focus regression
+checks. Every step is ordinary phone use.
 
-- `process:MediaRemoteUI`
+**Why the order matters.** The SpringBoard dylib logs each new gate caller only once, in 32 entries
+per SpringBoard launch.
+- Startup and ordinary use take about 27 of them (test 6).
+- The timer takes 2 more (`697c9c`, `25b980`).
+- So Now Playing goes **first**, right after the respring.
+
+If `trace: all 32 entries used` appears later, the remaining steps are still useful: registrations and
+process launches are logged by iOS, not by the trace.
+
+**Console.app** (optional live view; the archive is what counts). Choose **Any** and include Info and
+Debug messages:
 - `subsystem:com.aimeeaidanu.dynamicnotch`
-- `category:Manager`: SpringBoard's `com.apple.SystemAperture:Manager` lines, such as `Asked to register element`
-- `message:SystemAperture`
-- `message:NowPlaying`
+- `category:Manager`
+- `process:MediaRemoteUI`
+- `message:register element`
 
-Equivalent query for the archive (`log show --archive … --info --debug --style compact --predicate`):
+**Before you start**
+1. Cancel all timers, stop all playback, and close Clock, Music and the third-party music app.
+2. In Filza, delete `tweak.launches`, `clockangel.launches` and `clockangel.rate` if they exist
+   (paths in §11.15), so the guard budget starts fresh.
+3. Check that the `.armed` file exists and that there is no `.disabled` file at either path.
+4. **Respring once.** Wait 30 s, then unlock. Note the time as **T0**.
 
-```
-process == "MediaRemoteUI"
- OR subsystem == "com.aimeeaidanu.dynamicnotch"
- OR (process == "SpringBoard" AND category == "Manager")
- OR (process IN {"SpringBoard","mediaremoted"} AND (eventMessage CONTAINS[c] "aperture"
-     OR eventMessage CONTAINS[c] "MediaRemoteUI" OR eventMessage CONTAINS[c] "nowplaying"))
-```
+For each step below, note the phone's time to the second. Leave about 15 s between steps, and take a
+screenshot whenever the island shows something.
 
-**Steps.**
-1. Respring once. Wait 30 s, then note the time.
-2. **Music app.** Play any song, press Home, and wait 10 s. Note whether the island shows anything
-   (compact artwork or waveform). Pause.
-3. **The third-party music app from the owner's report.** Play a song, press Home, and wait 10 s. Note the island state. Pause.
-4. Open the Lock Screen or Control Center player once, to confirm that the playing item is known to
-   the system.
-5. Collect the archive right away (§11.10 commands, `--start` at the time from step 1) into
-   `diagnostics/test7/test7.logarchive`, and check that its `Info.plist` exists.
+**A. Now Playing (first)**
+1. **Music:**
+   - Play any song and leave it playing for 5 s in the app.
+   - Go to the Home Screen and wait 10 s. Note the island: is there compact artwork with a waveform, or
+     nothing?
+   - If something shows, touch and hold it for the expanded view.
+2. **Lock Screen:** lock, wake without unlocking, and note the Lock Screen player and the island. Then
+   unlock, open Control Center and note its player. Pause from Control Center.
+3. **The third-party music app:** repeat A1 and A2.
+4. Leave everything paused for 30 s.
 
-**What to report:** whether the island showed anything in steps 2 and 3. Do steps 2 and 3 within
-3 minutes, so the archive stays small. The agent then sorts the result into RESEARCH §8.19 cases (a)
-to (d).
+**B. Regression**
+1. **Timer:**
+   - Start a 3-minute timer in Clock, go to the Home Screen, and check for the compact timer.
+   - Touch and hold for the expanded view.
+   - If the timer does not appear: restart ClockAngel once (§11.13 step 5) and start the timer again.
+2. **Minimal view:** with the timer running, play a song in Music and go to the Home Screen. Note
+   whether the island shows two elements (minimal plus compact) or only the timer. Pause the song, then
+   cancel the timer.
+3. **Focus:** in Control Center, turn Do Not Disturb on and then off. Note the Focus notice in the
+   island.
 
-**Stop** under the §11.7 conditions. This run never needs a third respring.
+**C. Other integrations** (skip any that are impractical; the first four are the most useful)
+1. **Silent switch:** flip it to silent and back.
+2. **Charging:** unplug and replug the cable.
+3. **Face ID:** lock, then unlock with Face ID, and watch the island for the lock animation.
+4. **Microphone and camera:**
+   - Record 5 s in Voice Memos and check the island and the **orange dot**.
+   - Open Camera for 5 s and check the **green dot**.
+5. **Screen recording:** start it from Control Center, record 5 s, stop, and delete the recording.
+6. Optional:
+   - a Live Activity from any third-party app that offers one;
+   - Maps walking directions started and ended;
+   - Personal Hotspot on, with another device connected;
+   - AirDrop;
+   - AirPlay screen mirroring;
+   - a call to your own voicemail. **Never an emergency number.**
+
+**D. Collect**
+1. Collect the archive right away, using the §11.10 commands with `--start` one minute before T0, into
+   `diagnostics/test7/test7.logarchive`.
+2. Check that its `Info.plist` exists.
+3. Report, for each step, what the island showed, with the noted times and screenshots.
+
+**Stop** and follow §11.7 and §11.8 if any of these happens:
+- a privacy indicator (orange or green dot, screen-recording indicator) is hidden or misplaced. This is
+  the §11.6 standing rule: create the `.disabled` kill switch and respring;
+- SpringBoard or ClockAngel crashes or loops;
+- a `guard: … tripped` line appears.
+
+**How the agent reads the archive (RESEARCH §8.19).** For each element:
+
+| Question | Evidence in the archive |
+| --- | --- |
+| **Publisher** | the `clientIdentifier` in SpringBoard's `Asked to register element`, or the process hosting the FrontBoard scene |
+| **Availability checks** | SpringBoard trace lines, ClockAngel `enabled:` lines, and the logged processes that start at each step |
+| **Registration failure** | the host starts or connects, but no registration follows |
+| **Rendering failure** | registered, but nothing on screen |
+
+Calls in processes without our dylib, such as MediaRemoteUI, are not logged. For those, the gate is
+inferred from the pattern, as it was for ClockAngel in §8.13.
+
+If several out-of-process elements fail in the same way, the next step is one analysis of the shared
+SBUI client gate (§8.19 item 2), not a hook per feature.

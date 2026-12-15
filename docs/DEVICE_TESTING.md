@@ -1547,3 +1547,22 @@ island, and note the time of each:
 
 **Rollback:** the `.disabled` kill switch and respring, or reinstall 0.3.6 or the 0.3.4 baseline.
 
+Result (2026-12-15): call layout, call pill, Maps, AirPods, timer, Now Playing and animations passed. The
+charging digits are still clipped, and the expanded call's route button is still partly under the notch
+(RESEARCH §8.44).
+
+### 12.9 Test 31 (0.3.8, M3 release candidate)
+
+Install 0.3.8 and respring. Note the time.
+
+1. **Charging, first:** plug in once while unlocked on the Home Screen. No change is expected; this
+   records the alert's layout.
+2. Regression: timer, music, a short call (expand it), Maps, AirPods, silent switch, Face ID, app zoom,
+   screen recording.
+3. Collect the archive:
+   `sudo /usr/bin/log collect --device --start '<time before the respring>' --output diagnostics/test31/test31.logarchive`
+
+If everything still passes, 0.3.8 becomes the M3 baseline.
+
+**Rollback:** the `.disabled` kill switch and respring, or reinstall 0.3.7 or the 0.3.4 baseline.
+

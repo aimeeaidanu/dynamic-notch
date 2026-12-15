@@ -141,14 +141,13 @@ legacy_kill=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disable
 legacy_arm=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
 
 # SpringBoard: MSHookFunction on S; MSHookMessageEx on pill init, the shared getter helper (called
-# four times; 0.3.7 adds the compact limits), the island container's layoutSubviews (0.2.0, notch shape, RESEARCH.md §8.22) and the notch
+# twice), the island container's layoutSubviews (0.2.0, notch shape, RESEARCH.md §8.22) and the notch
 # status bar hooks (0.2.9+: cutout guide setter; 0.2.12: regions update, one call site; §8.30–§8.33).
 # 0.2.11's display-item hooks hid every item (test 20) and must stay out.
 check_dylib zDynamicNotch '"com.apple.springboard"' '_MSHookFunction\n_MSHookMessageEx\n' 1 4 \
     "SBFEffectiveArtworkSubtype SBSEnableJindo SBEnableJindo SBUIIsSystemApertureEnabled
      SBSystemApertureStatusBarPillElementProvider SBUISystemApertureLayoutMetrics sensorRegionSize
-     minimumScreenEdgeInsets maximumCompactSize maximumLeadingTrailingViewSize _exclusionArea
-     UISDisplaySingleRectShape SBSystemApertureContainerView $arm $kill
+     minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape SBSystemApertureContainerView $arm $kill
      _UIStatusBarVisualProvider_Split setCutoutLayoutGuide: cutoutLayoutGuide statusBarRegionsUpdated
      /var/mobile/Library/Logs/DynamicNotch/tweak.launches /var/jb/usr/lib/TweakInject/zDynamicNotch.dylib" \
     "interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext

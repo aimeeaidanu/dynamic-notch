@@ -216,10 +216,12 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
 - [x] 0.3.6: InCallService enabled (calls); time and battery fade under the wide charging/Focus alert;
   compact-limit diagnostics. Test 29: calls, screen recording, hotspot and the fade pass. The charging
   percentage is still clipped. The expanded call's speaker button sits under the notch (§8.43).
-- [ ] 0.3.7: charging room (compact maximum + the notch's extra width, fingerprinted); client filter
-  narrowed to the five proven processes, with the observers and discovery dumps removed; one dump of the
-  expanded call. Test 30 pending.
-- [ ] 0.3.8: expanded call content clear of the notch (if test 30 shows how); M3 release candidate.
+- [x] 0.3.7: client filter narrowed to the five proven processes, observers and discovery dumps removed.
+  Test 30: passed except the charging digits; the compact-maximum hooks never ran (§8.44).
+- [ ] 0.3.8: **M3 release candidate.** Compact-maximum hooks removed; one dump of the charging alert.
+  Test 31 pending, then the M3 baseline and M4.
+- Known limitations at M3 (geometry polish, after M4 or with it): the charging alert clips its
+  percentage digits; the expanded call's audio-route button sits partly under the notch (§8.44).
 - [x] AirDrop: **deferred**. AirDropUI's own check refuses its ActivityKit activity and does not ask
   `SBUIIsSystemApertureEnabled` (§8.43).
 - [x] Stuck silent-mode alert: **deferred**, Apple's manager stops reevaluating after an invalidation in

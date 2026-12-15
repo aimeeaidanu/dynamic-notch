@@ -1,7 +1,6 @@
 #import "DNTGeometry.h"
 #import "DNTEnable.h"
 #import "DNTLog.h"
-#import "DNTMemory.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <stdatomic.h>
@@ -13,9 +12,7 @@ typedef NSDirectionalEdgeInsets (*DNTInsetsIMP)(__unsafe_unretained id, SEL);
 // The verified implementations (signed, read once in step 5), stored before hooking.
 static DNTSizeIMP sSensorRegionSize;
 static DNTInsetsIMP sMinimumScreenEdgeInsets;
-static DNTSizeIMP sMaximumCompactSize, sMaximumLeadingTrailingViewSize;
-static SEL sSensorSelector, sMaximumSelector;
-static atomic_bool sLoggedSize, sLoggedInsets, sLoggedMaximum;
+static atomic_bool sLoggedSize, sLoggedInsets;
 
 static CGSize DNTSensorRegionSize(__unsafe_unretained id object, SEL _cmd) {
     CGSize size = sSensorRegionSize(object, _cmd);
@@ -36,35 +33,6 @@ static NSDirectionalEdgeInsets DNTMinimumScreenEdgeInsets(__unsafe_unretained id
     return insets;
 }
 
-// 0.3.7 (RESEARCH.md §8.43, hypothesis until test 30): the compact maximum does not follow the sensor (316.67 pt
-// with the notch), and each side gets half of what the sensor leaves. The notch is 36.33 pt wider than the
-// native sensor, so each side lost 18.17 pt and the charging alert's "NN%" did not fit. The maximum grows by
-// exactly that difference, which gives each side its native room back. Islands whose content needs less
-// (timers, music) do not change.
-static CGSize DNTMaximumCompactSize(__unsafe_unretained id object, SEL _cmd) {
-    CGSize size = sMaximumCompactSize(object, _cmd);
-    if (!DNTLatchIsYes()) return size;
-    CGFloat extra = DNTNotchWidth - sSensorRegionSize(object, sSensorSelector).width;  // the native sensor width
-    if (extra <= 0) return size;
-    if (!atomic_exchange(&sLoggedMaximum, true)) {
-        DNTLog("geometry: maximumCompactSize %{public}.3f -> %{public}.3f (notch %{public}.3f wider than the sensor)",
-               size.width, size.width + extra, extra);
-    }
-    size.width += extra;
-    return size;
-}
-
-// Whether the native getter reads maximumCompactSize through the message (hooked above) or not, each side
-// gets (maximum - sensor) / 2 with the adjusted values, never less than native.
-static CGSize DNTMaximumLeadingTrailingViewSize(__unsafe_unretained id object, SEL _cmd) {
-    CGSize size = sMaximumLeadingTrailingViewSize(object, _cmd);
-    if (!DNTLatchIsYes()) return size;
-    CGFloat maximum = ((CGSize (*)(id, SEL))objc_msgSend)(object, sMaximumSelector).width;
-    CGFloat sensor = ((CGSize (*)(id, SEL))objc_msgSend)(object, sSensorSelector).width;
-    size.width = fmax(size.width, (maximum - sensor) / 2);
-    return size;
-}
-
 static BOOL DNTHookGetter(Class cls, Method method, IMP verified, IMP replacement, const char *name) {
     IMP reported = NULL;
     MSHookMessageEx(cls, method_getName(method), replacement, &reported);
@@ -77,24 +45,12 @@ static BOOL DNTHookGetter(Class cls, Method method, IMP verified, IMP replacemen
 
 BOOL DNTInstallGeometryHooks(const DNTTargets *targets) {
     sSensorRegionSize = (DNTSizeIMP)targets->sensorRegionSizeIMP;
-    sSensorSelector = method_getName(targets->sensorRegionSize);
     sMinimumScreenEdgeInsets = (DNTInsetsIMP)targets->minimumScreenEdgeInsetsIMP;
-    sMaximumCompactSize = (DNTSizeIMP)targets->maximumCompactSizeIMP;
-    sMaximumLeadingTrailingViewSize = (DNTSizeIMP)targets->maximumLeadingTrailingViewSizeIMP;
     // Stop at the first mismatch.
-    if (!DNTHookGetter(targets->metricsClass, targets->sensorRegionSize, targets->sensorRegionSizeIMP,
-                       (IMP)DNTSensorRegionSize, "sensorRegionSize") ||
-        !DNTHookGetter(targets->metricsClass, targets->minimumScreenEdgeInsets, targets->minimumScreenEdgeInsetsIMP,
-                       (IMP)DNTMinimumScreenEdgeInsets, "minimumScreenEdgeInsets")) {
-        return NO;
-    }
-    if (!targets->maximumCompactSize) return YES;  // optional; DNTResolveTargets logged why
-    sMaximumSelector = method_getName(targets->maximumCompactSize);
-    return DNTHookGetter(targets->metricsClass, targets->maximumCompactSize, targets->maximumCompactSizeIMP,
-                         (IMP)DNTMaximumCompactSize, "maximumCompactSize") &&
-           DNTHookGetter(targets->metricsClass, targets->maximumLeadingTrailingViewSize,
-                         targets->maximumLeadingTrailingViewSizeIMP, (IMP)DNTMaximumLeadingTrailingViewSize,
-                         "maximumLeadingTrailingViewSize");
+    return DNTHookGetter(targets->metricsClass, targets->sensorRegionSize, targets->sensorRegionSizeIMP,
+                         (IMP)DNTSensorRegionSize, "sensorRegionSize") &&
+           DNTHookGetter(targets->metricsClass, targets->minimumScreenEdgeInsets, targets->minimumScreenEdgeInsetsIMP,
+                         (IMP)DNTMinimumScreenEdgeInsets, "minimumScreenEdgeInsets");
 }
 
 BOOL DNTNotchMatches(const char **reason) {

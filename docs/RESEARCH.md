@@ -3460,6 +3460,30 @@ fired on the charging alert (step 1) instead (confirmed by the log).
   (classes, frames, masks; never text). For the expanded call it should show whether SpringBoard draws the
   round bite or only hosts the call's scene.
 
+### 8.44 Test 30 (0.3.7) and the M3 release candidate (0.3.8)
+
+Passed: the green call pill (gone during the call, so test 29's was mid-transition), Maps and AirPods
+(through the narrowed filter), timer, Now Playing, other animations.
+
+**The compact-maximum hypothesis (§8.43) is wrong.** Both getters resolved (`resolve: ok … 5 methods`),
+but `maximumCompactSize` never logged its one line after the latch, so nothing sent it during the test. The
+charging alert was again x 40–350, with "%" only. Whatever sizes the charging alert is not this getter, at
+least not through `objc_msgSend`. 0.3.8 removes both hooks and their fingerprints (no effect, so no code).
+Hypothesis now: the trailing view reports a width that fits "%" and the battery (about 54 pt from the notch
+edge, with 20 pt to the island edge), and its portal clips the digits on the left. 0.3.8 dumps the first
+wide island again, and now lists empty-frame and hidden views' subviews and every view's intrinsic width.
+
+**Expanded call: the bite is our sensor's right end.** Measured on the test 30 screenshot, the bite in the
+audio-route button is a circle centred at (258.8, 16.9) pt with a 16.5 pt radius. That matches the
+round right end of the notch-sized sensor region (x 275.67 − 16.83, half of 33.67). So the call's
+content knows the notch geometry and masks the sensor shape. It does not move its buttons out of the way.
+The button (centre 277.2, 42.3; radius 24.8) overlaps the notch at x 252–275.67, y 17.5–33.67. The 0.3.7
+dump, taken as the island collapsed, shows SpringBoard draws nothing there. It hosts InCallService's scene
+(`SBSystemApertureSceneElementScenePresenterView`, full screen) and the compact accessories. The layout is
+InCallService's. Hypothesis: it places its buttons from the expanded frame's top, which our zero top inset
+moves 11.33 pt up, and beside a 125 pt sensor. Moving them is geometry polish with no known entry point yet:
+**deferred** past M3. The button stays usable; only its top-left corner is under the notch.
+
 ## 9. Sources
 
 - Header and symbol sources:

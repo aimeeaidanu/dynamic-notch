@@ -17,16 +17,11 @@ typedef struct {
     Class _Nullable metricsClass;
     Method _Nullable sensorRegionSize;  // -[SBUISystemApertureLayoutMetrics sensorRegionSize]
     Method _Nullable minimumScreenEdgeInsets;
-    // Optional (0.3.7): the compact limits. NULL if either does not match; the charging room stays native.
-    Method _Nullable maximumCompactSize;
-    Method _Nullable maximumLeadingTrailingViewSize;
     // The implementations exactly as fingerprinted (signed, from method_getImplementation). Step 9
     // calls these and compares the hook's reported original against them, never a fresh read.
     IMP _Nullable pillInitIMP;
     IMP _Nullable sensorRegionSizeIMP;
     IMP _Nullable minimumScreenEdgeInsetsIMP;
-    IMP _Nullable maximumCompactSizeIMP;
-    IMP _Nullable maximumLeadingTrailingViewSizeIMP;
     // Diagnostic caller trace only (RESEARCH.md §8.11): image bases for log offsets, and whether
     // SBUIIsSystemApertureEnabled matched kDNTEnabledWords (else its callers are not traced).
     uintptr_t springBoardBase;

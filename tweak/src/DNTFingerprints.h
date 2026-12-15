@@ -79,18 +79,3 @@ static const uint32_t kDNTSensorRegionSizeWords[15] = {
 static const uint32_t kDNTMinimumScreenEdgeInsetsWords[9] = {
     0xd503237f, 0xa9bf7bfd, 0x910003fd, 0x94017de9, 0x1e604001, 0x1e604002, 0x1e604003, 0xa8c17bfd, 0xd65f0fff,
 };
-
-// Test 29 (0.3.6 log, RESEARCH.md §8.43). -[SBUISystemApertureLayoutMetrics maximumCompactSize], the whole
-// function (18 words, ends in retab): width = [self <getter>] + a constant (316.667 here), height from the
-// sensor-size stub. maximumLeadingTrailingViewSize, its first 20 words (it starts right after, 72 bytes
-// on): width = max(0, ([self <getter>] - <sensor width>) / 2), 77.667 here, height from the same stub.
-static const uint32_t kDNTMaximumCompactSizeWords[18] = {
-    0xd503237f, 0x6dbd23e9, 0xa9014ff4, 0xa9027bfd, 0x910083fd, 0xaa0003f3, 0x94794f71, 0x94017db4, 0xb0000168,
-    0xfd43c501, 0x1e612808, 0xaa1303e0, 0x94017b97, 0x1e604100, 0xa9427bfd, 0xa9414ff4, 0x6cc323e9, 0xd65f0fff,
-};
-
-static const uint32_t kDNTMaximumLeadingTrailingViewSizeWords[20] = {
-    0xd503237f, 0x6dbd23e9, 0xa9014ff4, 0xa9027bfd, 0x910083fd, 0xaa0003f3, 0x94019de3, 0x1e604008, 0xaa1303e0,
-    0x94017b88, 0x1e603900, 0x1e6c1001, 0x1e610800, 0x2f00e401, 0x94794e03, 0x1e604008, 0xaa1303e0, 0x94017b80,
-    0x1e604100, 0xa9427bfd,
-};

@@ -106,17 +106,6 @@ BOOL DNTResolveTargets(DNTTargets *targets) {
     Method insets = DNTVerifiedMethod(metrics, "minimumScreenEdgeInsets", "{NSDirectionalEdgeInsets=dddd}16@0:8",
                                       bases[DNTImageUIServices], kDNTMinimumScreenEdgeInsetsWords, 9, &insetsIMP);
     if (!sensor || !insets) return DNTFail("SBUISystemApertureLayoutMetrics method mismatch");
-    // Optional: both or neither. A mismatch leaves the compact limits native and changes nothing else.
-    IMP maximumIMP, sidesIMP;
-    Method maximum = DNTVerifiedMethod(metrics, "maximumCompactSize", "{CGSize=dd}16@0:8", bases[DNTImageUIServices],
-                                       kDNTMaximumCompactSizeWords, 18, &maximumIMP);
-    Method sides = DNTVerifiedMethod(metrics, "maximumLeadingTrailingViewSize", "{CGSize=dd}16@0:8",
-                                     bases[DNTImageUIServices], kDNTMaximumLeadingTrailingViewSizeWords, 20, &sidesIMP);
-    if (!maximum || !sides) {
-        DNTLogError("resolve: compact limits do not match; the compact maximum stays native");
-        maximum = sides = NULL;
-        maximumIMP = sidesIMP = NULL;
-    }
 
     // Diagnostic only: a mismatch turns the caller trace off and changes nothing else.
     uintptr_t enabled = bases[DNTImageUIServices] + kDNTEnabledOffset;
@@ -136,11 +125,6 @@ BOOL DNTResolveTargets(DNTTargets *targets) {
     targets->pillInitIMP = pillInitIMP;
     targets->sensorRegionSizeIMP = sensorIMP;
     targets->minimumScreenEdgeInsetsIMP = insetsIMP;
-    targets->maximumCompactSize = maximum;
-    targets->maximumLeadingTrailingViewSize = sides;
-    targets->maximumCompactSizeIMP = maximumIMP;
-    targets->maximumLeadingTrailingViewSizeIMP = sidesIMP;
-    DNTLog("resolve: ok (S, SBSEnableJindo, %{public}d stage-1 sites, %{public}d methods)", DNTStage1SiteCount,
-           maximum ? 5 : 3);
+    DNTLog("resolve: ok (S, SBSEnableJindo, %{public}d stage-1 sites, 3 methods)", DNTStage1SiteCount);
     return YES;
 }

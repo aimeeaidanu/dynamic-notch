@@ -84,7 +84,7 @@ mk/toolchain.mk        shared Theos target/toolchain settings and install safety
 probe/                 M0 read-only SpringBoard diagnostic (no hooks)
 tweak/                 the tweak (zDynamicNotch.dylib in SpringBoard; zDynamicNotch-Client.dylib enables
                        ClockAngel, MediaRemoteUI, Maps, BluetoothUIService and InCallService;
-                       disabled until armed)
+                       disabled until armed; tweak/prefs/ is its Settings pane bundle)
 scripts/               package verification (probe and tweak), host rule tests, offline disassembly
 docs/                  architecture, research, toolchain, device testing, roadmap
 diagnostics/           (gitignored) device reports pulled with owner approval

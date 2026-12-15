@@ -10,5 +10,8 @@
 /// installs nothing.
 void DNTInstallStatusBarHook(void);
 
+/// The Settings options changed (main thread): places every status bar again.
+void DNTStatusBarPrefsChanged(void);
+
 /// The island's span while an activity shows (NULL: idle or none, items native). Main thread.
 void DNTStatusBarSetSpan(const DNTIslandSpan *_Nullable span);

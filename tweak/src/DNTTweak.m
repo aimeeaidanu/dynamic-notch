@@ -6,6 +6,7 @@
 #import "DNTEnvironment.h"
 #import "DNTLoadOrder.h"
 #import "DNTLog.h"
+#import "DNTPrefs.h"
 #import "DNTResolve.h"
 
 typedef long (*DNTSubtypeFunction)(void);
@@ -18,9 +19,15 @@ static void DNTStart(void) {
         DNTLog("start: inert, %{public}s", reason);
         return;
     }
+    DNTPrefsPublishActive(false);  // the state outlives SpringBoard: clear the last launch's
     DNTArming arming = DNTReadArming();  // 2
     if (arming != DNTArmingArmed) {
         DNTLog("start: inert, %{public}s", DNTArmingName(arming));
+        return;
+    }
+    DNTPrefsLoad();  // 2b: the Settings master switch (the kill switch above always wins)
+    if (!(DNTPrefs() & DNTPrefEnabled)) {
+        DNTLog("start: inert, turned off in Settings");
         return;
     }
     DNTGuardState history;

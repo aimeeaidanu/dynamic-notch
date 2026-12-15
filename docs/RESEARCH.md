@@ -3535,9 +3535,10 @@ notifyd drops a name's state when its last registration goes, so SpringBoard hol
 Respring button: `SBSRelaunchAction` (reason `RestartRenderServer`, options 4, fade to black) sent through
 `FBSSystemService`. Both are looked up at run time.
 
-Hypotheses for test 32:
-- ClockAngel and Maps can read the plist. A read failure logs `prefs: file not readable` and keeps the defaults.
-- Settings can write it.
+Test 32 (2026-12-15, owner, no log archive) confirmed:
+- Settings writes the plist, and the options persist.
+- The sandboxed clients read it: the Timers and Maps switches work.
+- The Respring button works.
 
 ## 9. Sources
 

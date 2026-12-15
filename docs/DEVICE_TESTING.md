@@ -1599,3 +1599,7 @@ sandbox cannot read the options; their switches would then do nothing.
 
 **Rollback:** the `.disabled` kill switch and respring, or reinstall the 0.3.8 baseline
 (`diagnostics/release/baseline-0.3.8/`).
+
+Result (2026-12-15): every step passed: pane, both status-bar options, each activity toggle (Charging,
+Silent Mode, Face ID, Timers, Now Playing, Maps, AirPods), master switch, Respring button, persistence,
+kill switch, Reset to Defaults, regression. No log archive was collected.

@@ -242,7 +242,7 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
   Maps. Plus Respring, Reset to Defaults, version and source link. Defaults equal 0.3.8. No appearance
   or gesture options: nothing there is configurable without changing the approved geometry or Apple's
   behavior (RESEARCH §8.46).
-- [ ] Test 32 (DEVICE_TESTING §13.1).
+- [x] Test 32 passed (DEVICE_TESTING §13.1, RESEARCH §8.46).
 
 ## Backlog (owner priorities, 2026-12-15; the two High items are M5)
 

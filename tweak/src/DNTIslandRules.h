@@ -47,9 +47,15 @@ static inline DNTIslandState DNTClassifySpan(const DNTIslandSpan *span, double n
     return DNTIslandTransient;
 }
 
+// How an item may fade. Connectivity and Focus icons fade once the screen edge stops their side short
+// of the island. The time and the battery fade only while the island itself still covers them after the
+// move (0.3.6: the 310 pt charging and Focus alerts, RESEARCH.md §8.42). The privacy indicator and pills
+// never fade.
+enum { DNTFadeNever = 0, DNTFadeWhenTight = 1, DNTFadeWhenCovered = 2 };
+
 typedef struct {
     double minX, maxX;  // Apple's frame (without our translation), screen points
-    int mayFade;        // in: a connectivity or Focus item, not the time, battery or privacy indicator
+    int mayFade;        // in: DNTFadeNever, DNTFadeWhenTight or DNTFadeWhenCovered
     int faded;          // out
 } DNTItem;
 
@@ -79,8 +85,9 @@ static inline int DNTItemCovered(const DNTItem *item, double dx, const DNTIsland
 }
 
 // One side's items move together by the returned amount. Where the screen edge stops them short of the
-// island, the items that may fade and would still touch it fade, and the rest move only as far as they
-// themselves need. No span: no move, nothing faded.
+// island, the DNTFadeWhenTight items that would still touch it fade, and the rest move only as far as they
+// themselves need. A DNTFadeWhenCovered item the island still touches after that move fades too. No span:
+// no move, nothing faded.
 static inline double DNTPlaceItems(int side, DNTItem *items, int n, double screenWidth, const DNTIslandSpan *span) {
     for (int i = 0; i < n; i++) items[i].faded = 0;
     if (!span || n <= 0) return 0;
@@ -96,12 +103,15 @@ static inline double DNTPlaceItems(int side, DNTItem *items, int n, double scree
         dx = DNTGroupShift(side, lo, hi, screenWidth, span);
         int more = 0;
         for (int i = 0; i < n; i++) {
-            if (!items[i].faded && items[i].mayFade && DNTItemCovered(&items[i], dx, span)) {
+            if (!items[i].faded && items[i].mayFade == DNTFadeWhenTight && DNTItemCovered(&items[i], dx, span)) {
                 items[i].faded = 1;
                 more = 1;
             }
         }
         if (!more) break;
+    }
+    for (int i = 0; i < n; i++) {
+        if (items[i].mayFade == DNTFadeWhenCovered && DNTItemCovered(&items[i], dx, span)) items[i].faded = 1;
     }
     return dx;
 }

@@ -217,11 +217,16 @@ static void test_answers(void) {
     for (int i = 0; i < DNTStage1SiteCount; i++) CHECK(DNTSiteIndex(returns, returns[i]) == i, "site %d matches its return address", i);
     CHECK(DNTSiteIndex(returns, sb + 0x749360) == -1, "the bl address itself is not a return address");
     CHECK(DNTSiteIndex(returns, 0) == -1, "null ra");
-    static const uint32_t tierB[] = { 0x65dac, 0x324bc0, 0x3b4e80, 0x457c0c, 0x4ab1d8, 0x5d0954, 0x6c10d4, 0x1afcc8, 0x25815c, 0x14dff0, 0x47bfbc };
+    static const uint32_t tierB[] = { 0x65dac, 0x3b4e80, 0x4ab1d8, 0x5d0954, 0x25815c, 0x47bfbc };
     for (size_t i = 0; i < sizeof(tierB) / sizeof(tierB[0]); i++) {
         CHECK(DNTSiteIndex(returns, sb + tierB[i] + 4) == -1, "tier-B SB+0x%x excluded", tierB[i]);
     }
-    CHECK(DNTSiteIndex(returns, sbui + 0x15db8 + 4) == -1, "tier-B SBUI+0x15db8 excluded");
+    // M3 promotions (0.3.1): lock element, proud lock (SBUI), ringer, charging.
+    CHECK(DNTSiteIndex(returns, sb + 0x14dff0 + 4) == 10 && DNTSiteIndex(returns, sbui + 0x15db8 + 4) == 11 &&
+          DNTSiteIndex(returns, sb + 0x324bc0 + 4) == 12 && DNTSiteIndex(returns, sb + 0x6c10d4 + 4) == 13, "M3 sites 10-13");
+    CHECK(DNTSiteIndex(returns, sb + 0x1afcc8 + 4) == 14 && DNTSiteIndex(returns, sb + 0x457c0c + 4) == 15,
+          "switcher zoom sites 14-15");
+    CHECK(DNTSiteIndex(returns, sb + 0x15db8 + 4) == -1, "SBUI 15db8 in the SB image does not match");
     CHECK(DNTSiteIndex(returns, sb + 0x26793c + 4) == -1 && DNTSiteIndex(returns, sb + 0x3c0b14 + 4) == -1, "untraced 26793c/3c0b14 excluded");
     CHECK(DNTSiteIndex(returns, sb + 0x6f18c + 4) == -1, "SBUI offset in the SB image does not match");
 
@@ -400,13 +405,13 @@ static void test_stubs(void) {
         if (site->image == DNTImageSpringBoard) sbSites++;
         else sbuiSites++;
     }
-    CHECK(sbSites == 9 && sbuiSites == 1, "tier A: 9 SpringBoard sites and 1 SpringBoardUIServices site");
+    CHECK(sbSites == 14 && sbuiSites == 2, "tier A + M3: 14 SpringBoard sites and 2 SpringBoardUIServices sites");
     CHECK(kDNTSites[DNTDecisionSite].offset == 0x749360 && kDNTSites[DNTPillSiteIndex].offset == 0x4fe9ec, "decision and pill indices");
     CHECK(kDNTSites[DNTActivitySite].offset == 0x0da298 && kDNTSites[DNTActivitySite].image == DNTImageSpringBoard,
           "activity index is SpringBoard da298");
     CHECK(kDNTPillInitOffset + 0x28 == kDNTSites[DNTPillSiteIndex].offset, "pill init + 0x28 is its S call");
     CHECK(DNTWordsEqual(&kDNTPillInitWords[6], kDNTSites[DNTPillSiteIndex].words, 9), "pill init words contain the 4fe9ec window");
-    // Stage-2 SBUI 15db8 (excluded) reaches the same SBUI S stub: cross-checks the derived SBUI base.
+    // SBUI 15db8 reaches the same SBUI S stub as 6f18c: cross-checks the derived SBUI base.
     CHECK(DNPBranchImm26Target(0x947a65c6, sbui + 0x15db8) == sStubs[1].pc, "SBUI 15db8 cross-check");
     for (int i = 0; i < DNTStage1SiteCount; i++) {
         for (int k = i + 1; k < DNTStage1SiteCount; k++) {
@@ -493,11 +498,29 @@ static void test_client(void) {
     CHECK(kDNCAvailableWords[0] == 0xd503237f && kDNCAvailableWords[16] == 0x17fffff7 &&
           DNPIsDirectCall(kDNCAvailableWords[15]), "SBSIsSystemApertureAvailable: pacibsp ... bl dispatch_once; b back");
 
-    CHECK(DNCClientCount == 2, "allowlist has exactly two clients");
+    CHECK(DNCClientCount == 5, "allowlist has exactly five clients (ClockAngel, MediaRemoteUI, Maps, BluetoothUIService, InCallService)");
+    const DNCClient *call = DNCClientFor("com.apple.InCallService", "/Applications/InCallService.app/InCallService");
+    CHECK(call && strcmp(call->name, "InCallService") == 0, "InCallService allowed (0.3.6)");
+    CHECK(!DNCClientFor("com.apple.InCallService", "/System/Library/CoreServices/InCallService.app/InCallService") &&
+          !DNCClientFor("com.apple.mobilephone", "/Applications/InCallService.app/InCallService"),
+          "InCallService only by its bundle and path");
     const DNCClient *c = DNCClientFor("com.apple.ClockAngel", "/Applications/ClockAngel.app/ClockAngel");
     CHECK(c && strcmp(c->name, "ClockAngel") == 0, "ClockAngel allowed");
     c = DNCClientFor("com.apple.MediaRemoteUI", "/Applications/MediaRemoteUI.app/MediaRemoteUI");
     CHECK(c && strcmp(c->name, "MediaRemoteUI") == 0, "MediaRemoteUI allowed");
+    c = DNCClientFor("com.apple.Maps", "/private/var/containers/Bundle/Application/6E705DF5-C697-4995-8BCE-FF415CDC2D42/Maps.app/Maps");
+    CHECK(c && strcmp(c->name, "Maps") == 0, "Maps allowed from any container UUID");
+    c = DNCClientFor("com.apple.BluetoothUIService", "/System/Library/CoreServices/BluetoothUIService.app/BluetoothUIService");
+    CHECK(!DNCClientFor("com.apple.BluetoothUIService", "/Applications/BluetoothUIService.app/BluetoothUIService"), "BluetoothUIService only at its logged path");
+    CHECK(c && strcmp(c->name, "BluetoothUIService") == 0, "BluetoothUIService allowed");
+    CHECK(!DNCClientFor("com.apple.Maps", "/private/var/containers/Bundle/Application//Maps.app/Maps") &&
+          !DNCClientFor("com.apple.Maps", "/private/var/containers/Bundle/Application/A/B/Maps.app/Maps") &&
+          !DNCClientFor("com.apple.Maps", "/private/var/containers/Bundle/Application/A/Maps.app/Maps2") &&
+          !DNCClientFor("com.apple.Maps", "/Applications/Maps.app/Maps") &&
+          !DNCClientFor("com.example.Maps", "/private/var/containers/Bundle/Application/A/Maps.app/Maps"),
+          "Maps: one non-empty UUID component, exact bundle and name");
+    CHECK(DNCPathMatches("/a/*", "/a/b") && !DNCPathMatches("/a/*", "/a/") && !DNCPathMatches("/a/*", "/a/b/c") &&
+          !DNCPathMatches("/a*", "/ab") && DNCPathMatches("/a*", "/a*"), "a '*' component only, literal elsewhere");
     CHECK(!DNCClientFor("com.apple.ClockAngel", "/Applications/MediaRemoteUI.app/MediaRemoteUI") &&
           !DNCClientFor("com.apple.MediaRemoteUI", "/var/jb/Applications/MediaRemoteUI.app/MediaRemoteUI") &&
           !DNCClientFor("com.apple.springboard", "/System/Library/CoreServices/SpringBoard.app/SpringBoard") &&
@@ -521,8 +544,9 @@ static void test_island(void) {
     // battery 336.33–363.67. Screen 390 pt.
     DNTIslandSpan idle = { 343 / 3.0, 827 / 3.0, 101 / 3.0 }, bounce = { 111.67, 278.33, 34.33 };
     DNTIslandSpan music = { 75, 312, 101 / 3.0 }, timer = { 66, 340, 101 / 3.0 };
-    DNTItem time[1] = { { 47.5, 84.5, 0, 0 } };
-    DNTItem right[3] = { { 856 / 3.0, 914 / 3.0, 1, 0 }, { 312, 329, 1, 0 }, { 1009 / 3.0, 1091 / 3.0, 0, 0 } };
+    DNTItem time[1] = { { 47.5, 84.5, DNTFadeWhenCovered, 0 } };
+    DNTItem right[3] = { { 856 / 3.0, 914 / 3.0, DNTFadeWhenTight, 0 }, { 312, 329, DNTFadeWhenTight, 0 },
+                         { 1009 / 3.0, 1091 / 3.0, DNTFadeWhenCovered, 0 } };
     CHECK(DNTPlaceItems(-1, time, 1, 390, NULL) == 0 && DNTPlaceItems(1, right, 3, 390, NULL) == 0 &&
           !right[0].faded, "no span: native");
     CHECK(DNTPlaceItems(-1, time, 1, 390, &idle) == 0 && DNTPlaceItems(1, right, 3, 390, &idle) == 0 &&
@@ -537,15 +561,33 @@ static void test_island(void) {
     dx = DNTPlaceItems(-1, time, 1, 390, &timer);
     CHECK(near(dx, -74 / 3.0) && 47.5 + dx >= DNTScreenInset, "timer: time clears the island on screen");
     dx = DNTPlaceItems(1, right, 3, 390, &timer);
+    CHECK(!time[0].faded, "timer: the time stays");
     CHECK(near(dx, 29 / 3.0) && right[0].faded && right[1].faded && !right[2].faded &&
           1009 / 3.0 + dx >= 340 + DNTItemGap - 0.01 && 1091 / 3.0 + dx <= 390 - DNTScreenInset,
           "timer: only the battery stays, fully visible");
     DNTIslandSpan wide = { 30, 385, 33.667 };
     dx = DNTPlaceItems(-1, time, 1, 390, &wide);
-    CHECK(near(dx, -106 / 3.0) && 47.5 + dx >= DNTScreenInset, "wide: time stops at the screen inset");
+    CHECK(near(dx, -106 / 3.0) && 47.5 + dx >= DNTScreenInset && time[0].faded,
+          "wide: time stops at the screen inset and fades under the island (0.3.6)");
     dx = DNTPlaceItems(1, right, 3, 390, &wide);
     CHECK(near(dx, 43 / 3.0) && 1091 / 3.0 + dx <= 390 - DNTScreenInset && right[0].faded && right[1].faded &&
-          !right[2].faded, "wide: battery stops at the screen inset and never fades");
+          right[2].faded, "wide: battery stops at the screen inset and fades under the island (0.3.6)");
+    // 0.3.6: the charging alert (test 28, x 40–350) covers the time and battery; the ringer alert
+    // (54–336, tests 25 and 27) leaves the time on screen.
+    DNTIslandSpan charging = { 40, 350, 101 / 3.0 }, ringer = { 54, 336, 101 / 3.0 };
+    DNTItem clock[1] = { { 31, 69, DNTFadeWhenCovered, 0 } };
+    DNTItem bar[3] = { { 856 / 3.0, 914 / 3.0, DNTFadeWhenTight, 0 }, { 312, 329, DNTFadeWhenTight, 0 },
+                       { 1009 / 3.0, 1091 / 3.0, DNTFadeWhenCovered, 0 } };
+    DNTPlaceItems(-1, clock, 1, 390, &charging);
+    DNTPlaceItems(1, bar, 3, 390, &charging);
+    CHECK(clock[0].faded && bar[0].faded && bar[1].faded && bar[2].faded, "charging alert: time and battery fade");
+    DNTPlaceItems(-1, clock, 1, 390, &ringer);
+    DNTPlaceItems(1, bar, 3, 390, &ringer);
+    CHECK(!clock[0].faded && !bar[2].faded && bar[0].faded && bar[1].faded,
+          "ringer alert: time and battery stay, connectivity fades");
+    DNTItem privacy[2] = { { 300, 306, DNTFadeNever, 0 }, { 1009 / 3.0, 1091 / 3.0, DNTFadeWhenCovered, 0 } };
+    DNTPlaceItems(1, privacy, 2, 390, &charging);
+    CHECK(!privacy[0].faded && privacy[1].faded, "the privacy indicator never fades");
     DNTItem edge[1] = { { 8, 40, 0, 0 } };
     CHECK(DNTPlaceItems(-1, edge, 1, 390, &timer) == 0, "an item past the inset is not pushed back");
     DNTIslandSpan inside = { 120, 270, 30 };
@@ -556,12 +598,15 @@ static void test_island(void) {
           "a one-sided span moves one side");
     CHECK(!right[0].faded, "the minimum move clears the island without fading");
     // Left with Focus beside the time (test 21): time 27.67–64.67, Focus 69–82, long timer 83–317.33.
-    DNTItem left[2] = { { 83 / 3.0, 194 / 3.0, 0, 0 }, { 69, 82, 1, 0 } };
+    DNTItem left[2] = { { 83 / 3.0, 194 / 3.0, DNTFadeWhenCovered, 0 }, { 69, 82, DNTFadeWhenTight, 0 } };
     DNTIslandSpan longTimer = { 83, 952 / 3.0, 101 / 3.0 };
     DNTIslandSpan farLeft = { 30, 952 / 3.0, 101 / 3.0 };
     dx = DNTPlaceItems(-1, left, 2, 390, &farLeft);
-    CHECK(left[1].faded && !left[0].faded && 83 / 3.0 + dx >= DNTScreenInset - 0.01,
-          "left: Focus fades when the edge stops the group; the time stays on screen");
+    CHECK(left[1].faded && left[0].faded && 83 / 3.0 + dx >= DNTScreenInset - 0.01,
+          "left: Focus fades when the edge stops the group; the time fades under an island at x 30");
+    DNTIslandSpan nearLeft = { 66, 952 / 3.0, 101 / 3.0 };
+    dx = DNTPlaceItems(-1, left, 2, 390, &nearLeft);
+    CHECK(left[1].faded && !left[0].faded, "left: the time stays beside a timer at x 66");
     dx = DNTPlaceItems(-1, left, 2, 390, &longTimer);
     CHECK(!left[1].faded && 82 + dx <= 83 - DNTItemGap, "left: Focus stays when the group fits");
     DNTItem pixel[1] = { { 300, 310, 0, 0 } };
@@ -577,6 +622,14 @@ static void test_island(void) {
           "idle tap pop: transient");
     CHECK(DNTClassifySpan(&music, nl, nr, nh) == DNTIslandActive && DNTClassifySpan(&timer, nl, nr, nh) == DNTIslandActive &&
           DNTClassifySpan(&long_, nl, nr, nh) == DNTIslandActive, "compact activities: active");
+}
+
+static void test_others_inert(void) {
+    // 0.3.7: no observer mode; every other process is inert.
+    CHECK(!DNCClientFor("com.apple.springboard", "/System/Library/CoreServices/SpringBoard.app/SpringBoard"),
+          "SpringBoard is not a client");
+    CHECK(!DNCClientFor("com.apple.PassbookUIService", "/Applications/PassbookUIService.app/PassbookUIService"),
+          "other Apple processes are not clients");
 }
 
 int main(void) {
@@ -595,6 +648,7 @@ int main(void) {
     test_trace();
     test_client();
     test_island();
+    test_others_inert();
     printf("%d ok, %d bad\n", ok, bad);
     return bad != 0;
 }

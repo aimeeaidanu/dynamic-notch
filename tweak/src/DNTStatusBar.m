@@ -4,6 +4,7 @@
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
+#import <sys/stat.h>
 #import <substrate.h>
 
 // 0.2.12 (RESEARCH.md §8.33). The status bar's item views (time, cellular, network type, battery, …)
@@ -19,11 +20,59 @@
 
 static const char kDNTUIKitCorePath[] = "/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore";
 static const NSTimeInterval kDNTDuration = 0.4;  // outside the island's own animation block
-enum { DNTMaxItems = 16, DNTLogLimit = 40 };
+enum { DNTMaxItems = 16, DNTLogLimit = 100 };
 
 @protocol DNTSplitProvider
 - (id)cutoutLayoutGuide;
 @end
+
+// 0.3.4 (RESEARCH.md §8.39): a region drops an item whose frame leaves the region ("item frame based
+// overflow"), and a view's frame includes our translation. The time sits at its region's leading edge, so
+// shifting it left made UIKit remove it, and the overflow then cascaded (test 26: empty status bars with
+// placement on, none with it off). While we shift items, the bar's regions use UIKit's own switch to turn
+// that check off; Apple's value is restored once nothing is shifted.
+@protocol DNTStatusBarRegions
+- (NSDictionary *)regions;
+@end
+@protocol DNTRegionOverflow
+- (BOOL)disableItemFrameBasedOverflow;
+- (void)setDisableItemFrameBasedOverflow:(BOOL)value;
+@end
+static NSMapTable<id, NSNumber *> *sRegionOverflow;  // weak region → Apple's value while we hold it off
+static BOOL sOverflowLogged;
+
+static void DNTHoldOverflow(UIView *foreground, BOOL hold) {
+    UIView *bar = foreground.superview;
+    while (bar && ![bar respondsToSelector:@selector(regions)]) bar = bar.superview;
+    id regions = bar ? [(id<DNTStatusBarRegions>)bar regions] : nil;
+    if (![regions isKindOfClass:[NSDictionary class]]) return;
+    int held = 0;
+    for (id region in [regions allValues]) {
+        if (![region respondsToSelector:@selector(disableItemFrameBasedOverflow)] ||
+            ![region respondsToSelector:@selector(setDisableItemFrameBasedOverflow:)]) {
+            continue;
+        }
+        id<DNTRegionOverflow> r = region;
+        NSNumber *apple = [sRegionOverflow objectForKey:region];
+        if (hold && !apple) {
+            [sRegionOverflow setObject:@(r.disableItemFrameBasedOverflow) forKey:region];
+            r.disableItemFrameBasedOverflow = YES;
+            held++;
+        } else if (!hold && apple) {
+            r.disableItemFrameBasedOverflow = apple.boolValue;
+            [sRegionOverflow removeObjectForKey:region];
+        }
+    }
+    if (held && !sOverflowLogged) {
+        sOverflowLogged = YES;
+        DNTLog("statusbar: item-frame overflow off in %{public}d regions while items are shifted", held);
+    }
+}
+
+// 0.3.3 A/B switch (RESEARCH.md §8.38, §8.39): with this file present, nothing is placed, to tell Apple's
+// behavior from ours.
+static const char kDNTPlacementOffPath[] = "/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.nostatusbar";
+static BOOL sPlacementOff;
 
 typedef void (*DNTSetGuideIMP)(__unsafe_unretained id, SEL, __unsafe_unretained id);
 typedef void (*DNTVoidIMP)(__unsafe_unretained id, SEL);
@@ -61,6 +110,7 @@ static void DNTDumpOnce(UIView *foreground) {
     });
 }
 
+
 #pragma mark - Items
 
 // Apple's frame of the item in screen points, without any transform (center and bounds ignore it).
@@ -74,14 +124,20 @@ static BOOL DNTOurFade(UIView *view) {
     return [sAppleA objectForKey:view] && view.alpha < 0.01;
 }
 
-// The time (the left side's string view), the battery, the privacy indicator and pills never fade. The
-// Focus icon beside the time may (0.2.13: half under a long timer in test 21).
-static BOOL DNTMayFade(UIView *view, int side) {
+// The privacy indicator and pills never fade. The time (the left side's string view) and the battery fade
+// only under a wide alert that still covers them (0.3.6). The Focus icon beside the time and the
+// connectivity icons fade when their side runs out of room (0.2.13: Focus half under a long timer, test 21).
+static int DNTMayFade(UIView *view, int side) {
     NSString *name = NSStringFromClass(view.class);
-    if (side < 0 && [name rangeOfString:@"StringView"].location != NSNotFound) return NO;
-    return [name rangeOfString:@"Battery"].location == NSNotFound &&
-           [name rangeOfString:@"Sensor"].location == NSNotFound &&  // privacy indicator
-           [name rangeOfString:@"Pill"].location == NSNotFound;
+    if ([name rangeOfString:@"Sensor"].location != NSNotFound ||  // privacy indicator
+        [name rangeOfString:@"Pill"].location != NSNotFound) {
+        return DNTFadeNever;
+    }
+    if ((side < 0 && [name rangeOfString:@"StringView"].location != NSNotFound) ||
+        [name rangeOfString:@"Battery"].location != NSNotFound) {
+        return DNTFadeWhenCovered;
+    }
+    return DNTFadeWhenTight;
 }
 
 // An item view in the status bar's main row: its side (−1, +1), else 0.
@@ -143,15 +199,20 @@ static void DNTApply(id provider, BOOL animated) {
     id cutout = [(id<DNTSplitProvider>)provider cutoutLayoutGuide];
     if (![cutout isKindOfClass:[UILayoutGuide class]]) return;
     UIView *foreground = ((UILayoutGuide *)cutout).owningView;
+    if (!foreground) return;
     UIScreen *screen = foreground.window.screen;
-    if (!foreground || !screen) return;  // off screen: placed on its next regions update or island change
+    if (sPlacementOff) return;
     const DNTIslandSpan *span = sHasSpan ? &sSpan : NULL;
+    // Off screen with an activity: placed on its next regions update or island change. Off screen when
+    // the island goes idle: every item we touched gets Apple's values back now (0.3.1), so a status bar
+    // that was out of its window at that moment does not keep a fade or shift.
+    if (!screen && span) return;
 
     __unsafe_unretained UIView *views[2][DNTMaxItems];
     DNTItem items[2][DNTMaxItems];
     int counts[2] = { 0, 0 };
     NSArray<UIView *> *subviews = foreground.subviews;
-    for (UIView *view in subviews) {
+    for (UIView *view in screen ? subviews : @[]) {
         CGRect frame;
         int side = DNTItemSide(view, screen, &frame);
         int s = side < 0 ? 0 : 1;
@@ -163,13 +224,14 @@ static void DNTApply(id provider, BOOL animated) {
     double shift[2];
     int faded[2] = { 0, 0 };
     for (int s = 0; s < 2; s++) {
-        shift[s] = DNTPlaceItems(s == 0 ? -1 : 1, items[s], counts[s], CGRectGetWidth(screen.bounds), span);
+        shift[s] = screen ? DNTPlaceItems(s == 0 ? -1 : 1, items[s], counts[s], CGRectGetWidth(screen.bounds), span) : 0;
     }
 
     // Every subview: placed items get their side's shift and fade; anything else we touched goes back.
     NSMutableArray<UIView *> *changed = [NSMutableArray array];
     NSMutableArray<NSValue *> *transforms = [NSMutableArray array];
     NSMutableArray<NSNumber *> *alphas = [NSMutableArray array];
+    NSMutableString *fadedNames = [NSMutableString string];
     for (UIView *view in subviews) {
         double dx = 0;
         BOOL fade = NO;
@@ -179,6 +241,7 @@ static void DNTApply(id provider, BOOL animated) {
                 dx = shift[s];
                 fade = items[s][i].faded != 0;
                 faded[s] += fade;
+                if (fade) [fadedNames appendFormat:@" %s", object_getClassName(view)];
             }
         }
         CGAffineTransform transform;
@@ -188,7 +251,12 @@ static void DNTApply(id provider, BOOL animated) {
         [transforms addObject:[NSValue valueWithCGAffineTransform:transform]];
         [alphas addObject:@(alpha)];
     }
-    if (!changed.count) return;
+    BOOL shifted = shift[0] != 0 || shift[1] != 0;
+    if (shifted) DNTHoldOverflow(foreground, YES);  // before any frame leaves its region
+    if (!changed.count) {
+        if (!shifted) DNTHoldOverflow(foreground, NO);
+        return;
+    }
     void (^apply)(void) = ^{
         for (NSUInteger i = 0; i < changed.count; i++) {
             changed[i].transform = transforms[i].CGAffineTransformValue;
@@ -196,7 +264,7 @@ static void DNTApply(id provider, BOOL animated) {
         }
     };
     const char *how = "no animation";
-    if (!animated) {
+    if (!animated || !screen) {
         [UIView performWithoutAnimation:apply];
     } else if (UIView.inheritedAnimationDuration > 0) {
         apply();  // joins the island's animation block
@@ -213,11 +281,14 @@ static void DNTApply(id provider, BOOL animated) {
     }
     if (sLogs < DNTLogLimit) {
         sLogs++;
-        DNTLog("statusbar: left %{public}+.2f (%{public}d items), right %{public}+.2f (%{public}d items, %{public}d faded), "
-               "%{public}lu views by %{public}s",
-               shift[0], counts[0], shift[1], counts[1], faded[1], (unsigned long)changed.count, how);
+        DNTLog("statusbar: left %{public}+.2f (%{public}d items, %{public}d faded), right %{public}+.2f (%{public}d items, %{public}d faded), "
+               "%{public}lu views by %{public}s, %{public}s %{public}s%{public}s%{public}s",
+               shift[0], counts[0], faded[0], shift[1], counts[1], faded[1], (unsigned long)changed.count, how,
+               screen ? "in" : "off screen,", object_getClassName(foreground.window),
+               fadedNames.length ? "; faded:" : "", fadedNames.UTF8String);
     }
-    if (shift[0] != 0 || shift[1] != 0) DNTDumpOnce(foreground);
+    if (!shifted) DNTHoldOverflow(foreground, NO);  // every frame is Apple's again
+    if (shifted) DNTDumpOnce(foreground);
 }
 
 void DNTStatusBarSetSpan(const DNTIslandSpan *span) {
@@ -290,6 +361,7 @@ void DNTInstallStatusBarHook(void) {
     sAppleT = [NSMapTable weakToStrongObjectsMapTable];
     sOurT = [NSMapTable weakToStrongObjectsMapTable];
     sAppleA = [NSMapTable weakToStrongObjectsMapTable];
+    sRegionOverflow = [NSMapTable weakToStrongObjectsMapTable];
     struct {
         Method method;
         IMP replacement;
@@ -305,7 +377,9 @@ void DNTInstallStatusBarHook(void) {
             return;  // sProviders stays nil: nothing is ever placed
         }
     }
+    struct stat info;
+    sPlacementOff = lstat(kDNTPlacementOffPath, &info) == 0;
     sPending = [NSHashTable weakObjectsHashTable];
     sProviders = [NSHashTable weakObjectsHashTable];
-    DNTLog("statusbar: hooks installed");
+    DNTLog("statusbar: hooks installed%{public}s", sPlacementOff ? "; placement off (nostatusbar file)" : "");
 }

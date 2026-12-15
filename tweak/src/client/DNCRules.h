@@ -35,25 +35,49 @@ static const uint32_t kDNCAvailableWords[17] = {
     0xa8c17bfd, 0xd65f0fff, 0xb0243ba0, 0x91014000, 0xf02731c1, 0x91178021, 0x9400499f, 0x17fffff7,
 };
 
-// The exact allowlist: Live Activity renderers outside SpringBoard whose island scene needs
-// SBUIIsSystemApertureEnabled to say YES. The filter plist lists the same bundles; the package check
-// enforces both.
+// The exact allowlist: island content providers outside SpringBoard whose aperture scene needs
+// SBUIIsSystemApertureEnabled to say YES. The filter plist names exactly these bundles (0.3.7).
 typedef struct {
     const char *bundle;
-    const char *executable;  // realpath of the main executable, as logged on device
+    const char *executable;  // realpath of the main executable; '*' stands for one whole path component
     const char *name;        // for log lines
 } DNCClient;
+// M3 (0.3.1, RESEARCH.md §8.36): Maps (navigation) and BluetoothUIService (AirPods) asked in test 23 and
+// got NO. Maps is a removable app, so its container directory is a per-install UUID. BluetoothUIService's
+// path is the one test 24 logged (0.3.2; 0.3.1 guessed /Applications and stayed an observer).
 static const DNCClient kDNCClients[] = {
     { "com.apple.ClockAngel", "/Applications/ClockAngel.app/ClockAngel", "ClockAngel" },
     { "com.apple.MediaRemoteUI", "/Applications/MediaRemoteUI.app/MediaRemoteUI", "MediaRemoteUI" },
+    { "com.apple.Maps", "/private/var/containers/Bundle/Application/*/Maps.app/Maps", "Maps" },
+    { "com.apple.BluetoothUIService", "/System/Library/CoreServices/BluetoothUIService.app/BluetoothUIService", "BluetoothUIService" },
+    // 0.3.6 (RESEARCH.md §8.42): calls. SpringBoard already creates the call's element; with InCallService
+    // answering NO, the island showed only the call's status-bar pill (a phone icon, no timer or expansion).
+    { "com.apple.InCallService", "/Applications/InCallService.app/InCallService", "InCallService" },
 };
 enum { DNCClientCount = sizeof(kDNCClients) / sizeof(kDNCClients[0]), DNCTraceSlotCount = 32 };
 
-// The client whose bundle identifier and executable path both match exactly, else NULL.
+// Exact match, except that a '*' component in the pattern matches one non-empty component without '/'.
+static inline int DNCPathMatches(const char *pattern, const char *path) {
+    const char *start = pattern;
+    while (*pattern) {
+        if (pattern > start && pattern[-1] == '/' && pattern[0] == '*' && (pattern[1] == '/' || pattern[1] == 0)) {
+            const char *end = strchr(path, '/');
+            if (!end) end = path + strlen(path);
+            if (end == path) return 0;
+            path = end;
+            pattern++;
+            continue;
+        }
+        if (*pattern++ != *path++) return 0;
+    }
+    return *path == 0;
+}
+
+// The client whose bundle identifier and executable path both match, else NULL.
 static inline const DNCClient *DNCClientFor(const char *bundle, const char *executable) {
     if (!bundle || !executable) return NULL;
     for (int i = 0; i < DNCClientCount; i++) {
-        if (strcmp(bundle, kDNCClients[i].bundle) == 0 && strcmp(executable, kDNCClients[i].executable) == 0) {
+        if (strcmp(bundle, kDNCClients[i].bundle) == 0 && DNCPathMatches(kDNCClients[i].executable, executable)) {
             return &kDNCClients[i];
         }
     }

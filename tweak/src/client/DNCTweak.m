@@ -1,7 +1,9 @@
-// DNCTweak.m: the Live Activity client dylib (RESEARCH.md §8.14, §8.20). One hook, in the allowlisted
-// processes only (kDNCClients): SBUIIsSystemApertureEnabled returns the native Jindo flag, as it does on
+// DNCTweak.m: the Live Activity client dylib (RESEARCH.md §8.14, §8.20, §8.35). One hook. In the
+// allowlisted processes (kDNCClients): SBUIIsSystemApertureEnabled returns the native Jindo flag, as it does on
 // an island phone, so the process's aperture scene publishes its element (the timer in ClockAngel,
-// Now Playing in MediaRemoteUI). Every failed step logs one reason and returns with nothing installed.
+// Now Playing in MediaRemoteUI, navigation in Maps, AirPods in BluetoothUIService, calls in InCallService).
+// The filter plist names exactly these processes (0.3.7); anywhere else the dylib stays inert. Every failed
+// step logs one reason and returns with nothing installed.
 #import "DNCControls.h"
 #import "DNCRules.h"
 #import "../DNTEnvironment.h"
@@ -39,7 +41,7 @@ static atomic_bool sFullLogged;
 
 #pragma mark - Identity, load rules, resolution (read-only)
 
-// Step 1: an allowlisted process: bundle identifier and resolved main executable both match.
+// Step 1: an allowlisted process (bundle identifier and resolved main executable both match), else inert.
 static const DNCClient *DNCIdentify(const char **reason) {
     char dyldPath[PATH_MAX], resolved[PATH_MAX];
     uint32_t size = sizeof(dyldPath);
@@ -49,9 +51,12 @@ static const DNCClient *DNCIdentify(const char **reason) {
         return NULL;
     }
     const DNCClient *client = DNCClientFor(bundle, resolved);
-    if (!client) *reason = "process is not on the client allowlist";
-    else DNTLog("start: process %{public}s, executable %{public}s", client->bundle, resolved);
-    return client;
+    if (client) {
+        DNTLog("start: process %{public}s, executable %{public}s", client->bundle, resolved);
+        return client;
+    }
+    *reason = "not an allowlisted process";
+    return NULL;
 }
 
 // Step 2: no DynamicPen* image loaded in this process.

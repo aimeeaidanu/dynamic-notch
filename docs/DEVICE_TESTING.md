@@ -1398,6 +1398,174 @@ Install, **respring**.
 **Rollback:** reinstall the 0.2.12 status-bar baseline (`diagnostics/release/baseline-0.2.12/`), or
 create the `.disabled` kill switch and respring.
 
+## 12. M3
 
+### 12.1 Install and test 0.3.0 (owner, M3 test 23)
 
+0.3.0 changes no behavior: it maps which checks keep native island features off (RESEARCH §8.35). The
+client dylib now also loads, observe-only, in every process that loads SpringBoardUIServices.
+Install, **respring**, then wait 40 s (the gate map runs once, 35 s after launch). Note the time of each
+step:
+
+1. Plug in and unplug the charger.
+2. Flip the silent switch both ways.
+3. Connect AirPods (open the case near the phone), then disconnect.
+4. Lock and unlock with Face ID.
+5. Turn the flashlight on and off from Control Center.
+6. Start Maps navigation for a minute, then end it.
+7. A short call (not an emergency number), and a missed call if convenient.
+8. A third-party app with a Live Activity (a delivery, sports or timer app), if available: start it.
+9. Quick regression: timer, Now Playing, idle stock status bar.
+10. Collect the log archive. Expect `gatemap:` lines (functions, references, native sites) and
+    `observe:` lines from other processes.
+
+**Rollback:** reinstall the 0.2.13 baseline (`diagnostics/release/baseline-0.2.13/`), or create the
+`.disabled` kill switch and respring.
+
+Result (2026-12-14): see RESEARCH §8.36.
+
+### 12.2 Install and test 0.3.1 (owner, M3 test 24)
+
+0.3.1 turns on the Face ID lock element, silent mode and charging in SpringBoard, and the island in Maps
+and BluetoothUIService (AirPods). Install, respring, then note the time of each step:
+
+1. Lock, then unlock with Face ID: is there a padlock in the island, and does the lock screen still
+   unlock normally? Also unlock once with the passcode.
+2. Flip the silent switch both ways.
+3. Plug in and unplug the charger (unlocked, then once on the lock screen).
+4. Connect and disconnect AirPods.
+5. Start Maps navigation: is the compact island showing turn or ETA? Tap and long-press it.
+6. Regression: timer, the music app, status bar. If items disappear, note the time, the screen
+   (home, lock screen, an app) and which items.
+7. Collect the log archive.
+
+**Rollback:** reinstall 0.2.13 (`diagnostics/release/baseline-0.2.13/`) or 0.3.0, or create the
+`.disabled` kill switch and respring.
+
+Result (2026-12-14): see RESEARCH §8.37.
+
+### 12.3 Install and test 0.3.2 (owner, M3 test 25)
+
+Install, respring, then note the time of each step:
+
+1. Connect and disconnect AirPods: does the island show the connection?
+2. Reproduce the status-bar disappearance: start a timer, interact with the island (tap, long-press,
+   swipe) until items vanish. Note the time it happens and the screen (home, lock screen, an app).
+   Then wait 5 s, and if they are still gone, lock and unlock once and note whether they come back.
+3. Collect the log archive (`statusbar state` lines show what each status bar holds).
+
+**Rollback:** reinstall 0.3.1 or 0.2.13, or create the `.disabled` kill switch and respring.
+
+Result (2026-12-14): see RESEARCH §8.38.
+
+### 12.4 Install and test 0.3.3 (owner, M3 test 26)
+
+Two runs, same steps. Note the time when items disappear.
+
+- **Run A (normal):** install, respring. Start a timer, interact with the island until status-bar items
+  disappear, then lock and unlock once.
+- **Run B (placement off):** create `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.nostatusbar`
+  (empty file), respring, repeat run A. The status bar will overlap the island (expected); note whether
+  items still disappear. Then delete the file and respring.
+- Collect one log archive after both runs.
+
+**Rollback:** reinstall 0.3.2 or 0.2.13, or create the `.disabled` kill switch and respring.
+
+Result (2026-12-14): see RESEARCH §8.39.
+
+### 12.5 Install and test 0.3.4 (owner, M3 test 27)
+
+Make sure the `nostatusbar` file is deleted. Install, respring, then:
+
+1. Start a timer and interact with the island (tap, long-press, swipe) as in test 26: items should stay.
+2. Lock and unlock; open and close an app; Control Center; the switcher.
+3. Quick regression: music, silent switch, charging, Face ID padlock.
+4. Collect the log archive (expect one `item-frame overflow off` line).
+
+**Rollback:** reinstall 0.3.3 or 0.2.13, or create the `.disabled` kill switch and respring.
+
+Result (2026-12-14): passed; M3 stability baseline (RESEARCH §8.40).
+
+### 12.6 Install and test 0.3.5 (owner, M3 test 28)
+
+Install, respring, then note the time of each step:
+
+1. Start a timer, then tap the island: Clock should zoom out of the island (and back when you swipe
+   home).
+2. A short ordinary call (not an emergency number), outgoing and, if possible, incoming: does the call
+   show in the island? Can you answer, hang up, mute and open the full call screen?
+3. A third-party app with a Live Activity (delivery, sports, a timer app): start it. Compact, minimal and
+   expanded views?
+4. Quick regression: status bar, music, silent switch, charging, Face ID padlock, Maps, AirPods.
+5. Collect the log archive.
+
+**Rollback:** reinstall the 0.3.4 baseline (`diagnostics/release/baseline-0.3.4/`), or create the
+`.disabled` kill switch and respring.
+
+Result (2026-12-14): app zoom, status bar, Now Playing, system animations and Maps passed. Calls were
+skipped. The third-party activity was suppressed by Apple while the same app's PiP window was open
+(RESEARCH §8.41).
+
+### 12.7 Test 29 (0.3.6)
+
+Third-party Live Activities are deferred (RESEARCH §8.42). Install 0.3.6, respring, and note the time of
+each step:
+
+1. **Charging:** plug in once while unlocked on the Home Screen. Is the full percentage visible? Do the
+   time and battery fade while the alert covers them, and come back after it?
+2. **Call (ordinary number, never emergency):** call a number that answers (a friend, or a service line).
+   While ringing and once connected: what does the island show (icon, timer, waveform)? Long-press it.
+   Swipe home, then tap the island: does the full call screen come back? Check mute, speaker, keypad and
+   hang up. Is the green pill around the time gone?
+3. **Incoming call, if possible:** answer and hang up from the banner.
+4. **Screen recording** (Control Center), **Personal Hotspot** with a device connected, and one
+   **AirDrop** transfer: what does the island show?
+5. Quick regression: status bar, timer, music, silent switch, Face ID, Maps, AirPods, app zoom.
+6. Collect the log archive (it must cover steps 1–4).
+
+**Rollback:** the `.disabled` kill switch and respring, or reinstall 0.3.5 or the 0.3.4 baseline. If the
+call screen misbehaves during a call, hang up from the Phone app or the side button.
+
+Result (2026-12-15): calls (ringing, connected, expanded view, status bar), screen recording, Personal
+Hotspot and regression passed. Charging and AirDrop failed. In the expanded call view the speaker button
+sits partly under the notch, with a round bite in it. Call controls and the incoming call were skipped. No
+log archive yet (RESEARCH §8.43).
+
+### 12.8 Test 30 (0.3.7)
+
+Install 0.3.7 and respring. Steps 1 and 2 are needed. Do them in this order, before any other expanded
+island, and note the time of each:
+
+1. **Call (ordinary number, never emergency):** once connected, long-press the island to expand it. Take a
+   screenshot of the expanded view. Try mute or speaker, then hang up. Does the green pill stay beside the
+   island for the whole call?
+2. **Charging:** plug in once while unlocked on the Home Screen, and take a screenshot. Is the full
+   percentage visible? Do the time and battery fade and come back?
+3. Quick regression: timer, music, Maps, AirPods, silent switch, Face ID, app zoom, screen recording.
+4. Collect the archive from before the respring:
+   `sudo /usr/bin/log collect --device --start '<time before the respring>' --output diagnostics/test30/test30.logarchive`
+
+**Rollback:** the `.disabled` kill switch and respring, or reinstall 0.3.6 or the 0.3.4 baseline.
+
+Result (2026-12-15): call layout, call pill, Maps, AirPods, timer, Now Playing and animations passed. The
+charging digits are still clipped, and the expanded call's route button is still partly under the notch
+(RESEARCH §8.44).
+
+### 12.9 Test 31 (0.3.8, M3 release candidate)
+
+Install 0.3.8 and respring. Note the time.
+
+1. **Charging, first:** plug in once while unlocked on the Home Screen. No change is expected; this
+   records the alert's layout.
+2. Regression: timer, music, a short call (expand it), Maps, AirPods, silent switch, Face ID, app zoom,
+   screen recording.
+3. Collect the archive:
+   `sudo /usr/bin/log collect --device --start '<time before the respring>' --output diagnostics/test31/test31.logarchive`
+
+If everything still passes, 0.3.8 becomes the M3 baseline.
+
+**Rollback:** the `.disabled` kill switch and respring, or reinstall 0.3.7 or the 0.3.4 baseline.
+
+Result (2026-12-15): every step passed. 0.3.8 is the M3 baseline `m3-0.3.8-baseline`
+(`diagnostics/release/baseline-0.3.8/`). Open items are in the ROADMAP backlog (RESEARCH §8.45).
 

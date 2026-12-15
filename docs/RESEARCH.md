@@ -3149,6 +3149,359 @@ island's tap pop moved it.
 - 0.2.13: on the left, only the time (the string view) is protected; Focus and other icons there may
   fade like the right side's. The time then moves only as far as it needs. Nothing else changes.
 
+### 8.35 M3: shared activation mechanisms for native island features (0.3.0, investigation)
+
+The island features all go through one of three activation paths. M3 maps each feature to its path
+and then opens the path, not the feature.
+
+**A. SpringBoard's own elements** (charging `SBChargingSystemApertureElementProvider`, ringer/silent
+mode, Face ID lock glyph, flashlight, alert items through `SBSystemApertureAlertItemPresenter`, …).
+They are created by SpringBoard code that asks whether this is an island device, through:
+- **the subtype `S` at tier-B sites** (§8.3; Jindo flag + subtype, unattributed). Runtime traces from
+  tests 16–20 show eight are hit: `3b4e80`, `4ab1d8`, `14dff0`, `25815c` at startup, `6c10d4`,
+  `457c0c` later, and `1afcc8` right after a timer starts. All still get 2532.
+- **`SBUIIsSystemApertureEnabled` before the latch decides** (new finding, tests 16–20): SpringBoard
+  functions `70701c` (two calls) and `498390` call it once per launch at about +0.4 s after hooks, ~0.4 s
+  *before* the latch decides at the aperture controller's init, so they get NO. If they set up
+  components once (likely, one call per launch), those components run in non-island mode for the whole
+  session. This is a startup-ordering gap of the stage-1 latch, shared by every feature behind them.
+- excluded sites (privacy indicators, Face ID glyph `SBUI 1f0dc`/`63010`, `UISDisplayContext`) stay
+  excluded unless a feature needs them and evidence shows it is safe.
+
+**B. Out-of-process elements** (calls in InCallService, Maps navigation, AirPods/accessory cards,
+Clock timer, Now Playing). A process hosts an element through `SBUISystemApertureElementSource` /
+`SBSSystemApertureSceneCreationRequest`; SpringBoard hosts the scene in `SBSystemApertureSceneElement`
+(whose init asks `SBUIIsSystemApertureEnabled`, already YES). The client side asks
+`SBUIIsSystemApertureEnabled` in its own process (SBUI `63858` / `516fc`), which outside SpringBoard
+is exactly `SBSIsSystemApertureAvailable()` (2532: NO). So **one hook per process** activates any
+out-of-process feature: the client dylib's, already proven for ClockAngel and MediaRemoteUI. Adding a
+feature is adding its process to `kDNCClients` once evidence shows the process asks.
+
+**C. Live Activities** (third-party and Apple ActivityKit): `SBActivityManager` and the activity
+element observer in SpringBoard, gated by `_enableActivities:` (`da298`, allowlisted) and
+`SBUIIsSystemApertureEnabled` (YES). Third-party activities render from their archived views in
+SpringBoard's scene. Expected to work already (hypothesis); test 23 checks it. Apple apps whose
+activity UI is a hosted scene (Clock, Now Playing) need path B.
+
+**0.3.0 (diagnostics, no behavior change):**
+- **Gate map (SpringBoard, read-only, 35 s after launch, utility queue).** For the 26 unattributed
+  gate functions (`kDNTGateFunctions`) and every traced native call, it logs the nearest
+  Objective-C method before it (blocks and helpers are emitted after their method: a heuristic) and
+  the code that calls it, tail-calls it, forms its address (ADRP+ADD), or forms the address of a
+  constant block literal whose invoke it is. Pure rule `DNTCodeRefersTo`, host-tested.
+- **Client discovery.** The client dylib's filter adds `com.apple.SpringBoardUIServices`, so it loads
+  in every process that loads that framework. Outside the allowlist it only observes: the answer stays
+  native and each caller is logged once with the process (Apple bundle or executable name; a third-party
+  process is not named). SpringBoard is excluded.
+- Next (0.3.1, evidence-based): decide the latch earlier (tentatively at the first main-thread
+  `SBUIIsSystemApertureEnabled` call, as `da298` already does) if the map shows `70701c`/`498390` own
+  island features; promote tier-B sites that the map attributes to feature elements; add the observed
+  feature processes to the client allowlist. Calls and Emergency SOS only after their UI is verified to
+  remain usable.
+
+### 8.36 Test 23 (0.3.0) results and 0.3.1
+
+Owner: charging, AirPods, Face ID, flashlight absent; Maps shows only an icon in the notch (not
+expandable, no ETA); silent switch, calls and third-party activities not tried; timer and the third-party
+music app fine; status-bar items "sometimes disappear after a bit". SpringBoard restarted once
+(11:43:01) with no crash report (a clean disconnect; presumably a manual respring).
+
+**Gate map** (every gate function starts exactly at a method's IMP, so the attribution is exact):
+- `70701c` = `-[SBProximitySettings setDefaultValues]`, `498390` = `+[SBProximityBacklightPolicyFactory
+  createNewProximityBacklightPolicy…]`. The pre-latch NO is the **proximity sensor** set-up, not an island
+  feature. This phone's sensor is in the notch, so the stock answer is right: **no earlier latch**.
+- Feature gates (Jindo flag + subtype): `14dfcc` = `+[SBLockElementViewProvider deviceSupportsElement]`
+  (Face ID lock element, site `14dff0`), SBUI `15d94` = `-[SBUIPasscodeLockViewBase
+  _accountingForExternallyShownProudLock]` (`15db8`), `3249fc` = `-[SBRingerControl
+  activateRingerHUD:withInitialVolume:fromSource:]` (`324bc0`), `6c1090` = `-[SBStatusBarStateAggregator
+  setBatteryChargingState:]` (`6c10d4`).
+- Not features (left native): cover-sheet presentation and grabber gestures (`65dac`, `3b4e80`, `4ab1d8`,
+  `5d0954`), passcode overlay `viewDidLoad` (`47bfbc`), screen mirroring (`25815c`), switcher zoom from
+  the island (`1afcc8`, `457c0c`; native animation, later candidate), hardware-button `Jindo flag`
+  functions, `-[SBInCallPresentationSession _createJindoElementIfNeeded]` (asks
+  `SBUIIsSystemApertureEnabled`, already YES after the latch).
+- No gate was seen for the flashlight.
+
+**Out-of-process callers** (all got NO): `com.apple.Maps` (10 sites; executable under
+`/private/var/containers/Bundle/Application/<UUID>/Maps.app/Maps`) and `com.apple.BluetoothUIService` (11
+sites, at AirPods connection; it then posted a plain banner). During navigation SpringBoard showed Maps'
+`navigationBlue` background activity as its own status-bar pill element (`SystemAperturePills`): the
+icon-only island. Maps' own navigation element needs Maps to see YES.
+
+**0.3.1:**
+- Sites `14dff0`, SBUI `15db8`, `324bc0`, `6c10d4` join the allowlist (indices 10–13; words from the
+  §8.3 table, host-checked to reach S). Post-latch they answer 2556 like tier A.
+- `kDNCClients` adds Maps (one `*` path component for the container UUID) and BluetoothUIService
+  (`/Applications/BluetoothUIService.app/BluetoothUIService`, hypothesis; observers of Apple bundles now
+  log their executable, so a mismatch shows the real path).
+- Status bar: unchanged placement. The log caps (40) ran out within four minutes, so the disappearance
+  is not in the logs; caps are now 300 and each line names the window and the faded item classes. One
+  real gap closed: a status bar off screen when the island went idle kept our fade and shift; now it
+  gets Apple's values back at that moment.
+
+### 8.37 Test 24 (0.3.1) results and 0.3.2
+
+Owner: Face ID padlock, Face ID and passcode unlock, silent mode, charging (unlocked and Lock Screen),
+Maps turn-by-turn compact and expanded views, timer and the music app all pass. AirPods still show the
+plain banner. Status-bar items still disappear after interacting with the island.
+
+- **AirPods:** BluetoothUIService runs from `/System/Library/CoreServices/BluetoothUIService.app/`
+  (logged by 0.3.1's observer line), not `/Applications`, so it stayed an observer. 0.3.2 fixes the path.
+- **Status bar:** the extended logs show the home-screen status bar (`UIStatusBarWindow`) losing items
+  from our item count within ~0.4 s of an activity appearing (time and the faded cellular icon), and
+  `0 items` on a side for long stretches, while `SBCoverSheetWindow`, `SBMainSwitcherWindow` and
+  `SBStatusBarReusePoolWindow` bars are placed normally. No Apple log line explains it, and the
+  settings assertions (alpha 0 for switcher/alert animations) are all removed on time. The placement
+  lines cannot show who hid the items. 0.3.2 logs `statusbar state` (read-only): per status bar, on
+  every change and 1 s after each island state change, each item's class, alpha, hidden flag, x, our
+  transform/fade records, and the lowest ancestor alpha. Not yet a fix (hypothesis: Apple hides item
+  views, or the whole bar, on island interaction; or our fade record outlives a view's reuse).
+
+### 8.38 Test 25 (0.3.2) results and 0.3.3
+
+Owner: AirPods connection in the island passes. No disconnection animation, home-screen status bar items
+still disappear and do not return after lock/unlock, and the silent switch flipped quickly sometimes
+leaves the island stuck.
+
+- **AirPods disconnect:** BluetoothUIService logs nothing and posts nothing when the AirPods go back in the
+  case, so there is no event to show (it posts only the connection). Not a gate.
+- **Stuck island (silent switch):** Apple's ringer alert (`SBRingerAlertElement`, auto-invalidating
+  assertion, 3 s) invalidated at 12:12:19.131 *while a touch on the island was in progress*
+  (`setScalingContent: YES … interaction` 18.996 → 19.662). Its view (282 pt wide, 54–336) was never
+  removed afterwards, and the next ringer element (12:12:34) never got its timer scheduled. It cleared
+  only at the 12:13:10 lock. Apple's aperture manager lost the removal during an interaction; nothing of
+  ours is on that path (the shape hook only changes corners). Not fixed; avoid touching the island while
+  a ringer alert ends.
+- **Status bar:** the 0.3.2 state lines show the real cause. When items "disappear" the status bars
+  (`UIStatusBarWindow`, `SBCoverSheetWindow`, the reuse pool) have **no item views at all**
+  (`UIStatusBarWindow:; bar alpha 1.00, on screen`), and others hold only part of the set (time only;
+  time and Focus; a 1.4× battery and an image). Item views were never faded or shifted away by us; we only
+  set transform and alpha and cannot remove views. So Apple empties the status bars (**wrong: test 26
+  showed our shift triggers Apple's overflow removal, §8.39**). Hypothesis: on an
+  island phone SpringBoard limits each status bar to some *parts* (`enabledPartIdentifiers` /
+  `disabledPartIdentifiers`, avoidance frame) around the island, a layout meant for
+  `_UIStatusBarVisualProvider_DynamicSplit`; the notch's `Split` provider shows nothing, or keeps it, when
+  those part names do not match. 0.3.3 logs each bar's enabled and disabled parts, its avoidance frame and
+  any nested item views. It also adds an A/B switch: with
+  `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.nostatusbar` present, nothing is
+  placed (report only), to confirm the emptying happens without our placement.
+
+### 8.39 Test 26 (0.3.3): the status-bar cause, and 0.3.4
+
+Owner: with placement on, items disappear; with the `nostatusbar` file (placement off), they stay. So
+§8.38's "Apple empties the bars on its own" was wrong: Apple removes them **because of our shift**.
+
+- The state lines show the same `_UIStatusBar` going from placed items to an empty foreground within
+  4 ms of a placement (12:20:23.531 → 23.535). Parts are not the cause: every bar had all parts enabled
+  (only `dateAndTime`/`lock` disabled, as stock), and the avoidance frame just follows the island.
+- `_UIStatusBarRegion` has `disableItemFrameBasedOverflow` and `overflowedDisplayItem`; `_UIStatusBar`
+  has `_rearrangeOverflowedItems`. A region drops a display item whose view frame leaves the region, and
+  a view's frame includes its transform. The time starts at its region's leading edge (x ≈ 26) and the
+  battery ends near the trailing edge, so shifting them outward overflows them, and the iterative
+  overflow then removes the rest. Placement off never moves a frame, so nothing overflows.
+- **0.3.4:** while a bar has items shifted, its regions get `disableItemFrameBasedOverflow = YES` (UIKit's
+  own switch; set before the shift is applied). Apple's value is restored once nothing is shifted
+  (idle). Placement, fades and animations are unchanged.
+
+### 8.40 M3 stability baseline (0.3.4) and 0.3.5
+
+Test 27 passed: status-bar placement and visibility stable, existing features intact. 0.3.4 is tagged
+`m3-0.3.4-stability-baseline` (`c8dd0d7`) and archived in `diagnostics/release/baseline-0.3.4/`
+(SHA-256 `78a1b8c6…1b87`). Geometry and the status bar stay as they are unless a concrete defect appears.
+
+**0.3.5:**
+- Diagnostics removed: the gate map (its findings are in §8.36), the status-bar state lines (§8.37–§8.39),
+  and the 300-line log caps (now 100). The `nostatusbar` A/B switch stays (no cost; it found §8.39).
+- Client observers are quiet: nothing is logged in a process until it asks, then its Apple executable
+  once and each caller once. The broad SpringBoardUIServices filter stays for one more test, to find the
+  processes behind calls and third-party Live Activities (neither was tried yet); it is narrowed to the
+  observed processes afterwards.
+- Native transition: `1afcc8` (`-[SBFluidSwitcherViewController isJindoEnabled]`) and `457c0c`
+  (`-[SBMainSwitcherControllerCoordinator _shouldZoomFromSystemApertureForTransitionContext:]`) are
+  allowlisted, so an app opened from an island activity zooms out of the island (and back), as on an
+  island phone. Both are hit at runtime after a timer starts (tests 16–25).
+- Calls: SpringBoard's `-[SBInCallPresentationSession _createJindoElementIfNeeded]` already sees YES; the
+  in-call process is observed. Test 28 makes a short ordinary call first; nothing call-related is enabled
+  until it shows the call UI stays usable.
+- Stuck silent-mode alert (§8.38, lower priority): Apple's ringer element loses its removal when it
+  expires during a touch on the island. Not reproduced since; if it recurs, the next step is to log
+  the aperture's pending-removal state around touches. No code change.
+
+### 8.41 Test 28 (0.3.5)
+
+Passed: the app zooms out of the island and back (sites `1afcc8`/`457c0c`), status bar, Now Playing,
+other system animations, Maps. Calls were not tried.
+
+Third-party Live Activity, reported as not working. The log shows the native path works, and Apple
+suppressed the activity:
+- The test app (a floating-clock app) requested activities through ActivityKit, and SpringBoard
+  (`SpringBoard:Activity`) logged "started, creating system aperture element". chronod hosts the
+  activity's `ActivityUIServices.SystemAperture` scene, which activated normally. SpringBoard shows one
+  activity element at a time and queues the others ("added to pending activities").
+- The same app kept a Picture-in-Picture window on screen for the whole test. The PiP layer
+  publishes `associatedBundleIdentifiersToSuppressInSystemAperture` = that app, and
+  `SystemApertureController` invalidated promoted elements for that bundle each time. "Elements ordered
+  by promotion" stayed `(null)` until an unrelated AirPods element appeared.
+- Our hooks did not take part. No SpringBoard caller was refused, and chronod never asked
+  `SBUIIsSystemApertureEnabled`. Hypothesis: with the PiP window closed, the activity shows. Test 29
+  checks this. No code change.
+
+### 8.42 0.3.5 owner feedback and 0.3.6
+
+**Third-party Live Activities: deferred (owner, 2026-12-14).** Further third-party apps did not work
+reliably. Compatibility is **unverified and deferred** to a later milestone, not known to be unsupported.
+The native ActivityKit path (§8.35 C, §8.41) is unchanged. No more investigation in M3.
+
+**Calls.** Owner test (0.3.5, a call to their own number, no log): the island showed a green phone icon
+on the left only, with no timer or waveform. Long press did not expand it, and the green call pill stayed
+around the status-bar time. That is the call's status-bar style override drawn by SpringBoard's pill
+element (`SBSystemApertureStatusBarPillElementProvider`, stage 1), as with Maps' `navigationBlue` before
+Maps saw YES (§8.36). The full call element comes from InCallService's scene, and InCallService asked
+nothing in the 0.3.5 build (observe-only). 0.3.6 adds InCallService to `kDNCClients`
+(`/Applications/InCallService.app/InCallService`) and names it in the client filter, so it loads even
+if it does not link SpringBoardUIServices. Hypothesis until test 29: with YES, InCallService publishes
+its own compact (timer, waveform) and expanded call views, and SpringBoard stops drawing the pill for it.
+
+**Charging visuals.** The charging alert is `SBPowerAlertElement` in the **compact** layout mode. It
+reaches exactly x 40–350 (310 pt) in tests 24–28, and so do Focus notices (`SBNoticePresentableElement`).
+No timer or music island ever reached it. Beside the 161.33 pt notch that leaves each side 74.33 pt. The
+trailing content ("NN%" + battery) is right-aligned: the screenshot shows "%" starting exactly at the
+notch edge (x 275.7). So the digits are drawn under the physical notch, not cut by the label (UILabel
+would show "…"). On the 14 Pro the same cap would leave (310 − 125) / 2 = 92.5 pt (hypothesis: the cap is
+`maximumCompactSize` or `maximumLeadingTrailingViewSize` of `SBUISystemApertureLayoutMetrics`). The fix
+raises that cap by the notch's extra width (36.33 pt), which needs the getter's code fingerprint, and the
+probe only listed its signature. So 0.3.6 logs both getters' values and first 20 words once, plus one
+subview dump of the first wide island (classes, frames, label text lengths, never text). The hook
+follows in 0.3.7.
+
+**Status bar under wide alerts (0.3.6).** The time and the battery never faded, so the 310 pt alert
+covered them. They now fade only when the island still touches them (`DNTItemFadeGap`) after the
+furthest move the screen edge allows (`DNTFadeWhenCovered`), and come back when it shrinks. With the
+measured frames (time ≈ 31–69, battery 336.3–363.7) that means an island starting left of x 53.3 or ending
+right of x 347.7. Only the charging and Focus alerts do that. The ringer alert (54–336) and every timer
+and music island are unaffected (host tests). The privacy indicator and pills never fade. Placement,
+overflow handling and animation are unchanged.
+
+**Stuck silent-mode alert: deferred.** In test 25, after the ringer's auto-invalidating assertion expired
+during a touch (`setScalingContent: YES … interaction`), `SystemAperture:Manager` never logged
+"Reevaluating promoted elements" again. The next charging element registered, but its timer was never
+scheduled, until the lock reset everything. Apple's manager stops reevaluating after an invalidation in
+an interaction. Nothing of ours is on that path, and there is no fingerprinted entry point to re-run
+it. A fix would mean reaching into SystemAperture's private state machine (disproportionate). Documented,
+not fixed. Workaround: lock and unlock.
+
+**Remaining system features (brief):**
+- Flashlight: no gate (§8.36), and no island element seen. Not offered by this firmware's island; not
+  pursued.
+- Screen recording and Personal Hotspot: both are status-bar style overrides, which SpringBoard's pill
+  element already draws in the island (the same path as the call pill and Maps' `navigationBlue`).
+  Expected to work already; test 29 checks them.
+- AirDrop: no process asked during any test (none was tried). The observers stay one more round to see
+  which process asks.
+
+**Discovery stays for one round.** The broad SpringBoardUIServices filter remains until test 29 shows
+which call and AirDrop processes ask. 0.3.7 then narrows it to the proven clients.
+
+### 8.43 Test 29 (0.3.6)
+
+**Calls work.** With InCallService enabled, Apple's own call element shows: the phone icon and timer on the
+left with the waveform on the right (compact), and the expanded view with avatar, timer, number, speaker
+and end-call buttons. So InCallService was the missing client (§8.42 hypothesis confirmed). The owner
+passed the call status bar, but the compact screenshot (timer at 0:00) still shows the green pill at
+x ≈ 12–72 pt, partly under the island (from x ≈ 56.7), possibly mid-transition. Call controls (mute,
+keypad) and an incoming call were not tried.
+
+**Expanded call: speaker button under the notch.** In the owner's screenshot the speaker button spans about
+x 252–302, y 17–67 pt, so its top-left lies under the notch's right end (x ≤ 275.67, y ≤ 33.67). It shows a
+round black bite at about (255, 12) pt, roughly 21 pt in radius. Hypothesis: that is Apple's camera
+shadow, drawn at the right end of the sensor region. On the 14 Pro it would sit over the camera. Here it
+follows our wider sensor region. The fix needs the view tree of the expanded call. The one-time dump
+fired on the charging alert (step 1) instead (confirmed by the log).
+
+**Screen recording and Personal Hotspot work** through SpringBoard's pill element, as expected (§8.42).
+
+**Log archive (test 29).** Default-level lines were recovered with `log collect --start` afterwards.
+- The status bar under the charging alert worked: `left -33.33 (1 items, 1 faded), right +14.33 (3 items, 3
+  faded)`, then everything returned. So the charging failure is the percentage (still "%").
+- Compact limits (0.3.6 log): `maximumCompactSize` 316.667 × 33.667, `maximumLeadingTrailingViewSize`
+  77.667 × 33.667, `minimumCompactSize` 161.333 × 33.667, `compactConcentricAreaSize` 33.667²,
+  `maximumHorizontalMinimalViewSize` 45 × 33.667, `compactLegibleAreaInsets` 0/10/0/10.
+- Decoded from the logged words. `maximumCompactSize` is 18 words, ending in `retab`: width =
+  `[self <getter A>]` + a loaded constant, height from a stub B. `maximumLeadingTrailingViewSize` starts
+  72 bytes later (its two B calls resolve to the same stub as the maximum's): width = max(0, (`[self <getter
+  X>]` − B.width) × 0.5), height B.height. With B = the sensor (161.33): X = 316.67, the maximum.
+- Hypothesis: A does not follow the sensor (316.67 = 390 − 2 × 36.67), so the native maximum is also
+  316.67 and each side natively gets (316.67 − 125) / 2 = 95.83 pt. With the notch it gets 77.67. The
+  charging alert is 310 pt (x 40–350) in every test, which natively would leave 92.5 pt per side. Here it
+  leaves 74.33. The screenshot shows "%" right at the notch edge (x 275.7) and no digits in the screenshot
+  pixels at all, so the digits are clipped, not just under the notch.
+- The 0.3.6 dump of the charging alert listed only the leading side ("Charging", 8 characters, wants 62.3,
+  through an `_SAUIPortalView`). The trailing container was missing because the dump skipped empty-frame
+  views together with their subviews (fixed in 0.3.7).
+- The archive's only AirDrop transfer (10:42:21) was the 0.3.6 package itself, received while 0.3.5 was still
+  running (SpringBoard restarted at 10:42:46). `AirDropUI` (`com.apple.Sharing.AirDropUI`) logged
+  "ActivityKit activity for AirDrop not supported on this device." It never asked `SBUIIsSystemApertureEnabled`
+  through a loaded SpringBoardUIServices (no observer line), so its gate is a different check, still
+  unidentified. **AirDrop: deferred** (not required for M3).
+- The compact call island spans x 59–328.67. The status bar's left side then has two items (the call pill and
+  the time). The time faded later in the call; the pill never fades (`DNTFadeNever`).
+- The only other observer was CoreAuthUI (`SpringBoardUIServices+0x6386c`, `+0x516fc`, native NO), which is
+  the passcode/Face ID sheet, not island content.
+
+**0.3.7.**
+- Charging room: `maximumCompactSize` is fingerprinted (whole function) and returns its native width plus
+  (notch width − native sensor width) = 36.33. `maximumLeadingTrailingViewSize` (first 20 words) returns at
+  least (maximum − sensor) / 2 = 95.83, whether or not its own call reaches the hooked maximum. Both are
+  optional: if either fingerprint differs, both stay native and nothing else changes. Expected: the charging
+  alert grows to about 346 pt, and time and battery fade as before.
+- Client filter: exactly ClockAngel, MediaRemoteUI, Maps, BluetoothUIService and InCallService. The
+  SpringBoardUIServices entry and the observer mode are gone, and so is the M2 activity-observer state dump.
+- One diagnostic: the first expanded island after a respring lists its SpringBoard-side subviews once
+  (classes, frames, masks; never text). For the expanded call it should show whether SpringBoard draws the
+  round bite or only hosts the call's scene.
+
+### 8.44 Test 30 (0.3.7) and the M3 release candidate (0.3.8)
+
+Passed: the green call pill (gone during the call, so test 29's was mid-transition), Maps and AirPods
+(through the narrowed filter), timer, Now Playing, other animations.
+
+**The compact-maximum hypothesis (§8.43) is wrong.** Both getters resolved (`resolve: ok … 5 methods`),
+but `maximumCompactSize` never logged its one line after the latch, so nothing sent it during the test. The
+charging alert was again x 40–350, with "%" only. Whatever sizes the charging alert is not this getter, at
+least not through `objc_msgSend`. 0.3.8 removes both hooks and their fingerprints (no effect, so no code).
+Hypothesis now: the trailing view reports a width that fits "%" and the battery (about 54 pt from the notch
+edge, with 20 pt to the island edge), and its portal clips the digits on the left. 0.3.8 dumps the first
+wide island again, and now lists empty-frame and hidden views' subviews and every view's intrinsic width.
+
+**Expanded call: the bite is our sensor's right end.** Measured on the test 30 screenshot, the bite in the
+audio-route button is a circle centred at (258.8, 16.9) pt with a 16.5 pt radius. That matches the
+round right end of the notch-sized sensor region (x 275.67 − 16.83, half of 33.67). So the call's
+content knows the notch geometry and masks the sensor shape. It does not move its buttons out of the way.
+The button (centre 277.2, 42.3; radius 24.8) overlaps the notch at x 252–275.67, y 17.5–33.67. The 0.3.7
+dump, taken as the island collapsed, shows SpringBoard draws nothing there. It hosts InCallService's scene
+(`SBSystemApertureSceneElementScenePresenterView`, full screen) and the compact accessories. The layout is
+InCallService's. Hypothesis: it places its buttons from the expanded frame's top, which our zero top inset
+moves 11.33 pt up, and beside a 125 pt sensor. Moving them is geometry polish with no known entry point yet:
+**deferred** past M3. The button stays usable; only its top-left corner is under the notch.
+
+### 8.45 Test 31 (0.3.8): M3 baseline
+
+All of test 31 passed (DEVICE_TESTING §12.9). No refusals, and the crash guard confirmed each launch stable.
+
+The charging dump (fixed walker) shows the trailing side for the first time. The source views sit under the
+alpha-0 view in an empty-frame container:
+- `UILabel` x 254.3–287.3, y 8.0–26.0, wants 33.0, 6 characters (the percentage);
+- `BSUICAPackageView` x 289.3–331.3 (the battery);
+- island x 40–350, so 18.7 pt from the battery to the island edge;
+- the leading `UILabel` ("Charging", wants 62.3) at 52–114.3, shown through an `_SAUIPortalView`.
+
+So the label has the width it wants. It is placed right-aligned against the battery, and its first 21.4 pt
+(254.3–275.67) lie under the notch, where the sensor-shaped shadow hides them. Only "%" lies beyond the
+notch. Hypothesis: the alert's 310 pt width does not follow the sensor, so on the 14 Pro the label would
+end up beside the 125 pt sensor (edge x 257.5) instead of under it. A fix must widen the alert by the
+notch's extra 36.33 pt or move the trailing content right. The width source
+is not `maximumCompactSize` (§8.44). Backlog (ROADMAP).
+
 ## 9. Sources
 
 - Header and symbol sources:

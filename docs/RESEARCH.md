@@ -3346,6 +3346,62 @@ suppressed the activity:
   `SBUIIsSystemApertureEnabled`. Hypothesis: with the PiP window closed, the activity shows. Test 29
   checks this. No code change.
 
+### 8.42 0.3.5 owner feedback and 0.3.6
+
+**Third-party Live Activities: deferred (owner, 2026-12-14).** Further third-party apps did not work
+reliably. Compatibility is **unverified and deferred** to a later milestone, not known to be unsupported.
+The native ActivityKit path (§8.35 C, §8.41) is unchanged. No more investigation in M3.
+
+**Calls.** Owner test (0.3.5, a call to their own number, no log): the island showed a green phone icon
+on the left only, with no timer or waveform. Long press did not expand it, and the green call pill stayed
+around the status-bar time. That is the call's status-bar style override drawn by SpringBoard's pill
+element (`SBSystemApertureStatusBarPillElementProvider`, stage 1), as with Maps' `navigationBlue` before
+Maps saw YES (§8.36). The full call element comes from InCallService's scene, and InCallService asked
+nothing in the 0.3.5 build (observe-only). 0.3.6 adds InCallService to `kDNCClients`
+(`/Applications/InCallService.app/InCallService`) and names it in the client filter, so it loads even
+if it does not link SpringBoardUIServices. Hypothesis until test 29: with YES, InCallService publishes
+its own compact (timer, waveform) and expanded call views, and SpringBoard stops drawing the pill for it.
+
+**Charging visuals.** The charging alert is `SBPowerAlertElement` in the **compact** layout mode. It
+reaches exactly x 40–350 (310 pt) in tests 24–28, and so do Focus notices (`SBNoticePresentableElement`).
+No timer or music island ever reached it. Beside the 161.33 pt notch that leaves each side 74.33 pt. The
+trailing content ("NN%" + battery) is right-aligned: the screenshot shows "%" starting exactly at the
+notch edge (x 275.7). So the digits are drawn under the physical notch, not cut by the label (UILabel
+would show "…"). On the 14 Pro the same cap would leave (310 − 125) / 2 = 92.5 pt (hypothesis: the cap is
+`maximumCompactSize` or `maximumLeadingTrailingViewSize` of `SBUISystemApertureLayoutMetrics`). The fix
+raises that cap by the notch's extra width (36.33 pt), which needs the getter's code fingerprint, and the
+probe only listed its signature. So 0.3.6 logs both getters' values and first 20 words once, plus one
+subview dump of the first wide island (classes, frames, label text lengths, never text). The hook
+follows in 0.3.7.
+
+**Status bar under wide alerts (0.3.6).** The time and the battery never faded, so the 310 pt alert
+covered them. They now fade only when the island still touches them (`DNTItemFadeGap`) after the
+furthest move the screen edge allows (`DNTFadeWhenCovered`), and come back when it shrinks. With the
+measured frames (time ≈ 31–69, battery 336.3–363.7) that means an island starting left of x 53.3 or ending
+right of x 347.7. Only the charging and Focus alerts do that. The ringer alert (54–336) and every timer
+and music island are unaffected (host tests). The privacy indicator and pills never fade. Placement,
+overflow handling and animation are unchanged.
+
+**Stuck silent-mode alert: deferred.** In test 25, after the ringer's auto-invalidating assertion expired
+during a touch (`setScalingContent: YES … interaction`), `SystemAperture:Manager` never logged
+"Reevaluating promoted elements" again. The next charging element registered, but its timer was never
+scheduled, until the lock reset everything. Apple's manager stops reevaluating after an invalidation in
+an interaction. Nothing of ours is on that path, and there is no fingerprinted entry point to re-run
+it. A fix would mean reaching into SystemAperture's private state machine (disproportionate). Documented,
+not fixed. Workaround: lock and unlock.
+
+**Remaining system features (brief):**
+- Flashlight: no gate (§8.36), and no island element seen. Not offered by this firmware's island; not
+  pursued.
+- Screen recording and Personal Hotspot: both are status-bar style overrides, which SpringBoard's pill
+  element already draws in the island (the same path as the call pill and Maps' `navigationBlue`).
+  Expected to work already; test 29 checks them.
+- AirDrop: no process asked during any test (none was tried). The observers stay one more round to see
+  which process asks.
+
+**Discovery stays for one round.** The broad SpringBoardUIServices filter remains until test 29 shows
+which call and AirDrop processes ask. 0.3.7 then narrows it to the proven clients.
+
 ## 9. Sources
 
 - Header and symbol sources:

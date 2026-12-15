@@ -1506,12 +1506,23 @@ Result (2026-12-14): app zoom, status bar, Now Playing, system animations and Ma
 skipped. The third-party activity was suppressed by Apple while the same app's PiP window was open
 (RESEARCH §8.41).
 
-### 12.7 Test 29 (0.3.5, no reinstall)
+### 12.7 Test 29 (0.3.6)
 
-1. Third-party Live Activity without PiP. In the floating-clock app, start a timer activity, close its
-   floating (PiP) window, then go to the Home Screen. Or use any app that has no PiP window. Check the
-   compact, minimal (with a second activity, such as a Clock timer) and long-press expanded views.
-2. A short ordinary call (not an emergency number): does the island show it? Can you answer, hang up,
-   mute and open the full call screen?
-3. Collect the log archive.
+Third-party Live Activities are deferred (RESEARCH §8.42). Install 0.3.6, respring, and note the time of
+each step:
+
+1. **Charging:** plug in once while unlocked on the Home Screen. Is the full percentage visible? Do the
+   time and battery fade while the alert covers them, and come back after it?
+2. **Call (ordinary number, never emergency):** call a number that answers (a friend, or a service line).
+   While ringing and once connected: what does the island show (icon, timer, waveform)? Long-press it.
+   Swipe home, then tap the island: does the full call screen come back? Check mute, speaker, keypad and
+   hang up. Is the green pill around the time gone?
+3. **Incoming call, if possible:** answer and hang up from the banner.
+4. **Screen recording** (Control Center), **Personal Hotspot** with a device connected, and one
+   **AirDrop** transfer: what does the island show?
+5. Quick regression: status bar, timer, music, silent switch, Face ID, Maps, AirPods, app zoom.
+6. Collect the log archive (it must cover steps 1–4).
+
+**Rollback:** the `.disabled` kill switch and respring, or reinstall 0.3.5 or the 0.3.4 baseline. If the
+call screen misbehaves during a call, hang up from the Phone app or the side button.
 

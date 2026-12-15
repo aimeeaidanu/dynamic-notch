@@ -498,7 +498,12 @@ static void test_client(void) {
     CHECK(kDNCAvailableWords[0] == 0xd503237f && kDNCAvailableWords[16] == 0x17fffff7 &&
           DNPIsDirectCall(kDNCAvailableWords[15]), "SBSIsSystemApertureAvailable: pacibsp ... bl dispatch_once; b back");
 
-    CHECK(DNCClientCount == 4, "allowlist has exactly four clients (ClockAngel, MediaRemoteUI, Maps, BluetoothUIService)");
+    CHECK(DNCClientCount == 5, "allowlist has exactly five clients (ClockAngel, MediaRemoteUI, Maps, BluetoothUIService, InCallService)");
+    const DNCClient *call = DNCClientFor("com.apple.InCallService", "/Applications/InCallService.app/InCallService");
+    CHECK(call && strcmp(call->name, "InCallService") == 0, "InCallService allowed (0.3.6)");
+    CHECK(!DNCClientFor("com.apple.InCallService", "/System/Library/CoreServices/InCallService.app/InCallService") &&
+          !DNCClientFor("com.apple.mobilephone", "/Applications/InCallService.app/InCallService"),
+          "InCallService only by its bundle and path");
     const DNCClient *c = DNCClientFor("com.apple.ClockAngel", "/Applications/ClockAngel.app/ClockAngel");
     CHECK(c && strcmp(c->name, "ClockAngel") == 0, "ClockAngel allowed");
     c = DNCClientFor("com.apple.MediaRemoteUI", "/Applications/MediaRemoteUI.app/MediaRemoteUI");
@@ -539,8 +544,9 @@ static void test_island(void) {
     // battery 336.33–363.67. Screen 390 pt.
     DNTIslandSpan idle = { 343 / 3.0, 827 / 3.0, 101 / 3.0 }, bounce = { 111.67, 278.33, 34.33 };
     DNTIslandSpan music = { 75, 312, 101 / 3.0 }, timer = { 66, 340, 101 / 3.0 };
-    DNTItem time[1] = { { 47.5, 84.5, 0, 0 } };
-    DNTItem right[3] = { { 856 / 3.0, 914 / 3.0, 1, 0 }, { 312, 329, 1, 0 }, { 1009 / 3.0, 1091 / 3.0, 0, 0 } };
+    DNTItem time[1] = { { 47.5, 84.5, DNTFadeWhenCovered, 0 } };
+    DNTItem right[3] = { { 856 / 3.0, 914 / 3.0, DNTFadeWhenTight, 0 }, { 312, 329, DNTFadeWhenTight, 0 },
+                         { 1009 / 3.0, 1091 / 3.0, DNTFadeWhenCovered, 0 } };
     CHECK(DNTPlaceItems(-1, time, 1, 390, NULL) == 0 && DNTPlaceItems(1, right, 3, 390, NULL) == 0 &&
           !right[0].faded, "no span: native");
     CHECK(DNTPlaceItems(-1, time, 1, 390, &idle) == 0 && DNTPlaceItems(1, right, 3, 390, &idle) == 0 &&
@@ -555,15 +561,33 @@ static void test_island(void) {
     dx = DNTPlaceItems(-1, time, 1, 390, &timer);
     CHECK(near(dx, -74 / 3.0) && 47.5 + dx >= DNTScreenInset, "timer: time clears the island on screen");
     dx = DNTPlaceItems(1, right, 3, 390, &timer);
+    CHECK(!time[0].faded, "timer: the time stays");
     CHECK(near(dx, 29 / 3.0) && right[0].faded && right[1].faded && !right[2].faded &&
           1009 / 3.0 + dx >= 340 + DNTItemGap - 0.01 && 1091 / 3.0 + dx <= 390 - DNTScreenInset,
           "timer: only the battery stays, fully visible");
     DNTIslandSpan wide = { 30, 385, 33.667 };
     dx = DNTPlaceItems(-1, time, 1, 390, &wide);
-    CHECK(near(dx, -106 / 3.0) && 47.5 + dx >= DNTScreenInset, "wide: time stops at the screen inset");
+    CHECK(near(dx, -106 / 3.0) && 47.5 + dx >= DNTScreenInset && time[0].faded,
+          "wide: time stops at the screen inset and fades under the island (0.3.6)");
     dx = DNTPlaceItems(1, right, 3, 390, &wide);
     CHECK(near(dx, 43 / 3.0) && 1091 / 3.0 + dx <= 390 - DNTScreenInset && right[0].faded && right[1].faded &&
-          !right[2].faded, "wide: battery stops at the screen inset and never fades");
+          right[2].faded, "wide: battery stops at the screen inset and fades under the island (0.3.6)");
+    // 0.3.6: the charging alert (test 28, x 40–350) covers the time and battery; the ringer alert
+    // (54–336, tests 25 and 27) leaves the time on screen.
+    DNTIslandSpan charging = { 40, 350, 101 / 3.0 }, ringer = { 54, 336, 101 / 3.0 };
+    DNTItem clock[1] = { { 31, 69, DNTFadeWhenCovered, 0 } };
+    DNTItem bar[3] = { { 856 / 3.0, 914 / 3.0, DNTFadeWhenTight, 0 }, { 312, 329, DNTFadeWhenTight, 0 },
+                       { 1009 / 3.0, 1091 / 3.0, DNTFadeWhenCovered, 0 } };
+    DNTPlaceItems(-1, clock, 1, 390, &charging);
+    DNTPlaceItems(1, bar, 3, 390, &charging);
+    CHECK(clock[0].faded && bar[0].faded && bar[1].faded && bar[2].faded, "charging alert: time and battery fade");
+    DNTPlaceItems(-1, clock, 1, 390, &ringer);
+    DNTPlaceItems(1, bar, 3, 390, &ringer);
+    CHECK(!clock[0].faded && !bar[2].faded && bar[0].faded && bar[1].faded,
+          "ringer alert: time and battery stay, connectivity fades");
+    DNTItem privacy[2] = { { 300, 306, DNTFadeNever, 0 }, { 1009 / 3.0, 1091 / 3.0, DNTFadeWhenCovered, 0 } };
+    DNTPlaceItems(1, privacy, 2, 390, &charging);
+    CHECK(!privacy[0].faded && privacy[1].faded, "the privacy indicator never fades");
     DNTItem edge[1] = { { 8, 40, 0, 0 } };
     CHECK(DNTPlaceItems(-1, edge, 1, 390, &timer) == 0, "an item past the inset is not pushed back");
     DNTIslandSpan inside = { 120, 270, 30 };
@@ -574,12 +598,15 @@ static void test_island(void) {
           "a one-sided span moves one side");
     CHECK(!right[0].faded, "the minimum move clears the island without fading");
     // Left with Focus beside the time (test 21): time 27.67–64.67, Focus 69–82, long timer 83–317.33.
-    DNTItem left[2] = { { 83 / 3.0, 194 / 3.0, 0, 0 }, { 69, 82, 1, 0 } };
+    DNTItem left[2] = { { 83 / 3.0, 194 / 3.0, DNTFadeWhenCovered, 0 }, { 69, 82, DNTFadeWhenTight, 0 } };
     DNTIslandSpan longTimer = { 83, 952 / 3.0, 101 / 3.0 };
     DNTIslandSpan farLeft = { 30, 952 / 3.0, 101 / 3.0 };
     dx = DNTPlaceItems(-1, left, 2, 390, &farLeft);
-    CHECK(left[1].faded && !left[0].faded && 83 / 3.0 + dx >= DNTScreenInset - 0.01,
-          "left: Focus fades when the edge stops the group; the time stays on screen");
+    CHECK(left[1].faded && left[0].faded && 83 / 3.0 + dx >= DNTScreenInset - 0.01,
+          "left: Focus fades when the edge stops the group; the time fades under an island at x 30");
+    DNTIslandSpan nearLeft = { 66, 952 / 3.0, 101 / 3.0 };
+    dx = DNTPlaceItems(-1, left, 2, 390, &nearLeft);
+    CHECK(left[1].faded && !left[0].faded, "left: the time stays beside a timer at x 66");
     dx = DNTPlaceItems(-1, left, 2, 390, &longTimer);
     CHECK(!left[1].faded && 82 + dx <= 83 - DNTItemGap, "left: Focus stays when the group fits");
     DNTItem pixel[1] = { { 300, 310, 0, 0 } };
@@ -606,7 +633,7 @@ static void test_observers(void) {
     CHECK(strcmp(DNCObserverName(NULL, "/usr/libexec/somed"), "somed") == 0, "Apple daemon: its executable name");
     CHECK(strcmp(DNCObserverName("org.example.app", "/private/var/containers/Bundle/Application/X/A.app/A"),
                  "a third-party process") == 0, "third party: anonymous");
-    CHECK(!DNCClientFor("com.apple.InCallService", "/Applications/InCallService.app/InCallService"),
+    CHECK(!DNCClientFor("com.apple.PassbookUIService", "/Applications/PassbookUIService.app/PassbookUIService"),
           "observers are not enabled clients");
 }
 

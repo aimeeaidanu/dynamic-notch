@@ -212,9 +212,15 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
   `m3-0.3.4-stability-baseline`.
 - [x] 0.3.5: diagnostics removed, quiet observers; app zoom from the island. Test 28 passed except the
   third-party Live Activity, which Apple suppressed because the app's own PiP window was open (§8.41).
-- [ ] Test 29 (same build): third-party Live Activity without PiP, calls; then narrow the client filter.
-- [ ] Stuck silent-mode alert (Apple's ringer element during a touch; lower priority).
-- [ ] Calls and Emergency SOS verified usable before their path is opened.
+- [x] Third-party Live Activities: **deferred** to a later milestone, unverified (owner, §8.42).
+- [ ] 0.3.6: InCallService enabled (calls); time and battery fade under the wide charging/Focus alert;
+  compact-limit diagnostics. Test 29 pending.
+- [ ] 0.3.7: charging trailing room (compact cap + notch width, fingerprinted); narrow the client
+  filter to the proven processes; release candidate.
+- [x] Stuck silent-mode alert: **deferred**, Apple's manager stops reevaluating after an invalidation in
+  a touch (§8.42). Workaround: lock and unlock.
+- Not offered by this firmware's island: flashlight. Expected through the pill path: screen recording,
+  Personal Hotspot (test 29).
 
 ## Out of scope
 

@@ -1,1 +1,1 @@
-{ Filter = { Bundles = ( "com.apple.ClockAngel", "com.apple.MediaRemoteUI", "com.apple.SpringBoardUIServices" ); }; }
+{ Filter = { Bundles = ( "com.apple.ClockAngel", "com.apple.MediaRemoteUI", "com.apple.InCallService", "com.apple.SpringBoardUIServices" ); }; }

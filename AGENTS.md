@@ -83,7 +83,7 @@ Use `gmake` (GNU make 4.x), not `/usr/bin/make` (3.81). Theos lives at `~/theos`
 mk/toolchain.mk        shared Theos target/toolchain settings and install safety rail
 probe/                 M0 read-only SpringBoard diagnostic (no hooks)
 tweak/                 the tweak (zDynamicNotch.dylib in SpringBoard; zDynamicNotch-Client.dylib enables
-                       ClockAngel, MediaRemoteUI, Maps and BluetoothUIService and observes other
+                       ClockAngel, MediaRemoteUI, Maps, BluetoothUIService and InCallService and observes other
                        SpringBoardUIServices clients;
                        disabled until armed)
 scripts/               package verification (probe and tweak), host rule tests, offline disassembly

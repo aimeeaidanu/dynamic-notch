@@ -51,6 +51,9 @@ static const DNCClient kDNCClients[] = {
     { "com.apple.MediaRemoteUI", "/Applications/MediaRemoteUI.app/MediaRemoteUI", "MediaRemoteUI" },
     { "com.apple.Maps", "/private/var/containers/Bundle/Application/*/Maps.app/Maps", "Maps" },
     { "com.apple.BluetoothUIService", "/System/Library/CoreServices/BluetoothUIService.app/BluetoothUIService", "BluetoothUIService" },
+    // 0.3.6 (RESEARCH.md §8.42): calls. SpringBoard already creates the call's element; with InCallService
+    // answering NO, the island showed only the call's status-bar pill (a phone icon, no timer or expansion).
+    { "com.apple.InCallService", "/Applications/InCallService.app/InCallService", "InCallService" },
 };
 enum { DNCClientCount = sizeof(kDNCClients) / sizeof(kDNCClients[0]), DNCTraceSlotCount = 32 };
 

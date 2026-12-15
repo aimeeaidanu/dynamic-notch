@@ -124,14 +124,20 @@ static BOOL DNTOurFade(UIView *view) {
     return [sAppleA objectForKey:view] && view.alpha < 0.01;
 }
 
-// The time (the left side's string view), the battery, the privacy indicator and pills never fade. The
-// Focus icon beside the time may (0.2.13: half under a long timer in test 21).
-static BOOL DNTMayFade(UIView *view, int side) {
+// The privacy indicator and pills never fade. The time (the left side's string view) and the battery fade
+// only under a wide alert that still covers them (0.3.6). The Focus icon beside the time and the
+// connectivity icons fade when their side runs out of room (0.2.13: Focus half under a long timer, test 21).
+static int DNTMayFade(UIView *view, int side) {
     NSString *name = NSStringFromClass(view.class);
-    if (side < 0 && [name rangeOfString:@"StringView"].location != NSNotFound) return NO;
-    return [name rangeOfString:@"Battery"].location == NSNotFound &&
-           [name rangeOfString:@"Sensor"].location == NSNotFound &&  // privacy indicator
-           [name rangeOfString:@"Pill"].location == NSNotFound;
+    if ([name rangeOfString:@"Sensor"].location != NSNotFound ||  // privacy indicator
+        [name rangeOfString:@"Pill"].location != NSNotFound) {
+        return DNTFadeNever;
+    }
+    if ((side < 0 && [name rangeOfString:@"StringView"].location != NSNotFound) ||
+        [name rangeOfString:@"Battery"].location != NSNotFound) {
+        return DNTFadeWhenCovered;
+    }
+    return DNTFadeWhenTight;
 }
 
 // An item view in the status bar's main row: its side (−1, +1), else 0.
@@ -275,9 +281,9 @@ static void DNTApply(id provider, BOOL animated) {
     }
     if (sLogs < DNTLogLimit) {
         sLogs++;
-        DNTLog("statusbar: left %{public}+.2f (%{public}d items), right %{public}+.2f (%{public}d items, %{public}d faded), "
+        DNTLog("statusbar: left %{public}+.2f (%{public}d items, %{public}d faded), right %{public}+.2f (%{public}d items, %{public}d faded), "
                "%{public}lu views by %{public}s, %{public}s %{public}s%{public}s%{public}s",
-               shift[0], counts[0], shift[1], counts[1], faded[1], (unsigned long)changed.count, how,
+               shift[0], counts[0], faded[0], shift[1], counts[1], faded[1], (unsigned long)changed.count, how,
                screen ? "in" : "off screen,", object_getClassName(foreground.window),
                fadedNames.length ? "; faded:" : "", fadedNames.UTF8String);
     }

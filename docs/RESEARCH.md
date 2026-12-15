@@ -3402,6 +3402,28 @@ not fixed. Workaround: lock and unlock.
 **Discovery stays for one round.** The broad SpringBoardUIServices filter remains until test 29 shows
 which call and AirDrop processes ask. 0.3.7 then narrows it to the proven clients.
 
+### 8.43 Test 29 (0.3.6)
+
+**Calls work.** With InCallService enabled, Apple's own call element shows: the phone icon and timer on the
+left with the waveform on the right (compact), and the expanded view with avatar, timer, number, speaker
+and end-call buttons. So InCallService was the missing client (§8.42 hypothesis confirmed). The owner
+passed the call status bar, but the compact screenshot (timer at 0:00) still shows the green pill at
+x ≈ 12–72 pt, partly under the island (from x ≈ 56.7), possibly mid-transition. Call controls (mute,
+keypad) and an incoming call were not tried.
+
+**Expanded call: speaker button under the notch.** In the owner's screenshot the speaker button spans about
+x 252–302, y 17–67 pt, so its top-left lies under the notch's right end (x ≤ 275.67, y ≤ 33.67). It shows a
+round black bite at about (255, 12) pt, roughly 21 pt in radius. Hypothesis: that is Apple's camera
+shadow, drawn at the right end of the sensor region. On the 14 Pro it would sit over the camera. Here it
+follows our wider sensor region. The fix needs the view tree of the expanded call. The one-time dump
+probably fired on the charging alert (step 1) instead.
+
+**Screen recording and Personal Hotspot work** through SpringBoard's pill element, as expected (§8.42).
+
+**Charging and AirDrop failed.** No details or logs yet. The 0.3.6 lines (`geometry:` limits and getter
+words, the wide-island dump, client observers) are default-level, so a `log collect --start` from before
+the install recovers them without a retest.
+
 ## 9. Sources
 
 - Header and symbol sources:

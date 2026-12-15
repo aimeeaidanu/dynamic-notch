@@ -213,13 +213,14 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
 - [x] 0.3.5: diagnostics removed, quiet observers; app zoom from the island. Test 28 passed except the
   third-party Live Activity, which Apple suppressed because the app's own PiP window was open (§8.41).
 - [x] Third-party Live Activities: **deferred** to a later milestone, unverified (owner, §8.42).
-- [ ] 0.3.6: InCallService enabled (calls); time and battery fade under the wide charging/Focus alert;
-  compact-limit diagnostics. Test 29 pending.
-- [ ] 0.3.7: charging trailing room (compact cap + notch width, fingerprinted); narrow the client
-  filter to the proven processes; release candidate.
+- [x] 0.3.6: InCallService enabled (calls); time and battery fade under the wide charging/Focus alert;
+  compact-limit diagnostics. Test 29: calls, screen recording and hotspot pass. Charging and AirDrop
+  fail. The expanded call's speaker button sits under the notch (§8.43). Logs pending.
+- [ ] 0.3.7: charging trailing room (compact cap + notch width, fingerprinted); expanded call content
+  clear of the notch; narrow the client filter to the proven processes; release candidate.
 - [x] Stuck silent-mode alert: **deferred**, Apple's manager stops reevaluating after an invalidation in
   a touch (§8.42). Workaround: lock and unlock.
-- Not offered by this firmware's island: flashlight. Expected through the pill path: screen recording,
+- Not offered by this firmware's island: flashlight. Work through the pill path: screen recording,
   Personal Hotspot (test 29).
 
 ## Out of scope

@@ -1526,3 +1526,8 @@ each step:
 **Rollback:** the `.disabled` kill switch and respring, or reinstall 0.3.5 or the 0.3.4 baseline. If the
 call screen misbehaves during a call, hang up from the Phone app or the side button.
 
+Result (2026-12-15): calls (ringing, connected, expanded view, status bar), screen recording, Personal
+Hotspot and regression passed. Charging and AirDrop failed. In the expanded call view the speaker button
+sits partly under the notch, with a round bite in it. Call controls and the incoming call were skipped. No
+log archive yet (RESEARCH §8.43).
+

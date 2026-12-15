@@ -244,6 +244,13 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
   behavior (RESEARCH §8.46).
 - [x] Test 32 passed (DEVICE_TESTING §13.1, RESEARCH §8.46).
 
+## M4 close-out (done, 2026-12-15)
+
+- Device test 32 passed on 0.4.0: every Settings option, the master switch, Respring, Reset to Defaults,
+  persistence, the kill switch and the regression run.
+- Baseline: `m4-0.4.0-baseline` (package in `diagnostics/release/baseline-0.4.0/`). The M3 baselines stay.
+- Merged in PR #6. Next: M5, the two High backlog items (charging percentage and expanded call button clipping).
+
 ## Backlog (owner priorities, 2026-12-15; the two High items are M5)
 
 | Issue | Priority | Known | Next step |

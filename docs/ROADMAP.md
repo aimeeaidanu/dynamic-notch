@@ -218,16 +218,32 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
   percentage is still clipped. The expanded call's speaker button sits under the notch (§8.43).
 - [x] 0.3.7: client filter narrowed to the five proven processes, observers and discovery dumps removed.
   Test 30: passed except the charging digits; the compact-maximum hooks never ran (§8.44).
-- [ ] 0.3.8: **M3 release candidate.** Compact-maximum hooks removed; one dump of the charging alert.
-  Test 31 pending, then the M3 baseline and M4.
-- Known limitations at M3 (geometry polish, after M4 or with it): the charging alert clips its
-  percentage digits; the expanded call's audio-route button sits partly under the notch (§8.44).
+- [x] 0.3.8: compact-maximum hooks removed; one dump of the charging alert. Test 31 passed: **M3
+  baseline** `m3-0.3.8-baseline` (§8.45).
 - [x] AirDrop: **deferred**. AirDropUI's own check refuses its ActivityKit activity and does not ask
   `SBUIIsSystemApertureEnabled` (§8.43).
 - [x] Stuck silent-mode alert: **deferred**, Apple's manager stops reevaluating after an invalidation in
   a touch (§8.42). Workaround: lock and unlock.
 - Not offered by this firmware's island: flashlight. Work through the pill path: screen recording,
   Personal Hotspot (test 29).
+
+## M3 close-out (done, 2026-12-15)
+
+- Device test 31 passed on 0.3.8: timer, music, calls (compact and expanded, controls), Maps, AirPods,
+  silent switch, Face ID, app zoom, screen recording, status bar. Personal Hotspot passed in test 29.
+- Baseline: `m3-0.3.8-baseline` (package in `diagnostics/release/baseline-0.3.8/`). The earlier
+  `m3-0.3.4-stability-baseline` stays.
+- Next: merge PR #5, then M4, Settings and customization (separate PR).
+
+## Backlog (owner priorities, 2026-12-15)
+
+| Issue | Priority | Known | Next step |
+| --- | --- | --- | --- |
+| Charging percentage clipping | High | The alert is 310 pt (x 40–350) whatever the sensor size. Its trailing label (x 254.3–287.3, wants 33) and battery (289.3–331.3) are right-aligned, so the label's first 21 pt fall under the notch and the sensor shadow. `SBUISystemApertureLayoutMetrics maximumCompactSize` is not what sizes the alert (§8.44, §8.45). | Find where the 310 pt comes from (SystemApertureUI's own layout, or `SBPowerAlertElement`), then widen it by the notch's extra 36.33 pt. |
+| Expanded call button clipping | High | The audio-route button (centre 277.2, 42.3; r 24.8) overlaps the notch at x 252–275.67, y 17.5–33.67. InCallService lays it out inside its own scene, and masks the notch-sized sensor's round end (§8.44). | Find how InCallService places its trailing buttons (expanded frame top, sensor rect), then give it room below or beside the notch. |
+| Stuck silent-mode alert | Medium | After the alert's assertion expires during a touch, `SystemAperture:Manager` stops reevaluating until the lock (§8.42). Workaround: lock and unlock. | A safe entry point that re-runs the reevaluation, or show that it also happens on a 14 Pro. |
+| Third-party Live Activities | Medium | The native ActivityKit path works. In test 28 Apple suppressed the activity because the same app's PiP window was open (§8.41). Unverified otherwise. | Test with a third-party app without PiP. |
+| AirDrop integration | Low | AirDropUI logs "ActivityKit activity for AirDrop not supported on this device" and does not ask `SBUIIsSystemApertureEnabled` (§8.43). | Identify AirDropUI's capability check. |
 
 ## Out of scope
 

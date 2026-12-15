@@ -3484,6 +3484,24 @@ InCallService's. Hypothesis: it places its buttons from the expanded frame's top
 moves 11.33 pt up, and beside a 125 pt sensor. Moving them is geometry polish with no known entry point yet:
 **deferred** past M3. The button stays usable; only its top-left corner is under the notch.
 
+### 8.45 Test 31 (0.3.8): M3 baseline
+
+All of test 31 passed (DEVICE_TESTING §12.9). No refusals, and the crash guard confirmed each launch stable.
+
+The charging dump (fixed walker) shows the trailing side for the first time. The source views sit under the
+alpha-0 view in an empty-frame container:
+- `UILabel` x 254.3–287.3, y 8.0–26.0, wants 33.0, 6 characters (the percentage);
+- `BSUICAPackageView` x 289.3–331.3 (the battery);
+- island x 40–350, so 18.7 pt from the battery to the island edge;
+- the leading `UILabel` ("Charging", wants 62.3) at 52–114.3, shown through an `_SAUIPortalView`.
+
+So the label has the width it wants. It is placed right-aligned against the battery, and its first 21.4 pt
+(254.3–275.67) lie under the notch, where the sensor-shaped shadow hides them. Only "%" lies beyond the
+notch. Hypothesis: the alert's 310 pt width does not follow the sensor, so on the 14 Pro the label would
+end up beside the 125 pt sensor (edge x 257.5) instead of under it. A fix must widen the alert by the
+notch's extra 36.33 pt or move the trailing content right. The width source
+is not `maximumCompactSize` (§8.44). Backlog (ROADMAP).
+
 ## 9. Sources
 
 - Header and symbol sources:

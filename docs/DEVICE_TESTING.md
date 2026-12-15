@@ -1566,3 +1566,6 @@ If everything still passes, 0.3.8 becomes the M3 baseline.
 
 **Rollback:** the `.disabled` kill switch and respring, or reinstall 0.3.7 or the 0.3.4 baseline.
 
+Result (2026-12-15): every step passed. 0.3.8 is the M3 baseline `m3-0.3.8-baseline`
+(`diagnostics/release/baseline-0.3.8/`). Open items are in the ROADMAP backlog (RESEARCH §8.45).
+

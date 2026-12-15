@@ -13,10 +13,14 @@ zDynamicNotch_FRAMEWORKS = UIKit Foundation CydiaSubstrate
 
 # Client dylib: enables the allowlisted renderers (kDNCClients: ClockAngel, MediaRemoteUI, Maps, BluetoothUIService,
 # InCallService), which the filter plist names exactly (0.3.7). Shares the arming, log and memory helpers.
-zDynamicNotch-Client_FILES = src/client/DNCTweak.m src/client/DNCControls.m src/DNTEnvironment.m src/DNTLog.m src/DNTMemory.m
+zDynamicNotch-Client_FILES = src/client/DNCTweak.m src/client/DNCControls.m src/DNTEnvironment.m src/DNTLog.m src/DNTMemory.m src/DNTPrefs.m
 zDynamicNotch-Client_CFLAGS = -fobjc-arc -Wall -Wextra -Werror -I../probe/src -DDNT_CLIENT=1
 zDynamicNotch-Client_FRAMEWORKS = UIKit Foundation CydiaSubstrate
 
 # Deliberately no INSTALL_TARGET_PROCESSES: this repo never resprings anything by itself.
 
+# 0.4.0: the Settings pane (prefs/), its own bundle in the same package.
+SUBPROJECTS += prefs
+
 include $(THEOS_MAKE_PATH)/tweak.mk
+include $(THEOS_MAKE_PATH)/aggregate.mk

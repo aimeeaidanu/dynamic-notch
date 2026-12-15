@@ -3,6 +3,7 @@
 #import "DNTEnvironment.h"
 #import "DNTGeometry.h"
 #import "DNTLog.h"
+#import "DNTPrefs.h"
 #import "DNTShape.h"
 #import "DNTStatusBar.h"
 #import "DNTTrace.h"
@@ -31,6 +32,8 @@ static atomic_bool sPeninsulaSeen;
 static _Atomic uintptr_t sPillToken;      // 0 or the owning pthread_t (DNTRules.h)
 static _Atomic uint32_t sLogged;          // log-once bits, below
 static _Atomic uint32_t sLoggedIsland;    // bit i: first island answer at site i (diagnostic)
+static _Atomic uint32_t sLoggedOff;       // bit i: site i answered natively because Settings turned it off
+static unsigned sPrefsAtLaunch;           // the options at step 9 (Face ID applies after a respring)
 
 enum {
     DNTLoggedSiteBits = (1u << DNTStage1SiteCount) - 1,  // bit i: pre-latch/stock answer at site i
@@ -169,6 +172,14 @@ static long DNTSubtypeReplacement(void) {
     long answer = DNTSubtypeNative;
     switch (DNTSubtypeAnswer(ready, site, hadToken, latch, mainThread)) {
         case DNTAnswerIsland:
+            if (site >= 0 && !DNTPrefSiteAllows(site, DNTPrefs(), sPrefsAtLaunch)) {
+                // 0.4.0: the feature is off in Settings; its stock (notch) path, as before 0.3.1.
+                if (!(atomic_fetch_or(&sLoggedOff, 1u << site) & (1u << site))) {
+                    DNTLog("subtype: native answer at %{public}s+0x%{public}x (off in Settings)", DNTSiteImage(site),
+                           DNTSiteOffset(site));
+                }
+                break;
+            }
             if (site >= 0) DNTLogIslandAnswer(site);
             answer = DNTSubtypeIsland;
             break;
@@ -252,6 +263,7 @@ void DNTInstallHooks(const DNTTargets *targets) {
         return;
     }
     memcpy(sSiteReturns, targets->siteReturns, sizeof(sSiteReturns));
+    sPrefsAtLaunch = DNTPrefs();
     DNTTraceConfigure(targets);
     sSubtypeAddress = targets->subtypeAddress;
     sEnableJindo = (DNTBoolFunction)targets->enableJindoSymbol;
@@ -277,4 +289,6 @@ void DNTInstallHooks(const DNTTargets *targets) {
     DNTLog("hooks: installed; ready (latch undecided until SB+0xda298 or SB+0x749360)");
     DNTInstallShapeHook(targets->springBoardBase);  // cosmetic, inert until the latch says yes
     DNTInstallStatusBarHook();                      // cosmetic, follows the shape hook's island span
+    DNTPrefsObserve(^{ DNTStatusBarPrefsChanged(); });  // 0.4.0: the status-bar options apply at once
+    DNTPrefsPublishActive(true);                         // for the Settings pane's status row
 }

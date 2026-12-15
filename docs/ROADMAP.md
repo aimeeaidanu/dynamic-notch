@@ -233,9 +233,18 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
   silent switch, Face ID, app zoom, screen recording, status bar. Personal Hotspot passed in test 29.
 - Baseline: `m3-0.3.8-baseline` (package in `diagnostics/release/baseline-0.3.8/`). The earlier
   `m3-0.3.4-stability-baseline` stays.
-- Next: merge PR #5, then M4, Settings and customization (separate PR).
+- Merged in PR #5. Next: M4, Settings and customization.
 
-## Backlog (owner priorities, 2026-12-15)
+## M4: Settings and customization (separate PR)
+
+- [x] 0.4.0: Settings pane (PreferenceLoader). Master switch; status bar: Adaptive Positioning, Fade Covered
+  Icons; system activities: Charging, Silent Mode, Face ID, AirPods; Live Activities: Timers, Now Playing,
+  Maps. Plus Respring, Reset to Defaults, version and source link. Defaults equal 0.3.8. No appearance
+  or gesture options: nothing there is configurable without changing the approved geometry or Apple's
+  behavior (RESEARCH §8.46).
+- [ ] Test 32 (DEVICE_TESTING §13.1).
+
+## Backlog (owner priorities, 2026-12-15; the two High items are M5)
 
 | Issue | Priority | Known | Next step |
 | --- | --- | --- | --- |

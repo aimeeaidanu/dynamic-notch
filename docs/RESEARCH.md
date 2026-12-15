@@ -3502,6 +3502,43 @@ end up beside the 125 pt sensor (edge x 257.5) instead of under it. A fix must w
 notch's extra 36.33 pt or move the trailing content right. The width source
 is not `maximumCompactSize` (§8.44). Backlog (ROADMAP).
 
+### 8.46 M4 (0.4.0): Settings pane
+
+What can be configured, checked against the code paths (no new hooks):
+
+| Option | Mechanism | Applies |
+| --- | --- | --- |
+| Enabled (master) | Both dylibs stay inert at launch when it is off. Clients also check it on every call. | Respring |
+| Adaptive Positioning | `DNTApply` treats the island as idle: Apple's place and alpha. | At once |
+| Fade Covered Icons | `DNTMayFade` answers "never". | At once |
+| Charging, Silent Mode | Sites 13 and 12 get the native answer (pre-0.3.1). | Next event |
+| Face ID | Sites 10 and 11, from the value at launch, so the lock element and the passcode side always agree. | Respring |
+| AirPods, Timers, Now Playing, Maps | The client's `SBUIIsSystemApertureEnabled` returns the original answer. | Next activity |
+
+Not offered:
+- **Appearance.** The only visual parameters are the approved notch geometry (sensor size, shape, insets).
+  Changing them is not a preference.
+- **Gestures.** They are Apple's (tap, long press, swipe), and the tweak does not touch them.
+- **Calls.** Off would leave the call's status-bar pill without an element (§8.42), which is worse than either state.
+- **Third-party Live Activities.** They share site da298 with the latch decision. Unverified anyway (§8.41).
+- **App zoom.** Left out to keep the list short.
+
+Storage: `/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.plist`.
+- It sits beside the arm file because the sandboxed clients cannot see `/var/mobile/Library/Preferences`.
+- The pane writes it atomically and posts `com.aimeeaidanu.dynamicnotch/preferences`.
+- The dylibs read it with `NSData`; no `CFPreferences`. A missing or unreadable file gives the defaults, all on (0.3.8).
+- The kill switch and the arm file still decide first. The 0.3.3 `nostatusbar` file is gone; Adaptive Positioning replaces it.
+
+Status row: SpringBoard keeps notify state `com.aimeeaidanu.dynamicnotch/active` at 1 while its hooks are ready.
+notifyd drops a name's state when its last registration goes, so SpringBoard holds its token open.
+
+Respring button: `SBSRelaunchAction` (reason `RestartRenderServer`, options 4, fade to black) sent through
+`FBSSystemService`. Both are looked up at run time.
+
+Hypotheses for test 32:
+- ClockAngel and Maps can read the plist. A read failure logs `prefs: file not readable` and keeps the defaults.
+- Settings can write it.
+
 ## 9. Sources
 
 - Header and symbol sources:

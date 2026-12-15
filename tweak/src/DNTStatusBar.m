@@ -1,10 +1,10 @@
 #import "DNTStatusBar.h"
 #import "DNTLog.h"
+#import "DNTPrefs.h"
 #import "DNTRules.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
-#import <sys/stat.h>
 #import <substrate.h>
 
 // 0.2.12 (RESEARCH.md §8.33). The status bar's item views (time, cellular, network type, battery, …)
@@ -69,11 +69,6 @@ static void DNTHoldOverflow(UIView *foreground, BOOL hold) {
     }
 }
 
-// 0.3.3 A/B switch (RESEARCH.md §8.38, §8.39): with this file present, nothing is placed, to tell Apple's
-// behavior from ours.
-static const char kDNTPlacementOffPath[] = "/var/jb/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.nostatusbar";
-static BOOL sPlacementOff;
-
 typedef void (*DNTSetGuideIMP)(__unsafe_unretained id, SEL, __unsafe_unretained id);
 typedef void (*DNTVoidIMP)(__unsafe_unretained id, SEL);
 
@@ -128,6 +123,7 @@ static BOOL DNTOurFade(UIView *view) {
 // only under a wide alert that still covers them (0.3.6). The Focus icon beside the time and the
 // connectivity icons fade when their side runs out of room (0.2.13: Focus half under a long timer, test 21).
 static int DNTMayFade(UIView *view, int side) {
+    if (!(DNTPrefs() & DNTPrefStatusBarFade)) return DNTFadeNever;  // 0.4.0: "Fade Covered Icons" off
     NSString *name = NSStringFromClass(view.class);
     if ([name rangeOfString:@"Sensor"].location != NSNotFound ||  // privacy indicator
         [name rangeOfString:@"Pill"].location != NSNotFound) {
@@ -201,8 +197,9 @@ static void DNTApply(id provider, BOOL animated) {
     UIView *foreground = ((UILayoutGuide *)cutout).owningView;
     if (!foreground) return;
     UIScreen *screen = foreground.window.screen;
-    if (sPlacementOff) return;
-    const DNTIslandSpan *span = sHasSpan ? &sSpan : NULL;
+    // 0.4.0: with "Adaptive Positioning" off every item keeps (or gets back) Apple's place and alpha, and the
+    // island covers what it covers, as on a stock notch phone.
+    const DNTIslandSpan *span = sHasSpan && (DNTPrefs() & DNTPrefStatusBarMove) ? &sSpan : NULL;
     // Off screen with an activity: placed on its next regions update or island change. Off screen when
     // the island goes idle: every item we touched gets Apple's values back now (0.3.1), so a status bar
     // that was out of its window at that moment does not keep a fade or shift.
@@ -291,6 +288,11 @@ static void DNTApply(id provider, BOOL animated) {
     if (shifted) DNTDumpOnce(foreground);
 }
 
+void DNTStatusBarPrefsChanged(void) {
+    if (!sProviders) return;
+    for (id provider in sProviders.allObjects) DNTApply(provider, YES);
+}
+
 void DNTStatusBarSetSpan(const DNTIslandSpan *span) {
     if (!sProviders) return;  // hooks not installed
     sHasSpan = span != NULL;
@@ -377,9 +379,7 @@ void DNTInstallStatusBarHook(void) {
             return;  // sProviders stays nil: nothing is ever placed
         }
     }
-    struct stat info;
-    sPlacementOff = lstat(kDNTPlacementOffPath, &info) == 0;
     sPending = [NSHashTable weakObjectsHashTable];
     sProviders = [NSHashTable weakObjectsHashTable];
-    DNTLog("statusbar: hooks installed%{public}s", sPlacementOff ? "; placement off (nostatusbar file)" : "");
+    DNTLog("statusbar: hooks installed");
 }

@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "../DNTPrefsRules.h"
+
 // Installed name. '-' sorts before '.', so this file sorts just before zDynamicNotch.dylib and never
 // counts as "sorts after ours" in the SpringBoard dylib's load-order rules (RESEARCH.md §7.6).
 static const char DNCOwnImageName[] = "zDynamicNotch-Client.dylib";
@@ -41,18 +43,19 @@ typedef struct {
     const char *bundle;
     const char *executable;  // realpath of the main executable; '*' stands for one whole path component
     const char *name;        // for log lines
+    unsigned pref;           // its Settings option (DNTPrefsRules.h); 0: none, only the master switch
 } DNCClient;
 // M3 (0.3.1, RESEARCH.md §8.36): Maps (navigation) and BluetoothUIService (AirPods) asked in test 23 and
 // got NO. Maps is a removable app, so its container directory is a per-install UUID. BluetoothUIService's
 // path is the one test 24 logged (0.3.2; 0.3.1 guessed /Applications and stayed an observer).
 static const DNCClient kDNCClients[] = {
-    { "com.apple.ClockAngel", "/Applications/ClockAngel.app/ClockAngel", "ClockAngel" },
-    { "com.apple.MediaRemoteUI", "/Applications/MediaRemoteUI.app/MediaRemoteUI", "MediaRemoteUI" },
-    { "com.apple.Maps", "/private/var/containers/Bundle/Application/*/Maps.app/Maps", "Maps" },
-    { "com.apple.BluetoothUIService", "/System/Library/CoreServices/BluetoothUIService.app/BluetoothUIService", "BluetoothUIService" },
+    { "com.apple.ClockAngel", "/Applications/ClockAngel.app/ClockAngel", "ClockAngel", DNTPrefTimer },
+    { "com.apple.MediaRemoteUI", "/Applications/MediaRemoteUI.app/MediaRemoteUI", "MediaRemoteUI", DNTPrefNowPlaying },
+    { "com.apple.Maps", "/private/var/containers/Bundle/Application/*/Maps.app/Maps", "Maps", DNTPrefMaps },
+    { "com.apple.BluetoothUIService", "/System/Library/CoreServices/BluetoothUIService.app/BluetoothUIService", "BluetoothUIService", DNTPrefAirPods },
     // 0.3.6 (RESEARCH.md §8.42): calls. SpringBoard already creates the call's element; with InCallService
     // answering NO, the island showed only the call's status-bar pill (a phone icon, no timer or expansion).
-    { "com.apple.InCallService", "/Applications/InCallService.app/InCallService", "InCallService" },
+    { "com.apple.InCallService", "/Applications/InCallService.app/InCallService", "InCallService", 0 },
 };
 enum { DNCClientCount = sizeof(kDNCClients) / sizeof(kDNCClients[0]), DNCTraceSlotCount = 32 };
 
@@ -84,9 +87,16 @@ static inline const DNCClient *DNCClientFor(const char *bundle, const char *exec
     return NULL;
 }
 
+// Whether the client may answer YES now: the master switch and its own option are on (0.4.0, live).
+static inline int DNCClientAllowed(const DNCClient *client, unsigned prefs) {
+    if (!(prefs & DNTPrefEnabled)) return 0;
+    return !client->pref || (prefs & client->pref) != 0;
+}
+
 // The hooked answer: YES if the original already says YES, else the native Jindo flag, which is what
-// SBSIsSystemApertureAvailable returns on an island phone. Before `ready` the original stands.
-static inline int DNCEnabledAnswer(int ready, int original, int enableJindo) {
-    if (!ready) return original;
+// SBSIsSystemApertureAvailable returns on an island phone. Before `ready`, or with the client's option
+// off, the original stands.
+static inline int DNCEnabledAnswer(int ready, int allowed, int original, int enableJindo) {
+    if (!ready || !allowed) return original;
     return original || enableJindo;
 }

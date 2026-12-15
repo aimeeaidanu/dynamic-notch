@@ -2,14 +2,16 @@
 // allowlisted processes (kDNCClients): SBUIIsSystemApertureEnabled returns the native Jindo flag, as it does on
 // an island phone, so the process's aperture scene publishes its element (the timer in ClockAngel,
 // Now Playing in MediaRemoteUI, navigation in Maps, AirPods in BluetoothUIService, calls in InCallService).
-// The filter plist names exactly these processes (0.3.7); anywhere else the dylib stays inert. Every failed
-// step logs one reason and returns with nothing installed.
+// The filter plist names exactly these processes (0.3.7); anywhere else the dylib stays inert. Settings (0.4.0)
+// can turn the whole tweak off (at launch) and each client's feature off (live: the original answer stands).
+// Every failed step logs one reason and returns with nothing installed.
 #import "DNCControls.h"
 #import "DNCRules.h"
 #import "../DNTEnvironment.h"
 #import "../DNTFingerprints.h"
 #import "../DNTLog.h"
 #import "../DNTMemory.h"
+#import "../DNTPrefs.h"
 #import <dlfcn.h>
 #import <limits.h>
 #import <mach-o/dyld.h>
@@ -175,8 +177,9 @@ static BOOL DNCEnabledReplacement(void) {
     uintptr_t ra = (uintptr_t)ptrauth_strip(__builtin_return_address(0), ptrauth_key_return_address);
     BOOL original = sAvailable();
     int ready = atomic_load_explicit(&sReady, memory_order_acquire);
-    int jindo = ready && !original ? sEnableJindo() : 0;
-    BOOL answer = DNCEnabledAnswer(ready, original, jindo) ? YES : NO;
+    int allowed = DNCClientAllowed(sClient, DNTPrefs());
+    int jindo = ready && allowed && !original ? sEnableJindo() : 0;
+    BOOL answer = DNCEnabledAnswer(ready, allowed, original, jindo) ? YES : NO;
     if (ready) DNCLogCall(ra, original, answer);
     return answer;
 }
@@ -198,6 +201,11 @@ static void DNCStart(void) {
                DNTArmingName(arming), legacyKillErrno, killErrno, armErrno);
         return;
     }
+    DNTPrefsLoad();  // the Settings master switch; the kill switch above always wins
+    if (!(DNTPrefs() & DNTPrefEnabled)) {
+        DNTLog("start: inert, turned off in Settings");
+        return;
+    }
     DNCTargets targets;
     if (!DNCLoadAllows() || !DNCResolve(&targets)) return;
     sEnableJindo = (DNCBoolFunction)targets.enableJindoSymbol;
@@ -215,6 +223,7 @@ static void DNCStart(void) {
         return;
     }
     atomic_store_explicit(&sReady, true, memory_order_release);
+    DNTPrefsObserve(NULL);  // 0.4.0: the client's option and the master switch apply from the next call
     DNTLog("hooks: installed; ready (SBUIIsSystemApertureEnabled answers SBSEnableJindo() in %{public}s)", sClient->name);
     if (sClient == &kDNCClients[0]) DNCInstallControlsHook();  // ClockAngel: expanded timer buttons
 }

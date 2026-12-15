@@ -19,6 +19,7 @@ cat > "$work/harness.c" <<'HARNESS'
 #include "DNTRules.h"
 #include "client/DNCRules.h"
 #include "DNTIslandRules.h"
+#include "DNTPrefsRules.h"
 
 static int ok, bad;
 #define CHECK(cond, ...) do { if (cond) ok++; else { bad++; printf("bad: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -527,10 +528,11 @@ static void test_client(void) {
           !DNCClientFor(NULL, "/Applications/ClockAngel.app/ClockAngel") && !DNCClientFor("com.apple.ClockAngel", NULL),
           "bundle and path must match the same entry; others refused");
 
-    CHECK(DNCEnabledAnswer(1, 0, 1) == 1, "ready, original NO, Jindo YES -> YES");
-    CHECK(DNCEnabledAnswer(1, 0, 0) == 0, "Jindo NO -> NO (nothing to enable)");
-    CHECK(DNCEnabledAnswer(1, 1, 0) == 1, "original YES stays YES");
-    CHECK(DNCEnabledAnswer(0, 0, 1) == 0 && DNCEnabledAnswer(0, 1, 0) == 1, "before ready: original");
+    CHECK(DNCEnabledAnswer(1, 1, 0, 1) == 1, "ready, original NO, Jindo YES -> YES");
+    CHECK(DNCEnabledAnswer(1, 1, 0, 0) == 0, "Jindo NO -> NO (nothing to enable)");
+    CHECK(DNCEnabledAnswer(1, 1, 1, 0) == 1, "original YES stays YES");
+    CHECK(DNCEnabledAnswer(0, 1, 0, 1) == 0 && DNCEnabledAnswer(0, 1, 1, 0) == 1, "before ready: original");
+    CHECK(DNCEnabledAnswer(1, 0, 0, 1) == 0 && DNCEnabledAnswer(1, 0, 1, 0) == 1, "option off: original");
 
     CHECK(strcmp(DNCOwnImageName, DNTOwnImageName) < 0 && !DNTDirectoryEntrySortsAfter(DNCOwnImageName),
           "client dylib never counts as sorting after the SpringBoard dylib");
@@ -632,6 +634,42 @@ static void test_others_inert(void) {
           "other Apple processes are not clients");
 }
 
+static void test_prefs(void) {
+    // 0.4.0: every option on by default (0.3.8), one distinct bit per key.
+    CHECK(DNTPrefDefaults == DNTPrefAll && DNTPrefKeyCount == 10, "10 options, all on by default");
+    unsigned seen = 0;
+    for (int i = 0; i < DNTPrefKeyCount; i++) {
+        CHECK(!(seen & kDNTPrefKeys[i].bit) && kDNTPrefKeys[i].bit, "key %s has its own bit", kDNTPrefKeys[i].key);
+        seen |= kDNTPrefKeys[i].bit;
+        for (int j = 0; j < i; j++) CHECK(strcmp(kDNTPrefKeys[i].key, kDNTPrefKeys[j].key) != 0, "unique key");
+    }
+    CHECK(seen == DNTPrefAll, "the keys cover every bit");
+    CHECK(DNTPrefApply(DNTPrefAll, DNTPrefTimer, 0) == (DNTPrefAll & ~DNTPrefTimer), "false turns one off");
+    CHECK(DNTPrefApply(0, DNTPrefTimer, 1) == DNTPrefTimer, "true turns one on");
+    CHECK(DNTPrefApply(DNTPrefAll, DNTPrefTimer, -1) == DNTPrefAll, "missing or not a boolean: default stays");
+    // Sites: the M3 feature promotions (DNTFingerprints.h order) and nothing else.
+    for (int s = -1; s < DNTStage1SiteCount; s++) {
+        unsigned want = s == 10 || s == 11 ? DNTPrefFaceID : s == 12 ? DNTPrefSilentMode : s == 13 ? DNTPrefCharging : 0;
+        CHECK(DNTPrefSiteBit(s) == want, "site %d option", s);
+        CHECK(DNTPrefSiteAllows(s, 0, 0) == !want, "site %d with every option off", s);
+        CHECK(DNTPrefSiteAllows(s, DNTPrefAll, DNTPrefAll), "site %d with every option on", s);
+    }
+    CHECK(kDNTSites[10].offset == 0x14dff0 && kDNTSites[11].offset == 0x015db8 && kDNTSites[12].offset == 0x324bc0 &&
+          kDNTSites[13].offset == 0x6c10d4, "sites 10-13 are Face ID, passcode, ringer, charging");
+    CHECK(DNTPrefSiteAllows(10, 0, DNTPrefFaceID) && !DNTPrefSiteAllows(11, DNTPrefAll, 0), "Face ID: the launch value");
+    CHECK(!DNTPrefSiteAllows(13, DNTPrefAll & ~DNTPrefCharging, DNTPrefAll), "charging: the live value");
+    // Clients: each feature client follows its own option and the master switch; calls only the master.
+    const char *bundles[] = { "com.apple.ClockAngel", "com.apple.MediaRemoteUI", "com.apple.Maps",
+                              "com.apple.BluetoothUIService", "com.apple.InCallService" };
+    unsigned bits[] = { DNTPrefTimer, DNTPrefNowPlaying, DNTPrefMaps, DNTPrefAirPods, 0 };
+    for (int i = 0; i < 5; i++) {
+        CHECK(strcmp(kDNCClients[i].bundle, bundles[i]) == 0 && kDNCClients[i].pref == bits[i], "client %d option", i);
+        CHECK(DNCClientAllowed(&kDNCClients[i], DNTPrefAll), "client %d on by default", i);
+        CHECK(!DNCClientAllowed(&kDNCClients[i], DNTPrefAll & ~DNTPrefEnabled), "client %d: master off", i);
+        CHECK(DNCClientAllowed(&kDNCClients[i], DNTPrefAll & ~bits[i]) == !bits[i], "client %d: own option off", i);
+    }
+}
+
 int main(void) {
     test_arming();
     test_guard_parse();
@@ -649,6 +687,7 @@ int main(void) {
     test_client();
     test_island();
     test_others_inert();
+    test_prefs();
     printf("%d ok, %d bad\n", ok, bad);
     return bad != 0;
 }

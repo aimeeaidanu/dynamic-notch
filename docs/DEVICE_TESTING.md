@@ -1569,3 +1569,33 @@ If everything still passes, 0.3.8 becomes the M3 baseline.
 Result (2026-12-15): every step passed. 0.3.8 is the M3 baseline `m3-0.3.8-baseline`
 (`diagnostics/release/baseline-0.3.8/`). Open items are in the ROADMAP backlog (RESEARCH §8.45).
 
+## 13. M4
+
+### 13.1 Test 32 (0.4.0, Settings pane)
+
+Needs PreferenceLoader (`preferenceloader`; the package depends on it). Install 0.4.0 and respring. Note the time.
+
+1. **Pane:** Settings shows DynamicNotch with its icon. Status reads **On**; Version reads 0.4.0. Check
+   light and dark mode.
+2. **Status bar, live:** start a timer. Turn Adaptive Positioning off: the time and icons go back to their
+   stock places under the island. Turn it on again: they move aside. Plug in with Fade Covered Icons off: the
+   icons stay visible under the alert.
+3. **System activities:** turn Charging off and plug in: the stock notch charging alert. Same for Silent Mode
+   with the switch. Turn both back on and check that they show in the island again. Face ID: turn it off,
+   respring, lock and unlock: the stock lock animation.
+4. **Live Activities:** turn Timers off and start a timer: no island. Same for Now Playing, Maps and AirPods.
+   Turn them back on. Each applies when the activity next starts.
+5. **Master switch:** turn Enabled off; Status reads "On Until Respring". Respring with the Respring button:
+   stock notch phone, and Status reads "Off: Turned Off". Turn it on, respring: everything back.
+6. **Kill switch:** create the `.disabled` file: Status reads "On Until Respring". Respring: stock, and
+   "Off: Kill Switch". Delete it and respring.
+7. **Reset to Defaults:** turn a few options off, then reset: every switch on.
+8. Regression with every option on: call (expand it), music, Maps, AirPods, Face ID, app zoom, screen recording.
+9. Collect the archive:
+   `sudo /usr/bin/log collect --device --start '<time before the respring>' --output diagnostics/test32/test32.logarchive`
+
+Look for `prefs:` lines, especially `prefs: file not readable`. That line in ClockAngel or Maps means its
+sandbox cannot read the options; their switches would then do nothing.
+
+**Rollback:** the `.disabled` kill switch and respring, or reinstall the 0.3.8 baseline
+(`diagnostics/release/baseline-0.3.8/`).

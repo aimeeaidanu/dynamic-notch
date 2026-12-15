@@ -214,10 +214,14 @@ Maps navigation, Face ID, third-party Live Activities. Open the shared activatio
   third-party Live Activity, which Apple suppressed because the app's own PiP window was open (§8.41).
 - [x] Third-party Live Activities: **deferred** to a later milestone, unverified (owner, §8.42).
 - [x] 0.3.6: InCallService enabled (calls); time and battery fade under the wide charging/Focus alert;
-  compact-limit diagnostics. Test 29: calls, screen recording and hotspot pass. Charging and AirDrop
-  fail. The expanded call's speaker button sits under the notch (§8.43). Logs pending.
-- [ ] 0.3.7: charging trailing room (compact cap + notch width, fingerprinted); expanded call content
-  clear of the notch; narrow the client filter to the proven processes; release candidate.
+  compact-limit diagnostics. Test 29: calls, screen recording, hotspot and the fade pass. The charging
+  percentage is still clipped. The expanded call's speaker button sits under the notch (§8.43).
+- [ ] 0.3.7: charging room (compact maximum + the notch's extra width, fingerprinted); client filter
+  narrowed to the five proven processes, with the observers and discovery dumps removed; one dump of the
+  expanded call. Test 30 pending.
+- [ ] 0.3.8: expanded call content clear of the notch (if test 30 shows how); M3 release candidate.
+- [x] AirDrop: **deferred**. AirDropUI's own check refuses its ActivityKit activity and does not ask
+  `SBUIIsSystemApertureEnabled` (§8.43).
 - [x] Stuck silent-mode alert: **deferred**, Apple's manager stops reevaluating after an invalidation in
   a touch (§8.42). Workaround: lock and unlock.
 - Not offered by this firmware's island: flashlight. Work through the pill path: screen recording,

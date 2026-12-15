@@ -11,9 +11,8 @@ zDynamicNotch_FILES = $(wildcard src/*.m)
 zDynamicNotch_CFLAGS = -fobjc-arc -Wall -Wextra -Werror -I../probe/src
 zDynamicNotch_FRAMEWORKS = UIKit Foundation CydiaSubstrate
 
-# Client dylib: enables the allowlisted renderers (kDNCClients: ClockAngel, MediaRemoteUI, Maps, BluetoothUIService, InCallService)
-# and, since 0.3.0, observes every other process that loads SpringBoardUIServices (filter plist; M3
-# discovery, answers stay native). Shares the arming, log and memory helpers.
+# Client dylib: enables the allowlisted renderers (kDNCClients: ClockAngel, MediaRemoteUI, Maps, BluetoothUIService,
+# InCallService), which the filter plist names exactly (0.3.7). Shares the arming, log and memory helpers.
 zDynamicNotch-Client_FILES = src/client/DNCTweak.m src/client/DNCControls.m src/DNTEnvironment.m src/DNTLog.m src/DNTMemory.m
 zDynamicNotch-Client_CFLAGS = -fobjc-arc -Wall -Wextra -Werror -I../probe/src -DDNT_CLIENT=1
 zDynamicNotch-Client_FRAMEWORKS = UIKit Foundation CydiaSubstrate

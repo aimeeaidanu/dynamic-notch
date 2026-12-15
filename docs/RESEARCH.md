@@ -3416,13 +3416,49 @@ x 252–302, y 17–67 pt, so its top-left lies under the notch's right end (x �
 round black bite at about (255, 12) pt, roughly 21 pt in radius. Hypothesis: that is Apple's camera
 shadow, drawn at the right end of the sensor region. On the 14 Pro it would sit over the camera. Here it
 follows our wider sensor region. The fix needs the view tree of the expanded call. The one-time dump
-probably fired on the charging alert (step 1) instead.
+fired on the charging alert (step 1) instead (confirmed by the log).
 
 **Screen recording and Personal Hotspot work** through SpringBoard's pill element, as expected (§8.42).
 
-**Charging and AirDrop failed.** No details or logs yet. The 0.3.6 lines (`geometry:` limits and getter
-words, the wide-island dump, client observers) are default-level, so a `log collect --start` from before
-the install recovers them without a retest.
+**Log archive (test 29).** Default-level lines were recovered with `log collect --start` afterwards.
+- The status bar under the charging alert worked: `left -33.33 (1 items, 1 faded), right +14.33 (3 items, 3
+  faded)`, then everything returned. So the charging failure is the percentage (still "%").
+- Compact limits (0.3.6 log): `maximumCompactSize` 316.667 × 33.667, `maximumLeadingTrailingViewSize`
+  77.667 × 33.667, `minimumCompactSize` 161.333 × 33.667, `compactConcentricAreaSize` 33.667²,
+  `maximumHorizontalMinimalViewSize` 45 × 33.667, `compactLegibleAreaInsets` 0/10/0/10.
+- Decoded from the logged words. `maximumCompactSize` is 18 words, ending in `retab`: width =
+  `[self <getter A>]` + a loaded constant, height from a stub B. `maximumLeadingTrailingViewSize` starts
+  72 bytes later (its two B calls resolve to the same stub as the maximum's): width = max(0, (`[self <getter
+  X>]` − B.width) × 0.5), height B.height. With B = the sensor (161.33): X = 316.67, the maximum.
+- Hypothesis: A does not follow the sensor (316.67 = 390 − 2 × 36.67), so the native maximum is also
+  316.67 and each side natively gets (316.67 − 125) / 2 = 95.83 pt. With the notch it gets 77.67. The
+  charging alert is 310 pt (x 40–350) in every test, which natively would leave 92.5 pt per side. Here it
+  leaves 74.33. The screenshot shows "%" right at the notch edge (x 275.7) and no digits in the screenshot
+  pixels at all, so the digits are clipped, not just under the notch.
+- The 0.3.6 dump of the charging alert listed only the leading side ("Charging", 8 characters, wants 62.3,
+  through an `_SAUIPortalView`). The trailing container was missing because the dump skipped empty-frame
+  views together with their subviews (fixed in 0.3.7).
+- The archive's only AirDrop transfer (10:42:21) was the 0.3.6 package itself, received while 0.3.5 was still
+  running (SpringBoard restarted at 10:42:46). `AirDropUI` (`com.apple.Sharing.AirDropUI`) logged
+  "ActivityKit activity for AirDrop not supported on this device." It never asked `SBUIIsSystemApertureEnabled`
+  through a loaded SpringBoardUIServices (no observer line), so its gate is a different check, still
+  unidentified. **AirDrop: deferred** (not required for M3).
+- The compact call island spans x 59–328.67. The status bar's left side then has two items (the call pill and
+  the time). The time faded later in the call; the pill never fades (`DNTFadeNever`).
+- The only other observer was CoreAuthUI (`SpringBoardUIServices+0x6386c`, `+0x516fc`, native NO), which is
+  the passcode/Face ID sheet, not island content.
+
+**0.3.7.**
+- Charging room: `maximumCompactSize` is fingerprinted (whole function) and returns its native width plus
+  (notch width − native sensor width) = 36.33. `maximumLeadingTrailingViewSize` (first 20 words) returns at
+  least (maximum − sensor) / 2 = 95.83, whether or not its own call reaches the hooked maximum. Both are
+  optional: if either fingerprint differs, both stay native and nothing else changes. Expected: the charging
+  alert grows to about 346 pt, and time and battery fade as before.
+- Client filter: exactly ClockAngel, MediaRemoteUI, Maps, BluetoothUIService and InCallService. The
+  SpringBoardUIServices entry and the observer mode are gone, and so is the M2 activity-observer state dump.
+- One diagnostic: the first expanded island after a respring lists its SpringBoard-side subviews once
+  (classes, frames, masks; never text). For the expanded call it should show whether SpringBoard draws the
+  round bite or only hosts the call's scene.
 
 ## 9. Sources
 

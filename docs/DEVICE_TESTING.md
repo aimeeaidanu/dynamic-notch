@@ -1531,3 +1531,19 @@ Hotspot and regression passed. Charging and AirDrop failed. In the expanded call
 sits partly under the notch, with a round bite in it. Call controls and the incoming call were skipped. No
 log archive yet (RESEARCH §8.43).
 
+### 12.8 Test 30 (0.3.7)
+
+Install 0.3.7 and respring. Steps 1 and 2 are needed. Do them in this order, before any other expanded
+island, and note the time of each:
+
+1. **Call (ordinary number, never emergency):** once connected, long-press the island to expand it. Take a
+   screenshot of the expanded view. Try mute or speaker, then hang up. Does the green pill stay beside the
+   island for the whole call?
+2. **Charging:** plug in once while unlocked on the Home Screen, and take a screenshot. Is the full
+   percentage visible? Do the time and battery fade and come back?
+3. Quick regression: timer, music, Maps, AirPods, silent switch, Face ID, app zoom, screen recording.
+4. Collect the archive from before the respring:
+   `sudo /usr/bin/log collect --device --start '<time before the respring>' --output diagnostics/test30/test30.logarchive`
+
+**Rollback:** the `.disabled` kill switch and respring, or reinstall 0.3.6 or the 0.3.4 baseline.
+

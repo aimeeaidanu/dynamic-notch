@@ -188,7 +188,6 @@ static long DNTSubtypeReplacement(void) {
         uintptr_t caller = DNTEnabledCaller((uintptr_t)__builtin_frame_address(0));
         if (caller) DNTTraceEnabledCall(caller, answer == DNTSubtypeIsland, DNTLatchName(latch), mainThread);
     }
-    if (site == DNTActivitySite && answer == DNTSubtypeIsland) DNTTraceActivityGate();
     return answer;
 }
 

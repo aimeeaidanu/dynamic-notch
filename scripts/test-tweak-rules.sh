@@ -624,17 +624,12 @@ static void test_island(void) {
           DNTClassifySpan(&long_, nl, nr, nh) == DNTIslandActive, "compact activities: active");
 }
 
-static void test_observers(void) {
-    // Client observers (0.3.0).
-    CHECK(!DNCObserverName("com.apple.springboard", "/System/Library/CoreServices/SpringBoard.app/SpringBoard"),
-          "SpringBoard: inert");
-    CHECK(strcmp(DNCObserverName("com.apple.InCallService", "/Applications/InCallService.app/InCallService"),
-                 "com.apple.InCallService") == 0, "Apple bundle: its identifier");
-    CHECK(strcmp(DNCObserverName(NULL, "/usr/libexec/somed"), "somed") == 0, "Apple daemon: its executable name");
-    CHECK(strcmp(DNCObserverName("org.example.app", "/private/var/containers/Bundle/Application/X/A.app/A"),
-                 "a third-party process") == 0, "third party: anonymous");
+static void test_others_inert(void) {
+    // 0.3.7: no observer mode; every other process is inert.
+    CHECK(!DNCClientFor("com.apple.springboard", "/System/Library/CoreServices/SpringBoard.app/SpringBoard"),
+          "SpringBoard is not a client");
     CHECK(!DNCClientFor("com.apple.PassbookUIService", "/Applications/PassbookUIService.app/PassbookUIService"),
-          "observers are not enabled clients");
+          "other Apple processes are not clients");
 }
 
 int main(void) {
@@ -653,7 +648,7 @@ int main(void) {
     test_trace();
     test_client();
     test_island();
-    test_observers();
+    test_others_inert();
     printf("%d ok, %d bad\n", ok, bad);
     return bad != 0;
 }

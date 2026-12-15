@@ -1,20 +1,14 @@
 #import "DNTTrace.h"
 #import "DNTLog.h"
-#import <UIKit/UIKit.h>
 #import <dlfcn.h>
-#import <objc/runtime.h>
 #import <stdatomic.h>
-
-// -[SBActivityManager _activityStartedWithContentUpdate:]+0x2cc calls SBUIIsSystemApertureEnabled
-// (RESEARCH.md §7.7). Its first island answer schedules the second state dump.
-static const uint32_t kDNTActivityStartedCall = 0x25b980;
 
 // Written once in DNTTraceConfigure, before the release store of `ready` in DNTInstallHooks.
 static uintptr_t sSpringBoardBase, sUIServicesBase;
 static BOOL sEnabledFrameVerified;
 
 static _Atomic uintptr_t sSlots[DNTTraceSlotCount];
-static atomic_bool sFullLogged, sGateDumped, sActivityDumped;
+static atomic_bool sFullLogged;
 
 void DNTTraceConfigure(const DNTTargets *targets) {
     sSpringBoardBase = targets->springBoardBase;
@@ -62,77 +56,10 @@ void DNTTraceUnlistedCall(uintptr_t returnAddress, const char *latch, int mainTh
            mainThread ? "main" : "background");
 }
 
-#pragma mark - Activity observer state (main queue)
-
-static void DNTScheduleDump(const char *when, int64_t delayNanoseconds);
-
 void DNTTraceEnabledCall(uintptr_t callerReturnAddress, int island, const char *latch, int mainThread) {
-    // Before the table: the dump is scheduled even when every trace slot is used.
-    if (island && sSpringBoardBase && callerReturnAddress == sSpringBoardBase + kDNTActivityStartedCall + 4 &&
-        !atomic_load(&sActivityDumped) && !atomic_exchange(&sActivityDumped, true)) {
-        DNTScheduleDump("1 s after the first activity start", NSEC_PER_SEC);
-    }
     if (!DNTTraceFirst(DNTTraceKey(callerReturnAddress, island, 1))) return;
     char call[96];
     DNTDescribeCall(callerReturnAddress, call, sizeof(call));
     DNTLog("trace: SBUIIsSystemApertureEnabled %{public}s for call at %{public}s (latch %{public}s, %{public}s thread)",
            island ? "island (YES)" : "native (NO)", call, latch, mainThread ? "main" : "background");
-}
-
-void DNTTraceActivityGate(void) {
-    if (!atomic_exchange(&sGateDumped, true)) DNTScheduleDump("after _enableActivities:", 0);
-}
-
-// Verified state only: SpringBoard's `_activitySystemApertureElementObserver` ivar, whose name and type
-// run 2 recorded (RESEARCH.md §7.7). The observer's own ivars were never dumped, so only their names
-// and type encodings (class metadata, no instance reads) are logged, once, for a later check.
-static void DNTDumpActivityState(const char *when) {
-    static BOOL layoutLogged;  // main queue only
-    Class springBoard = objc_getClass("SpringBoard");
-    Class observerClass = objc_getClass("SBActivitySystemApertureElementObserver");
-    UIApplication *app = UIApplication.sharedApplication;
-    if (!springBoard || !observerClass || ![app isKindOfClass:springBoard]) {
-        DNTLog("activity (%{public}s): SpringBoard or the observer class not found", when);
-        return;
-    }
-    Ivar ivar = class_getInstanceVariable(springBoard, "_activitySystemApertureElementObserver");
-    const char *type = ivar ? ivar_getTypeEncoding(ivar) : NULL;
-    if (!type || strcmp(type, "@\"SBActivitySystemApertureElementObserver\"") != 0) {
-        DNTLog("activity (%{public}s): observer ivar missing or of an unexpected type", when);
-        return;
-    }
-    id observer = object_getIvar(app, ivar);
-    DNTLog("activity (%{public}s): SpringBoard._activitySystemApertureElementObserver = %{public}s", when,
-           !observer ? "nil" : object_getClass(observer) == observerClass ? "SBActivitySystemApertureElementObserver"
-                                                                          : "an object of another class");
-    if (!observer || layoutLogged) return;
-    layoutLogged = YES;
-    unsigned count = 0;
-    Ivar *ivars = class_copyIvarList(observerClass, &count);
-    char line[800];
-    size_t used = 0;
-    line[0] = '\0';
-    for (unsigned i = 0; ivars && i < count; i++) {
-        const char *name = ivar_getName(ivars[i]);
-        const char *encoding = ivar_getTypeEncoding(ivars[i]);
-        int written = snprintf(line + used, sizeof(line) - used, "%s%s:%s", used ? " " : "", name ? name : "?",
-                               encoding ? encoding : "?");
-        if (written < 0 || (size_t)written >= sizeof(line) - used) {
-            line[used] = '\0';
-            DNTLog("activity: observer class ivars (list truncated): %{public}s", line);
-            free(ivars);
-            return;
-        }
-        used += (size_t)written;
-    }
-    free(ivars);
-    DNTLog("activity: observer class ivars (%{public}u): %{public}s", count, used ? line : "none");
-}
-
-static void DNTScheduleDump(const char *when, int64_t delayNanoseconds) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delayNanoseconds), dispatch_get_main_queue(), ^{
-        @autoreleasepool {
-            DNTDumpActivityState(when);
-        }
-    });
 }

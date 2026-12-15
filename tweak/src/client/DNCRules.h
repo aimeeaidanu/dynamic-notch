@@ -36,8 +36,7 @@ static const uint32_t kDNCAvailableWords[17] = {
 };
 
 // The exact allowlist: island content providers outside SpringBoard whose aperture scene needs
-// SBUIIsSystemApertureEnabled to say YES. ClockAngel and MediaRemoteUI are named in the filter plist;
-// Maps and BluetoothUIService load through its SpringBoardUIServices entry.
+// SBUIIsSystemApertureEnabled to say YES. The filter plist names exactly these bundles (0.3.7).
 typedef struct {
     const char *bundle;
     const char *executable;  // realpath of the main executable; '*' stands for one whole path component
@@ -83,22 +82,6 @@ static inline const DNCClient *DNCClientFor(const char *bundle, const char *exec
         }
     }
     return NULL;
-}
-
-// M3 (RESEARCH.md §8.35): every other process that loads SpringBoardUIServices (filter plist) observes
-// only: the answer stays native and the callers are logged, to find which processes would show island
-// content (calls, Maps, AirPods, …). The name used in logs: an Apple bundle identifier, else an Apple
-// executable's name, else "a third-party process" (no third-party identity). NULL: stay inert
-// (SpringBoard, where zDynamicNotch.dylib owns the gates).
-static inline const char *DNCObserverName(const char *bundle, const char *executable) {
-    if (bundle && strcmp(bundle, "com.apple.springboard") == 0) return NULL;
-    if (!executable) return NULL;
-    if (bundle && strncmp(bundle, "com.apple.", 10) == 0) return bundle;
-    if (strncmp(executable, "/System/", 8) == 0 || strncmp(executable, "/usr/", 5) == 0) {
-        const char *slash = strrchr(executable, '/');
-        return slash ? slash + 1 : executable;
-    }
-    return "a third-party process";
 }
 
 // The hooked answer: YES if the original already says YES, else the native Jindo flag, which is what

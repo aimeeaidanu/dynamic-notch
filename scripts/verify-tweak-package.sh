@@ -9,9 +9,9 @@
 #   zDynamicNotch.dylib            Bundles=[com.apple.springboard]; MSHookFunction (1 call site:
 #                                  SBFEffectiveArtworkSubtype) and MSHookMessageEx (4 call sites, 5 hooks;
 #                                  0.2.12: one call site for the two Split hooks)
-#   zDynamicNotch-Client.dylib     Bundles=[com.apple.ClockAngel, com.apple.MediaRemoteUI,
-#                                  com.apple.InCallService (0.3.6), com.apple.SpringBoardUIServices (0.3.0;
-#                                  enables Maps and BluetoothUIService since 0.3.1, observes the rest)]; MSHookFunction
+#   zDynamicNotch-Client.dylib     Bundles=[com.apple.ClockAngel, com.apple.MediaRemoteUI, com.apple.Maps,
+#                                  com.apple.BluetoothUIService, com.apple.InCallService] (0.3.7: exactly the
+#                                  proven clients, no observers); MSHookFunction
 #                                  (1 call site: SBUIIsSystemApertureEnabled) and, since 0.2.3,
 #                                  MSHookMessageEx (1 call site: SBUISystemApertureButton, ClockAngel only)
 # For each: arm64e new-ABI Mach-O, minos 16.4, rootless rpaths, CydiaSubstrate (ElleKit) via @rpath,
@@ -141,13 +141,14 @@ legacy_kill=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.disable
 legacy_arm=/var/mobile/Library/Preferences/com.aimeeaidanu.dynamicnotch.armed
 
 # SpringBoard: MSHookFunction on S; MSHookMessageEx on pill init, the shared getter helper (called
-# twice), the island container's layoutSubviews (0.2.0, notch shape, RESEARCH.md §8.22) and the notch
+# four times; 0.3.7 adds the compact limits), the island container's layoutSubviews (0.2.0, notch shape, RESEARCH.md §8.22) and the notch
 # status bar hooks (0.2.9+: cutout guide setter; 0.2.12: regions update, one call site; §8.30–§8.33).
 # 0.2.11's display-item hooks hid every item (test 20) and must stay out.
 check_dylib zDynamicNotch '"com.apple.springboard"' '_MSHookFunction\n_MSHookMessageEx\n' 1 4 \
     "SBFEffectiveArtworkSubtype SBSEnableJindo SBEnableJindo SBUIIsSystemApertureEnabled
      SBSystemApertureStatusBarPillElementProvider SBUISystemApertureLayoutMetrics sensorRegionSize
-     minimumScreenEdgeInsets _exclusionArea UISDisplaySingleRectShape SBSystemApertureContainerView $arm $kill
+     minimumScreenEdgeInsets maximumCompactSize maximumLeadingTrailingViewSize _exclusionArea
+     UISDisplaySingleRectShape SBSystemApertureContainerView $arm $kill
      _UIStatusBarVisualProvider_Split setCutoutLayoutGuide: cutoutLayoutGuide statusBarRegionsUpdated
      /var/mobile/Library/Logs/DynamicNotch/tweak.launches /var/jb/usr/lib/TweakInject/zDynamicNotch.dylib" \
     "interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
@@ -155,20 +156,20 @@ check_dylib zDynamicNotch '"com.apple.springboard"' '_MSHookFunction\n_MSHookMes
      _updateComputedTransform _updateComputedAlpha" \
     "$legacy_arm" "$legacy_kill"
 
-# Client: one function hook, enabling in the exact allowlist and observing (native answers) in every
-# other process that loads SpringBoardUIServices (0.3.0, M3 discovery); the timer-button fit (0.2.3);
-# nothing from the SpringBoard side's scope.
-check_dylib zDynamicNotch-Client '"com.apple.ClockAngel","com.apple.MediaRemoteUI","com.apple.InCallService","com.apple.SpringBoardUIServices"' '_MSHookFunction\n_MSHookMessageEx\n' 1 1 \
+# Client: one function hook, enabling in the exact allowlist (0.3.7: no observers); the timer-button fit
+# (0.2.3); nothing from the SpringBoard side's scope.
+check_dylib zDynamicNotch-Client '"com.apple.ClockAngel","com.apple.MediaRemoteUI","com.apple.Maps","com.apple.BluetoothUIService","com.apple.InCallService"' '_MSHookFunction\n_MSHookMessageEx\n' 1 1 \
     "SBUIIsSystemApertureEnabled SBSIsSystemApertureAvailable SBSEnableJindo com.apple.ClockAngel
      com.apple.MediaRemoteUI /Applications/ClockAngel.app/ClockAngel
      /Applications/MediaRemoteUI.app/MediaRemoteUI com.apple.InCallService
-     /Applications/InCallService.app/InCallService
+     /Applications/InCallService.app/InCallService com.apple.Maps com.apple.BluetoothUIService
+     /System/Library/CoreServices/BluetoothUIService.app/BluetoothUIService
      /System/Library/PrivateFrameworks/SpringBoardUIServices.framework/SpringBoardUIServices
      /System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices
-     SBUISystemApertureButton com.apple.springboard $arm $kill" \
+     SBUISystemApertureButton $arm $kill" \
     "SBFEffectiveArtworkSubtype SBEnableJindo SBSystemApertureStatusBarPillElementProvider
-     SBUISystemApertureLayoutMetrics sensorRegionSize minimumScreenEdgeInsets _exclusionArea
-     SBSystemApertureContainerView interSensorRegion MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
+     SBUISystemApertureLayoutMetrics sensorRegionSize minimumScreenEdgeInsets maximumCompactSize _exclusionArea
+     SBSystemApertureContainerView interSensorRegion observe: MobileGestalt MGCopyAnswer RecordingIndicator ProudLock UISDisplayContext
      tweak.launches clockangel.launches clockangel.rate _UIStatusBarVisualProvider_Split" \
     "$legacy_arm" "$legacy_kill"
 
